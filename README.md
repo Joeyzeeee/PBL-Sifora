@@ -1,58 +1,41 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Sarana Kampus — Politeknik Negeri Malang
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Aplikasi peminjaman fasilitas kampus berbasis Laravel 13, Livewire 4, PostgreSQL/Supabase, dan Spatie Laravel Permission. UI mengikuti arah visual prototype SIFORA yang sudah ada.
 
-## About Laravel
+## Audit repository dan skema (8 Oktober 2026)
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- Migration domain 0001–0020 sudah dijalankan di Supabase. Model semula hanya User; route aktif hanya halaman Laravel welcome. Template SIFORA awal adalah prototype statis dan tetap disimpan sebagai referensi.
+- users.id dan FK domain memakai UUID. sessions.user_id live adalah bigint; ada empat session lama dan seluruh user_id-nya NULL. Migration 0022 mengubah tipe ke UUID hanya jika tidak ada session dengan ID integer. Jika keadaan berubah, migration berhenti dengan pesan jelas.
+- Migration sessions dan password_reset_tokens tidak ada dalam repository awal, meskipun sessions telah ada secara live. Migration baru membuat tabel standar hanya bila belum ada.
+- users.role wajib isi pada migration awal. Spatie awalnya belum terpasang. Migration 0022 membuat kolom warisan nullable; aplikasi hanya membaca role Spatie. UUID users.id dipakai pada kolom morph Spatie, bukan bigint bawaan. Nilai role lama tidak dihapus dan dapat diimpor sekali melalui command.
+- FK penting: bookings.user_id dan bookings.facility_id membatasi penghapusan; organization_id set null; dokumen, histori, approval, dan blokir cascade sesuai migration; payments.booking_id dan generated_documents.booking_id membatasi penghapusan. Kode fasilitas, kode booking, order pembayaran, nomor dokumen, dan hash verifikasi unik. Status/tipe pemohon berupa string tanpa enum/check constraint pada migration awal, sehingga divalidasi di server.
+- bookings semula tidak memiliki konteks komersial/mitra dan snapshot harga. Migration 0022 menambah kolom dan indeks jadwal/tenggat, dengan nullable/default aman untuk data existing. Rollback membatalkan kolom dan indeks tambahan; role dan tabel autentikasi standar dipertahankan bila ada data agar tidak menghapus akun/token. Konversi session ke bigint pada rollback hanya dilakukan bila semua user_id NULL.
+- Migration 0021 dan 0022 diterapkan ke Supabase pada 8 Oktober 2026 (batch 14) setelah audit dan persetujuan. Verifikasi pasca-migration menunjukkan sessions.user_id sudah UUID dan kolom konteks/snapshot bookings tersedia.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Fitur
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- Landing page, katalog, detail, filter kapasitas/kategori/jadwal, dan kalender ketersediaan dari database. Kalender publik tidak mengungkap identitas pemohon.
+- Login session: internal memakai login_id; eksternal memakai email serta external_profiles. Registrasi eksternal perlu verifikasi email. Reset email khusus eksternal; pengelola mengaktifkan/reset akun internal melalui password sementara acak yang wajib diganti.
+- Dashboard untuk student, advisor, bau, leadership, dan external. Hak organisasi berasal dari keanggotaan/posisi aktif. Policy, middleware, dan query membatasi data di server.
+- Pengajuan memvalidasi status, kapasitas, jam, blokir, bentrok, organisasi, dan akses eksternal di dalam transaksi dengan lock baris fasilitas. Semua penulis blokir/booking harus memakai lock yang sama. Workflow aktif menentukan urutan approver.
+- Keputusan approval, revisi, reminder/escalation, histori status, serta activity log. Scheduler tidak pernah menyetujui otomatis.
+- Tarif dasar dibebankan ketika fasilitas requires_payment dan pemohon eksternal, kegiatan komersial, atau ada mitra eksternal. Konteks dan harga dibekukan pada bookings. Aturan tarif yang lebih rinci per fasilitas/jenis peserta memerlukan tabel aturan tarif baru sebelum dipakai pada transaksi nyata.
+- Midtrans Snap dipanggil dari backend. Webhook memeriksa SHA-512, nilai, dan event_hash. Slot awaiting_payment ditahan sampai payment_due_at lalu dilepas oleh scheduler dengan histori. Pembayaran terlambat dicatat untuk rekonsiliasi BAU tanpa mengambil slot lagi.
+- Surat izin HTML privat terbit setelah seluruh approval dan pembayaran wajib selesai. QR SVG dibuat lokal; token acak hanya disimpan sebagai hash SHA-256. Halaman verifikasi publik hanya memuat nomor, jenis, waktu, dan validitas. Paraf internal aktif pada digital_signatures dapat ditampilkan; ini bukan tanda tangan elektronik tersertifikasi.
+- Dokumen pengajuan dan surat berada pada disk local dan diunduh lewat route terotorisasi. Gambar fasilitas berada pada disk public.
 
-## Learning Laravel
+## Menjalankan
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+1. Jalankan composer install. Aset halaman baru memakai public/assets/sifora/app.css langsung.
+2. Salin .env.example menjadi .env; isi APP_KEY, Supabase PostgreSQL, SMTP verifikasi/reset, serta MIDTRANS_SERVER_KEY. Jangan menaruh Server Key pada variabel VITE_ atau frontend. Gunakan APP_TIMEZONE=Asia/Jakarta.
+3. Tinjau dan backup database. Jalankan php artisan migrate:status. Pada lingkungan baru, setelah perubahan disetujui untuk target, jalankan php artisan migrate. Di Supabase yang diaudit migration 0021–0022 sudah selesai. Jangan gunakan migrate:fresh pada data existing. composer run setup tidak lagi menjalankan migration otomatis.
+4. Jalankan php artisan sarana:import-legacy-roles --dry-run, tinjau pemetaan, lalu php artisan sarana:import-legacy-roles. Nilai role lama tak dikenal dilaporkan sebagai unmapped tanpa hak otomatis.
+5. Pada database baru yang belum memiliki user, jalankan php artisan sarana:bootstrap-bau LOGIN_ID "Nama Pengelola". Command menghasilkan password sementara acak; sampaikan dengan aman. BAU kemudian membuat kategori, fasilitas, dan workflow melalui dashboard.
+6. Lokal saja: php artisan db:seed membuat fasilitas, workflow, dan akun demo inactive dengan password acak. Jalankan php artisan sarana:activate-internal LOGIN_ID untuk aktivasi; sampaikan password sementara melalui kanal aman. Jangan seed demo ke production.
+7. Jalankan php artisan storage:link, php artisan serve, dan php artisan schedule:work untuk pengembangan; gunakan cron schedule:run per menit di server. URL webhook Midtrans harus HTTPS ke /webhooks/midtrans.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Pengujian dan operasi
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+php artisan test memakai SQLite in-memory dengan skema terisolasi, tanpa menyentuh Supabase. Tes mencakup halaman publik, semua dashboard role, akses privat booking, pembatasan BAU/eksternal, kalender, dan bentrok server. Lint PHP dan php artisan view:cache memeriksa sintaks. Uji end-to-end Midtrans, SMTP, storage public, dan migration tetap diperlukan di staging.
 
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
-```
-
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Nilai users.role lama hanya untuk audit. Jika konversi sessions.user_id tertahan oleh session integer lama, pakai SESSION_DRIVER=file sementara dan audit/akhiri session tersebut sebelum mencoba migration lagi. MAIL_MAILER=log di contoh hanya untuk pengembangan; production memerlukan transport email sungguhan.
