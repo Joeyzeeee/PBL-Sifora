@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'midtrans' => [
+        'server_key' => env('MIDTRANS_SERVER_KEY'),
+        'production' => env('MIDTRANS_PRODUCTION', false),
+    ],
 ];
