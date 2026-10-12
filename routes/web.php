@@ -1,7 +1,5 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-
-Route::get('/', function () {
-    return view('welcome');
-});
+// Rute publik (landing & katalog fasilitas) dipisah ke routes/public.php.
+// Route "/" lama (view welcome) dihapus karena kini ditangani SiforaController@home.
+require __DIR__.'/public.php';
