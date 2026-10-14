@@ -20,4 +20,41 @@ class User extends Authenticatable implements MustVerifyEmail
     public function externalProfile(): HasOne { return $this->hasOne(ExternalProfile::class); }
     public function memberships(): HasMany { return $this->hasMany(OrganizationMember::class); }
     public function bookings(): HasMany { return $this->hasMany(Booking::class); }
+    public function advisedOrganizations(): HasMany { return $this->hasMany(Organization::class, 'advisor_user_id'); }
+
+    public function activeMemberships(): HasMany
+    {
+        return $this->memberships()->where('is_active', true);
+    }
+
+    public function isOrganizationLead(?string $organizationId = null): bool
+    {
+        $query = $this->memberships()
+            ->where('is_active', true)
+            ->whereIn('position', ['ketua', 'Ketua', 'penanggung jawab', 'Penanggung Jawab', 'PJ']);
+
+        if ($organizationId) {
+            $query->where('organization_id', $organizationId);
+        }
+
+        return $query->exists();
+    }
+
+    public function primaryRole(): ?string
+    {
+        return $this->roles->first()?->name;
+    }
+
+    public function getRoleDisplayName(): string
+    {
+        return match ($this->primaryRole()) {
+            'student' => 'Mahasiswa',
+            'advisor' => 'Dosen Pembina',
+            'bau' => 'Admin Sarpras (BAU)',
+            'leadership' => 'Pimpinan Kampus',
+            'external' => 'Mitra Eksternal',
+            default => 'Pengguna',
+        };
+    }
 }
+
