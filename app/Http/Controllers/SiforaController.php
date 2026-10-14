@@ -46,10 +46,11 @@ class SiforaController
         return view('sifora.index', $data);
     }
 
-    public function login(): View
+    public function login(): View|RedirectResponse
     {
-        return view('sifora.login');
+        return redirect()->route('login');
     }
+
 
     public function mahasiswaDashboard(): View
     {
