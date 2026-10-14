@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Booking extends Model
+{
+    use HasFactory, HasUuids;
+
+    protected $table = 'bookings';
+
+    protected $fillable = [
+        'booking_code',
+        'user_id',
+        'organization_id',
+        'facility_id',
+        'applicant_type',
+        'event_name',
+        'event_description',
+        'purpose',
+        'participant_count',
+        'start_at',
+        'end_at',
+        'status',
+        'submitted_at',
+        'payment_due_at',
+        'approved_at',
+        'cancelled_at',
+        'activity_context',
+        'has_external_partner',
+        'is_commercial',
+        'pricing_snapshot',
+        'price_amount',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'start_at' => 'datetime',
+            'end_at' => 'datetime',
+            'submitted_at' => 'datetime',
+            'payment_due_at' => 'datetime',
+            'approved_at' => 'datetime',
+            'cancelled_at' => 'datetime',
+            'has_external_partner' => 'boolean',
+            'is_commercial' => 'boolean',
+            'pricing_snapshot' => 'array',
+            'price_amount' => 'decimal:2',
+            'participant_count' => 'integer',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function organization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class);
+    }
+
+    public function facility(): BelongsTo
+    {
+        return $this->belongsTo(Facility::class);
+    }
+
+    public function approvals(): HasMany
+    {
+        return $this->hasMany(BookingApproval::class);
+    }
+}

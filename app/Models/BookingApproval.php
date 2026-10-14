@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class BookingApproval extends Model
+{
+    use HasFactory, HasUuids;
+
+    protected $table = 'booking_approvals';
+
+    protected $fillable = [
+        'booking_id',
+        'workflow_step_id',
+        'approver_id',
+        'step_order',
+        'role_name',
+        'step_name',
+        'deadline_hours',
+        'status',
+        'note',
+        'assigned_at',
+        'deadline_at',
+        'decided_at',
+        'reminder_count',
+        'last_reminded_at',
+        'escalated_at',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'step_order' => 'integer',
+            'deadline_hours' => 'integer',
+            'reminder_count' => 'integer',
+            'assigned_at' => 'datetime',
+            'deadline_at' => 'datetime',
+            'decided_at' => 'datetime',
+            'last_reminded_at' => 'datetime',
+            'escalated_at' => 'datetime',
+        ];
+    }
+
+    public function booking(): BelongsTo
+    {
+        return $this->belongsTo(Booking::class);
+    }
+
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approver_id');
+    }
+}
