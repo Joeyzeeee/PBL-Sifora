@@ -1,0 +1,291 @@
+<?php
+
+namespace App\Livewire\Bookings;
+
+use App\Models\Facility;
+use App\Models\Organization;
+use App\Models\OrganizationMember;
+use App\Models\Booking;
+use App\Services\Booking\BookingDocumentService;
+use App\Services\Booking\BookingValidationService;
+use App\Services\Booking\BookingWorkflowService;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+use Livewire\Attributes\Url;
+use Livewire\Component;
+use Livewire\WithFileUploads;
+
+class BookingCreate extends Component
+{
+    use WithFileUploads;
+
+    #[Url(as: 'facility')]
+    public string $facility_id = '';
+
+    public string $applicant_type = 'student';
+    public ?string $organization_id = null;
+
+    public string $event_name = '';
+    public string $purpose = '';
+    public string $event_description = '';
+
+    public string $booking_date = '';
+    public string $start_time = '';
+    public string $end_time = '';
+    public ?int $participant_count = null;
+
+    public string $activity_context = 'academic';
+    public bool $has_external_partner = false;
+    public bool $is_commercial = false;
+    public bool $terms_accepted = false;
+
+    /** File upload */
+    public $proposal_file = null;
+    public $supporting_files = [];
+
+    /** Real-time schedule checking state */
+    public string $scheduleStatus = 'unchecked'; // unchecked | checking | available | conflict | error
+    public string $scheduleMessage = '';
+
+    public function mount(): void
+    {
+        $user = Auth::user();
+
+        if ($user->hasRole('external')) {
+            $this->applicant_type = 'external';
+            $this->activity_context = 'external';
+        } else {
+            // Cek apakah mahasiswa merupakan ketua/PJ di organisasi aktif
+            $leadOrgs = $this->getUserLeadOrganizations();
+            if ($leadOrgs->isNotEmpty() && request()->query('type') === 'organization') {
+                $this->applicant_type = 'organization';
+                $this->organization_id = $leadOrgs->first()->id;
+                $this->activity_context = 'organization';
+            }
+        }
+
+        // Set default tanggal minimal besok
+        if (empty($this->booking_date)) {
+            $this->booking_date = Carbon::tomorrow()->format('Y-m-d');
+        }
+
+        $this->checkScheduleAvailability();
+    }
+
+    public function updated($propertyName): void
+    {
+        if (in_array($propertyName, ['booking_date', 'start_time', 'end_time', 'facility_id'], true)) {
+            $this->checkScheduleAvailability();
+        }
+
+        if ($propertyName === 'applicant_type') {
+            if ($this->applicant_type !== 'organization') {
+                $this->organization_id = null;
+            } else {
+                $leadOrgs = $this->getUserLeadOrganizations();
+                $this->organization_id = $leadOrgs->first()?->id;
+            }
+        }
+    }
+
+    public function checkScheduleAvailability(): void
+    {
+        if (empty($this->facility_id) || empty($this->booking_date) || empty($this->start_time) || empty($this->end_time)) {
+            $this->scheduleStatus = 'unchecked';
+            $this->scheduleMessage = '';
+            return;
+        }
+
+        $facility = Facility::find($this->facility_id);
+        if (! $facility) {
+            $this->scheduleStatus = 'error';
+            $this->scheduleMessage = 'Fasilitas tidak ditemukan.';
+            return;
+        }
+
+        try {
+            $tz = config('app.timezone', 'Asia/Jakarta');
+            $startAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->start_time}", $tz);
+            $endAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->end_time}", $tz);
+
+            $validationService = app(BookingValidationService::class);
+            $scheduleErrors = $validationService->validateSchedule($facility, $startAt, $endAt);
+
+            if (! empty($scheduleErrors)) {
+                $this->scheduleStatus = 'conflict';
+                $this->scheduleMessage = reset($scheduleErrors);
+            } else {
+                $this->scheduleStatus = 'available';
+                $this->scheduleMessage = 'Jadwal dan slot fasilitas tersedia untuk dipinjam!';
+            }
+        } catch (\Throwable $e) {
+            $this->scheduleStatus = 'error';
+            $this->scheduleMessage = 'Format tanggal atau jam belum lengkap atau tidak valid.';
+        }
+    }
+
+    public function submit(
+        BookingValidationService $validationService,
+        BookingWorkflowService $workflowService,
+        BookingDocumentService $documentService
+    ) {
+        $user = Auth::user();
+
+        // 1. Validasi form input
+        $rules = [
+            'facility_id' => 'required|exists:facilities,id',
+            'applicant_type' => 'required|in:student,organization,external',
+            'event_name' => 'required|string|min:3|max:255',
+            'purpose' => 'required|string|min:5|max:1000',
+            'event_description' => 'nullable|string|max:2000',
+            'booking_date' => 'required|date_format:Y-m-d',
+            'start_time' => 'required|date_format:H:i',
+            'end_time' => 'required|date_format:H:i',
+            'participant_count' => 'required|integer|min:1',
+            'activity_context' => 'required|string|max:30',
+            'has_external_partner' => 'boolean',
+            'is_commercial' => 'boolean',
+            'terms_accepted' => 'accepted',
+            'proposal_file' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'supporting_files.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+        ];
+
+        if ($this->applicant_type === 'organization') {
+            $rules['organization_id'] = 'required|exists:organizations,id';
+        }
+
+        $this->validate($rules, [
+            'facility_id.required' => 'Silakan pilih fasilitas yang ingin dipinjam.',
+            'event_name.required' => 'Nama kegiatan wajib diisi.',
+            'purpose.required' => 'Tujuan peminjaman wajib diisi.',
+            'booking_date.required' => 'Tanggal kegiatan wajib dipilih.',
+            'start_time.required' => 'Jam mulai wajib diisi.',
+            'end_time.required' => 'Jam selesai wajib diisi.',
+            'participant_count.required' => 'Jumlah perkiraan peserta wajib diisi.',
+            'participant_count.min' => 'Jumlah peserta minimal 1 orang.',
+            'terms_accepted.accepted' => 'Anda harus menyetujui syarat & ketentuan penggunaan fasilitas.',
+            'proposal_file.max' => 'Ukuran file proposal maksimal 5 MB.',
+        ]);
+
+        $facility = Facility::findOrFail($this->facility_id);
+
+        // 2. Validasi kelayakan pemohon & fasilitas (aturan server)
+        $eligibilityErrors = $validationService->validateEligibility(
+            $facility,
+            $user,
+            (int) $this->participant_count,
+            $this->applicant_type === 'organization' ? $this->organization_id : null
+        );
+
+        if (! empty($eligibilityErrors)) {
+            foreach ($eligibilityErrors as $key => $msg) {
+                $this->addError($key, $msg);
+            }
+            return;
+        }
+
+        // 3. Konversi waktu
+        $tz = config('app.timezone', 'Asia/Jakarta');
+        $startAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->start_time}", $tz);
+        $endAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->end_time}", $tz);
+
+        // 4. Transaksi database dengan Locking untuk mencegah race condition / bentrok
+        try {
+            $booking = DB::transaction(function () use ($facility, $startAt, $endAt, $user, $validationService, $workflowService, $documentService) {
+                // Kunci baris fasilitas dan verifikasi tidak ada bentrok secara real-time
+                $validationService->lockAndVerifyAvailability($facility, $startAt, $endAt);
+
+                $bookingCode = 'BK-'.Carbon::now()->format('Ymd').'-'.Str::upper(Str::random(5));
+
+                $newBooking = Booking::create([
+                    'booking_code' => $bookingCode,
+                    'user_id' => $user->id,
+                    'organization_id' => $this->applicant_type === 'organization' ? $this->organization_id : null,
+                    'facility_id' => $facility->id,
+                    'applicant_type' => $this->applicant_type,
+                    'event_name' => $this->event_name,
+                    'event_description' => $this->event_description,
+                    'purpose' => $this->purpose,
+                    'participant_count' => (int) $this->participant_count,
+                    'start_at' => $startAt,
+                    'end_at' => $endAt,
+                    'status' => 'submitted',
+                    'submitted_at' => Carbon::now(),
+                    'activity_context' => $this->activity_context,
+                    'has_external_partner' => (bool) $this->has_external_partner,
+                    'is_commercial' => (bool) $this->is_commercial,
+                    'price_amount' => $facility->requires_payment ? $facility->rental_price : 0,
+                ]);
+
+                // Simpan proposal jika diunggah
+                if ($this->proposal_file) {
+                    $documentService->storeDocument($newBooking, $this->proposal_file, 'proposal', $user);
+                }
+
+                // Simpan dokumen pendukung tambahan
+                if (! empty($this->supporting_files)) {
+                    foreach ($this->supporting_files as $file) {
+                        $documentService->storeDocument($newBooking, $file, 'supporting', $user);
+                    }
+                }
+
+                // Inisialisasi workflow persetujuan, riwayat status, dan audit activity log
+                $workflowService->initializeBookingWorkflow($newBooking, $user);
+
+                return $newBooking;
+            });
+
+            session()->flash('success', "Pengajuan peminjaman {$facility->name} ({$booking->booking_code}) berhasil dikirim untuk verifikasi!");
+            return redirect()->route('peminjaman.track');
+        } catch (ValidationException $ve) {
+            foreach ($ve->errors() as $key => $messages) {
+                $this->addError('schedule', $messages[0]);
+            }
+        } catch (\Throwable $th) {
+            report($th);
+            $this->addError('general', 'Terjadi kesalahan pada sistem saat memproses permohonan. Silakan coba kembali.');
+        }
+    }
+
+    public function getUserLeadOrganizations(): \Illuminate\Support\Collection
+    {
+        $user = Auth::user();
+        if (! $user) {
+            return collect();
+        }
+
+        return Organization::where('is_active', true)
+            ->whereHas('members', function ($q) use ($user) {
+                $q->where('user_id', $user->id)
+                    ->where('is_active', true)
+                    ->whereIn('position', ['ketua', 'Ketua', 'penanggung jawab', 'Penanggung Jawab', 'PJ']);
+            })
+            ->get();
+    }
+
+    public function render(): View
+    {
+        $user = Auth::user();
+        $isExternal = $user->hasRole('external');
+
+        $facilitiesQuery = Facility::query()->active()->orderBy('name');
+        if ($isExternal) {
+            $facilitiesQuery->where('allow_external', true);
+        }
+        $facilities = $facilitiesQuery->get();
+
+        $selectedFacility = $this->facility_id ? Facility::find($this->facility_id) : null;
+        $leadOrganizations = $this->getUserLeadOrganizations();
+
+        return view('livewire.bookings.booking-create', [
+            'facilities' => $facilities,
+            'selectedFacility' => $selectedFacility,
+            'leadOrganizations' => $leadOrganizations,
+            'isExternal' => $isExternal,
+        ]);
+    }
+}
