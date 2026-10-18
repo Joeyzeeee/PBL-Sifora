@@ -1,17 +1,100 @@
 <?php
+
 namespace App\Policies;
+
 use App\Models\Booking;
+use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\User;
 
 class BookingPolicy
 {
-    public function view(User $user,Booking $booking): bool
+    /**
+     * Tentukan apakah pengguna dapat melihat detail booking.
+     */
+    public function view(User $user, Booking $booking): bool
     {
-        if($booking->user_id===$user->id || $user->hasRole('bau')) return true;
-        if($user->hasRole('leadership')) return $booking->approvals()->where('role_name','leadership')->exists();
-        if($user->hasRole('advisor')) return $booking->organization?->advisor_user_id===$user->id;
-        return $user->hasRole('student') && $booking->organization_id && OrganizationMember::where('organization_id',$booking->organization_id)->where('user_id',$user->id)->where('is_active',true)->whereIn('position',['ketua','Ketua','penanggung jawab','Penanggung Jawab','PJ'])->exists();
+        // 1. Pemilik booking pribadi
+        if ($booking->user_id === $user->id) {
+            return true;
+        }
+
+        // 2. Admin BAU
+        if ($user->hasRole('bau')) {
+            return true;
+        }
+
+        // 3. Pimpinan kampus
+        if ($user->hasRole('leadership')) {
+            return true;
+        }
+
+        // 4. Dosen pembina organisasi terkait
+        if ($user->hasRole('advisor') && $booking->organization_id) {
+            return $booking->organization?->advisor_user_id === $user->id;
+        }
+
+        // 5. Mahasiswa pengurus/ketua organisasi yang bersangkutan
+        if ($booking->organization_id && $user->hasRole('student')) {
+            return $user->isOrganizationLead($booking->organization_id);
+        }
+
+        return false;
     }
-    public function downloadPermit(User $user,Booking $booking): bool { return $this->view($user,$booking); }
+
+    /**
+     * Tentukan apakah pengguna dapat mengajukan booking baru.
+     */
+    public function create(User $user): bool
+    {
+        return $user->account_status === 'active';
+    }
+
+    /**
+     * Tentukan apakah pengguna dapat mengajukan booking atas nama organisasi.
+     */
+    public function applyForOrganization(User $user, Organization|string $organization): bool
+    {
+        $orgId = $organization instanceof Organization ? $organization->id : $organization;
+
+        return $user->account_status === 'active' && $user->isOrganizationLead($orgId);
+    }
+
+    /**
+     * Tentukan apakah pengguna dapat memperbarui/mengirim revisi booking.
+     */
+    public function update(User $user, Booking $booking): bool
+    {
+        $isOwnerOrLead = $booking->user_id === $user->id
+            || ($booking->organization_id && $user->isOrganizationLead($booking->organization_id));
+
+        return $isOwnerOrLead && in_array($booking->status, ['draft', 'revision_required'], true);
+    }
+
+    /**
+     * Tentukan apakah pengguna dapat membatalkan booking.
+     */
+    public function cancel(User $user, Booking $booking): bool
+    {
+        $isOwnerOrLead = $booking->user_id === $user->id
+            || ($booking->organization_id && $user->isOrganizationLead($booking->organization_id));
+
+        return $isOwnerOrLead && ! in_array($booking->status, ['cancelled', 'completed', 'rejected'], true);
+    }
+
+    /**
+     * Tentukan apakah pengguna dapat mengunduh dokumen pengajuan.
+     */
+    public function downloadDocument(User $user, Booking $booking): bool
+    {
+        return $this->view($user, $booking);
+    }
+
+    /**
+     * Tentukan apakah pengguna dapat mengunduh surat izin.
+     */
+    public function downloadPermit(User $user, Booking $booking): bool
+    {
+        return $this->view($user, $booking);
+    }
 }

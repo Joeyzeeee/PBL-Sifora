@@ -52,6 +52,9 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
     // Fitur Peminjaman Terautentikasi
     Route::get('/peminjaman/buat', [SiforaController::class, 'peminjamanCreate'])->name('peminjaman.create');
     Route::get('/peminjaman/lacak', [SiforaController::class, 'peminjamanTrack'])->name('peminjaman.track');
+    Route::get('/booking-documents/{document}', [\App\Http\Controllers\BookingDocumentController::class, 'download'])
+        ->name('booking.documents.download');
     Route::get('/surat-izin', [SiforaController::class, 'suratIzin'])->name('surat.izin');
     Route::get('/verifikasi', [SiforaController::class, 'verifikasi'])->name('verifikasi');
 });
+
