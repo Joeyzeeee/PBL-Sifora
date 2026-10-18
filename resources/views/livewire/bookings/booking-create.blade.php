@@ -382,7 +382,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div class="space-y-1.5">
                     <label for="proposal_file" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                        Proposal Kegiatan (PDF / Gambar)
+                        Proposal Kegiatan (PDF / Gambar, Maks. 2 MB)
                     </label>
                     <input 
                         type="file" 
@@ -394,12 +394,21 @@
                     <div wire:loading wire:target="proposal_file" class="text-[11px] text-secondary font-medium flex items-center gap-1">
                         <span class="material-symbols-outlined text-[14px] animate-spin">refresh</span> Mengunggah berkas...
                     </div>
+                    @if ($proposal_file)
+                        <div class="mt-1.5 p-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between">
+                            <div class="flex items-center gap-1.5 truncate">
+                                <span class="material-symbols-outlined text-[16px] text-emerald-600">check_circle</span>
+                                <span class="font-medium truncate">{{ $proposal_file->getClientOriginalName() }}</span>
+                            </div>
+                            <span class="text-[10px] font-bold bg-emerald-200 text-emerald-800 px-1.5 py-0.5 rounded shrink-0">Siap Diunggah</span>
+                        </div>
+                    @endif
                     @error('proposal_file') <span class="text-xs text-error font-medium block">{{ $message }}</span> @enderror
                 </div>
 
                 <div class="space-y-1.5">
                     <label for="supporting_files" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                        Berkas Tambahan (Surat Pengantar / Rundown)
+                        Berkas Tambahan (Surat Pengantar / Rundown, Maks. 2 MB)
                     </label>
                     <input 
                         type="file" 
@@ -412,6 +421,19 @@
                     <div wire:loading wire:target="supporting_files" class="text-[11px] text-secondary font-medium flex items-center gap-1">
                         <span class="material-symbols-outlined text-[14px] animate-spin">refresh</span> Mengunggah berkas...
                     </div>
+                    @if (!empty($supporting_files))
+                        <div class="mt-1.5 space-y-1">
+                            @foreach ($supporting_files as $sFile)
+                                <div class="p-1.5 rounded-lg bg-surface-container-low border border-surface-container-high text-xs text-on-surface flex items-center justify-between">
+                                    <div class="flex items-center gap-1.5 truncate">
+                                        <span class="material-symbols-outlined text-[16px] text-secondary">attachment</span>
+                                        <span class="truncate">{{ $sFile->getClientOriginalName() }}</span>
+                                    </div>
+                                    <span class="text-[10px] text-emerald-700 font-bold">Siap</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                     @error('supporting_files.*') <span class="text-xs text-error font-medium block">{{ $message }}</span> @enderror
                 </div>
             </div>
@@ -438,10 +460,11 @@
                 <button 
                     type="submit" 
                     wire:loading.attr="disabled"
+                    wire:target="submit, proposal_file, supporting_files"
                     class="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-secondary text-on-secondary text-xs sm:text-sm font-semibold hover:bg-secondary-container transition-all shadow-sm disabled:opacity-50"
                 >
-                    <span wire:loading.remove wire:target="submit" class="material-symbols-outlined text-[18px]">send</span>
-                    <span wire:loading wire:target="submit" class="material-symbols-outlined text-[18px] animate-spin">refresh</span>
+                    <span wire:loading.remove wire:target="submit, proposal_file, supporting_files" class="material-symbols-outlined text-[18px]">send</span>
+                    <span wire:loading wire:target="submit, proposal_file, supporting_files" class="material-symbols-outlined text-[18px] animate-spin">refresh</span>
                     <span>Kirim Pengajuan</span>
                 </button>
             </div>

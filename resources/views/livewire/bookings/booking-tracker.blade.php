@@ -306,10 +306,11 @@
                                     <a 
                                         href="{{ route('booking.documents.download', $doc) }}" 
                                         target="_blank"
-                                        class="p-1.5 rounded-lg text-secondary hover:bg-secondary-fixed/40 transition-colors shrink-0" 
+                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-secondary hover:text-on-secondary text-secondary text-xs font-semibold transition-all shrink-0 shadow-sm" 
                                         title="Unduh Berkas Aman"
                                     >
-                                        <span class="material-symbols-outlined text-[18px]">download</span>
+                                        <span class="material-symbols-outlined text-[16px]">download</span>
+                                        <span>Unduh</span>
                                     </a>
                                 </div>
                             @empty
