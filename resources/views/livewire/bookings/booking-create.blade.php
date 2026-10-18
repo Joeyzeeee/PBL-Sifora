@@ -65,14 +65,13 @@
             <!-- Preview Fasilitas Terpilih -->
             @if($selectedFacility)
                 <div class="mt-4 p-4 rounded-xl bg-surface-container-low/60 border border-surface-container-high/80 flex flex-col md:flex-row gap-4">
-                    <div class="w-full md:w-36 h-28 rounded-lg overflow-hidden bg-surface-container flex-shrink-0">
+                    <div class="relative w-full md:w-36 h-28 rounded-lg overflow-hidden bg-surface-container flex-shrink-0 flex items-center justify-center">
+                        <div class="absolute inset-0 flex flex-col items-center justify-center text-on-surface-variant">
+                            <span class="material-symbols-outlined text-[32px]">apartment</span>
+                            <span class="text-[10px] mt-1">Fasilitas</span>
+                        </div>
                         @if($selectedFacility->primaryImageUrl())
-                            <img src="{{ $selectedFacility->primaryImageUrl() }}" alt="{{ $selectedFacility->name }}" class="w-full h-full object-cover">
-                        @else
-                            <div class="w-full h-full flex flex-col items-center justify-center text-on-surface-variant">
-                                <span class="material-symbols-outlined text-[32px]">apartment</span>
-                                <span class="text-[10px] mt-1">Fasilitas</span>
-                            </div>
+                            <img src="{{ $selectedFacility->primaryImageUrl() }}" alt="{{ $selectedFacility->name }}" onerror="this.remove()" class="relative z-10 w-full h-full object-cover">
                         @endif
                     </div>
                     <div class="flex-1 space-y-2">

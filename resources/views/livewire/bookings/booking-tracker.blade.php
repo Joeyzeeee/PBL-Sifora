@@ -65,14 +65,13 @@
             <!-- Header Hero Card -->
             <div class="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 shadow-sm overflow-hidden">
                 <div class="p-5 sm:p-6 flex flex-col md:flex-row gap-6">
-                    <div class="w-full md:w-56 h-36 rounded-xl overflow-hidden bg-surface-container flex-shrink-0">
+                    <div class="relative w-full md:w-56 h-36 rounded-xl overflow-hidden bg-surface-container flex-shrink-0 flex items-center justify-center">
+                        <div class="absolute inset-0 flex flex-col items-center justify-center text-on-surface-variant">
+                            <span class="material-symbols-outlined text-[40px]">apartment</span>
+                            <span class="text-xs mt-1">Fasilitas Kampus</span>
+                        </div>
                         @if($selectedBooking->facility?->primaryImageUrl())
-                            <img src="{{ $selectedBooking->facility->primaryImageUrl() }}" alt="{{ $selectedBooking->facility->name }}" class="w-full h-full object-cover">
-                        @else
-                            <div class="w-full h-full flex flex-col items-center justify-center text-on-surface-variant">
-                                <span class="material-symbols-outlined text-[40px]">apartment</span>
-                                <span class="text-xs mt-1">Fasilitas Kampus</span>
-                            </div>
+                            <img src="{{ $selectedBooking->facility->primaryImageUrl() }}" alt="{{ $selectedBooking->facility->name }}" onerror="this.remove()" class="relative z-10 w-full h-full object-cover">
                         @endif
                     </div>
 
