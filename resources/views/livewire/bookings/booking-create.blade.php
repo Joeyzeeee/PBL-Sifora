@@ -135,23 +135,33 @@
                         </div>
                     </label>
 
-                    <label class="relative flex items-start gap-3 p-3.5 rounded-xl border {{ $applicant_type === 'organization' ? 'border-secondary bg-secondary-fixed/20 shadow-sm' : 'border-outline-variant/60 hover:bg-surface-container-low' }} {{ $leadOrganizations->isEmpty() ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer' }} transition-all">
+                    <label class="relative flex items-start gap-3 p-3.5 rounded-xl border {{ $applicant_type === 'organization' ? 'border-secondary bg-secondary-fixed/20 shadow-sm' : 'border-outline-variant/60 hover:bg-surface-container-low' }} {{ $leadOrganizations->isEmpty() ? 'opacity-60 cursor-not-allowed bg-surface-container-low/40' : 'cursor-pointer' }} transition-all">
                         <input type="radio" wire:model.live="applicant_type" value="organization" {{ $leadOrganizations->isEmpty() ? 'disabled' : '' }} class="mt-0.5 text-secondary focus:ring-secondary">
                         <div class="flex flex-col">
-                            <span class="text-xs sm:text-sm font-bold text-on-surface">Organisasi Mahasiswa (Ormawa)</span>
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs sm:text-sm font-bold text-on-surface">Organisasi Mahasiswa (Ormawa)</span>
+                                @if($leadOrganizations->isEmpty())
+                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
+                                        <span class="material-symbols-outlined text-[12px]">lock</span> Terkunci
+                                    </span>
+                                @endif
+                            </div>
                             <span class="text-[11px] text-on-surface-variant">Hanya dapat dipilih oleh Ketua / Penanggung Jawab aktif</span>
                         </div>
                     </label>
                 </div>
                 @error('applicant_type') <span class="text-xs text-error font-medium block">{{ $message }}</span> @enderror
 
-                @if($applicant_type === 'organization')
-                    @if($leadOrganizations->isEmpty())
-                        <div class="p-3.5 rounded-xl bg-amber-50 text-amber-800 text-xs flex items-center gap-2">
-                            <span class="material-symbols-outlined text-[18px]">warning</span>
-                            <span>Anda tidak terdaftar sebagai Ketua atau Penanggung Jawab di organisasi mahasiswa aktif manapun.</span>
+                @if($leadOrganizations->isEmpty())
+                    <div class="mt-2 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 shadow-sm">
+                        <span class="material-symbols-outlined text-[20px] text-amber-600 shrink-0">info</span>
+                        <div>
+                            <strong class="font-bold">Opsi Ormawa Terkunci:</strong>
+                            <span>Anda saat ini tidak terdaftar sebagai Ketua atau Penanggung Jawab pada organisasi mahasiswa aktif manapun. Sesuai kebijakan kampus, hanya Ketua / PJ yang berwenang mengajukan peminjaman atas nama Ormawa.</span>
                         </div>
-                    @else
+                    </div>
+                @else
+                    @if($applicant_type === 'organization')
                         <div class="space-y-2 pt-2">
                             <label for="organization_id" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
                                 Pilih Organisasi yang Diwakili <span class="text-error">*</span>
@@ -172,6 +182,7 @@
                         </div>
                     @endif
                 @endif
+
             @endif
         </div>
 
