@@ -72,6 +72,27 @@ class Booking extends Model
 
     public function approvals(): HasMany
     {
-        return $this->hasMany(BookingApproval::class);
+        return $this->hasMany(BookingApproval::class)->orderBy('step_order');
+    }
+
+    public function documents(): HasMany
+    {
+        return $this->hasMany(BookingDocument::class);
+    }
+
+    public function statusHistories(): HasMany
+    {
+        return $this->hasMany(BookingStatusHistory::class)->orderBy('created_at', 'desc');
+    }
+
+    public function isModifiable(): bool
+    {
+        return in_array($this->status, ['draft', 'revision_required'], true);
+    }
+
+    public function isCancellable(): bool
+    {
+        return ! in_array($this->status, ['cancelled', 'completed', 'rejected'], true);
     }
 }
+

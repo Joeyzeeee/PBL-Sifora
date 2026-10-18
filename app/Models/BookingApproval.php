@@ -54,4 +54,10 @@ class BookingApproval extends Model
     {
         return $this->belongsTo(User::class, 'approver_id');
     }
+
+    public function workflowStep(): BelongsTo
+    {
+        return $this->belongsTo(ApprovalWorkflowStep::class, 'workflow_step_id');
+    }
 }
+
