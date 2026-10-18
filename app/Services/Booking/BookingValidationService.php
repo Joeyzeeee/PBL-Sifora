@@ -102,13 +102,15 @@ class BookingValidationService
         }
 
         // 4. Cek pemblokiran fasilitas (facility_blocks)
-        $startIso = $start->toIso8601String();
-        $endIso = $end->toIso8601String();
+        $driver = DB::getDriverName();
+        $startFormatted = $driver === 'pgsql' ? $start->toIso8601String() : $start->format('Y-m-d H:i:s');
+        $endFormatted = $driver === 'pgsql' ? $end->toIso8601String() : $end->format('Y-m-d H:i:s');
+        $nowFormatted = $driver === 'pgsql' ? Carbon::now()->toIso8601String() : Carbon::now()->format('Y-m-d H:i:s');
 
         $blockConflict = DB::table('facility_blocks')
             ->where('facility_id', $facility->id)
-            ->where('start_at', '<', $endIso)
-            ->where('end_at', '>', $startIso)
+            ->where('start_at', '<', $endFormatted)
+            ->where('end_at', '>', $startFormatted)
             ->first(['reason']);
 
         if ($blockConflict) {
@@ -117,17 +119,17 @@ class BookingValidationService
         }
 
         // 5. Cek bentrok dengan booking lain yang menahan slot
-        $nowIso = Carbon::now()->toIso8601String();
         $bookingQuery = DB::table('bookings')
             ->where('facility_id', $facility->id)
-            ->where('start_at', '<', $endIso)
-            ->where('end_at', '>', $startIso)
+            ->where('start_at', '<', $endFormatted)
+            ->where('end_at', '>', $startFormatted)
             ->whereNotIn('status', FacilityAvailability::RELEASED_STATUSES)
-            ->where(function ($w) use ($nowIso) {
+            ->where(function ($w) use ($nowFormatted) {
                 $w->where('status', '!=', FacilityAvailability::AWAITING_PAYMENT)
                     ->orWhereNull('payment_due_at')
-                    ->orWhere('payment_due_at', '>', $nowIso);
+                    ->orWhere('payment_due_at', '>', $nowFormatted);
             });
+
 
         if ($ignoreBookingId) {
             $bookingQuery->where('id', '!=', $ignoreBookingId);

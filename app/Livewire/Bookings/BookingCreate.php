@@ -193,11 +193,21 @@ class BookingCreate extends Component
         $startAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->start_time}", $tz);
         $endAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->end_time}", $tz);
 
+        // Validasi ketersediaan jadwal sebelum transaksi
+        $scheduleErrors = $validationService->validateSchedule($facility, $startAt, $endAt);
+        if (! empty($scheduleErrors)) {
+            foreach ($scheduleErrors as $key => $msg) {
+                $this->addError('schedule', $msg);
+            }
+            return;
+        }
+
         // 4. Transaksi database dengan Locking untuk mencegah race condition / bentrok
         try {
             $booking = DB::transaction(function () use ($facility, $startAt, $endAt, $user, $validationService, $workflowService, $documentService) {
                 // Kunci baris fasilitas dan verifikasi tidak ada bentrok secara real-time
                 $validationService->lockAndVerifyAvailability($facility, $startAt, $endAt);
+
 
                 $bookingCode = 'BK-'.Carbon::now()->format('Ymd').'-'.Str::upper(Str::random(5));
 

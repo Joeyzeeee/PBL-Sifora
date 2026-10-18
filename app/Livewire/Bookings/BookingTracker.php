@@ -43,17 +43,23 @@ class BookingTracker extends Component
     public bool $showCancelModal = false;
     public string $cancel_reason = '';
 
-    public function mount(): void
+    public ?string $errorMessage = null;
+
+    public function mount(?string $selectedCode = null, ?string $kode = null): void
     {
-        // Jika ada parameter kode di URL, verifikasi hak akses
-        if (! empty($this->selectedCode)) {
-            $booking = Booking::where('booking_code', $this->selectedCode)->first();
+        $code = $selectedCode ?? $kode ?? $this->selectedCode;
+        if (! empty($code)) {
+            $this->selectedCode = $code;
+            $booking = Booking::where('booking_code', $code)->first();
             if ($booking && Gate::denies('view', $booking)) {
                 $this->selectedCode = '';
-                session()->flash('error', 'Anda tidak memiliki hak akses untuk melihat pengajuan ini.');
+                $this->errorMessage = 'Anda tidak memiliki hak akses untuk melihat pengajuan ini.';
+                session()->flash('error', $this->errorMessage);
             }
         }
     }
+
+
 
     public function selectBooking(string $code): void
     {

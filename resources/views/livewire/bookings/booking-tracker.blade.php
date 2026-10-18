@@ -13,17 +13,18 @@
         </div>
     @endif
 
-    @if (session()->has('error'))
+    @if ($errorMessage || session()->has('error'))
         <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center justify-between shadow-sm">
             <div class="flex items-center gap-2.5 text-xs sm:text-sm font-semibold">
                 <span class="material-symbols-outlined text-[20px] text-rose-600">error</span>
-                <span>{{ session('error') }}</span>
+                <span>{{ $errorMessage ?? session('error') }}</span>
             </div>
-            <button type="button" onclick="this.parentElement.remove()" class="text-rose-700 hover:text-rose-900">
+            <button type="button" wire:click="$set('errorMessage', null)" class="text-rose-700 hover:text-rose-900">
                 <span class="material-symbols-outlined text-[18px]">close</span>
             </button>
         </div>
     @endif
+
 
     <!-- TAMPILAN 1: DETAIL BOOKING & TRACKING TIMELINE -->
     @if ($selectedBooking)
