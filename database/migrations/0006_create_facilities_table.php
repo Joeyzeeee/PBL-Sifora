@@ -10,7 +10,11 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('facilities', function (Blueprint $table) {
-            $table->uuid('id')->primary()->default(DB::raw('gen_random_uuid()'));
+            if (DB::getDriverName() === 'sqlite') {
+                $table->uuid('id')->primary();
+            } else {
+                $table->uuid('id')->primary()->default(DB::raw('gen_random_uuid()'));
+            }
             $table->uuid('facility_category_id');
             $table->foreign('facility_category_id')->references('id')->on('facility_categories')->onDelete('restrict')->onUpdate('restrict');
             $table->string('code', 40)->unique();

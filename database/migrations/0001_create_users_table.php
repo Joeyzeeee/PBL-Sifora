@@ -9,10 +9,19 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+        // Ekstensi pgcrypto hanya dijalankan jika bukan SQLite
+        if (DB::getDriverName() !== 'sqlite') {
+            DB::statement('CREATE EXTENSION IF NOT EXISTS pgcrypto');
+        }
 
         Schema::create('users', function (Blueprint $table) {
-            $table->uuid('id')->primary()->default(DB::raw('gen_random_uuid()'));
+            // UUID default di-handle berbeda untuk SQLite agar tidak error syntax
+            if (DB::getDriverName() === 'sqlite') {
+                $table->uuid('id')->primary();
+            } else {
+                $table->uuid('id')->primary()->default(DB::raw('gen_random_uuid()'));
+            }
+
             $table->string('name');
             $table->string('email')->nullable()->unique();
             $table->string('password');

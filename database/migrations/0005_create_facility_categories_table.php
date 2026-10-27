@@ -10,7 +10,11 @@ return new class extends Migration
     public function up(): void
     {
         Schema::create('facility_categories', function (Blueprint $table) {
-            $table->uuid('id')->primary()->default(DB::raw('gen_random_uuid()'));
+            if (DB::getDriverName() === 'sqlite') {
+                $table->uuid('id')->primary();
+            } else {
+                $table->uuid('id')->primary()->default(DB::raw('gen_random_uuid()'));
+            }
             $table->string('name')->unique();
             $table->text('description')->nullable();
             $table->timestampTz('created_at')->nullable();
