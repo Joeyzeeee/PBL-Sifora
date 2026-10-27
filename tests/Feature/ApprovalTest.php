@@ -98,6 +98,7 @@ class ApprovalTest extends TestCase
         $dosenPembina = $data['dosenPembina'];
 
         // Dosen lain mencoba memproses (Harus gagal / 403)
+        /** @var \App\Models\User $dosenLain */
         $this->actingAs($dosenLain)->postJson('/approvals/' . $approvalId . '/process', [
             'status' => 'approved'
         ])->assertStatus(403);
@@ -117,6 +118,7 @@ class ApprovalTest extends TestCase
         $approvalId = $data['approvalId']; // Ambil ke variabel lokal
 
         // Harus gagal karena tahap sudah diproses sebelumnya
+        /** @var \App\Models\User $bau */
         $this->actingAs($bau)->postJson('/approvals/' . $approvalId . '/process', [
             'status' => 'approved'
         ])->assertStatus(403)
@@ -131,6 +133,7 @@ class ApprovalTest extends TestCase
         $data = $this->createDummyData('bau', 'pending');
 
         // Mencoba menolak tanpa catatan (Harus gagal validasi 422)
+        /** @var \App\Models\User $bau */
         $this->actingAs($bau)->postJson("/approvals/{$data['approvalId']}/process", [
             'status' => 'rejected',
             'notes' => '' 
