@@ -99,6 +99,52 @@ class BookingWorkflowService
     }
 
     /**
+     * Mengubah status booking dan mencatat riwayat serta log-nya.
+     */
+    public function changeStatus(Booking $booking, string $newStatus, ?User $actor = null, ?string $note = null): void
+    {
+        $oldStatus = $booking->status;
+        $booking->update(['status' => $newStatus]);
+
+        // Catat riwayat perubahan status
+        BookingStatusHistory::create([
+            'booking_id' => $booking->id,
+            'old_status' => $oldStatus,
+            'new_status' => $newStatus,
+            'changed_by' => $actor?->id,
+            'note' => $note ?? "Status booking diubah dari {$oldStatus} menjadi {$newStatus}.",
+            'created_at' => Carbon::now(),
+        ]);
+
+        // Catat ke activity_logs
+        ActivityLog::create([
+            'user_id' => $actor?->id,
+            'action' => 'booking.status_changed',
+            'subject_type' => Booking::class,
+            'subject_id' => $booking->id,
+            'description' => "Status booking {$booking->booking_code} diperbarui menjadi {$newStatus}.",
+            'ip_address' => request()?->ip(),
+            'created_at' => Carbon::now(),
+        ]);
+    }
+
+    /**
+     * Mencatat log aktivitas terkait booking atau approval.
+     */
+    public function log(?User $actor, string $action, string $bookingId, ?string $stepName = null): void
+    {
+        ActivityLog::create([
+            'user_id' => $actor?->id,
+            'action' => $action,
+            'subject_type' => Booking::class,
+            'subject_id' => $bookingId,
+            'description' => $stepName ? "Aktivitas pada langkah: {$stepName}" : "Pembaruan status atau pengingat booking.",
+            'ip_address' => request()?->ip(),
+            'created_at' => Carbon::now(),
+        ]);
+    }
+
+    /**
      * Skema default langkah persetujuan jika database workflow belum di-seed oleh admin.
      * Tidak di-hardcode di controller/booking, melainkan disediakan sebagai fallback collection objek.
      */

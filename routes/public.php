@@ -17,3 +17,8 @@ Route::get('/fasilitas', [SiforaController::class, 'fasilitasIndex'])->name('fas
 Route::get('/fasilitas/{facility?}', [SiforaController::class, 'fasilitasShow'])
     ->where('facility', '[A-Za-z0-9._-]+')
     ->name('fasilitas.show');
+
+// routes/public.php
+Route::get('/verifikasi/{token}', function ($token) {
+    return response('Halaman Verifikasi Dokumen Sifora');
+})->name('verifikasi');

@@ -47,3 +47,5 @@ PROGRESS.md
 .cursor/
 .aider/
 .composer/
+
+.env.testing
