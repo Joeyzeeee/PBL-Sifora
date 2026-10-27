@@ -6,24 +6,25 @@ use App\Models\BookingDocument;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BookingDocumentController
 {
-    /**
-     * Unduh dokumen pengajuan dengan otorisasi ketat.
-     */
-    public function download(Request $request, BookingDocument $document): StreamedResponse
+    public function download(Request $request, BookingDocument $document)
     {
         $booking = $document->booking;
 
-        // Otorisasi: hanya pemohon atau approver terkait yang diizinkan mengunduh dokumen
+        // Otorisasi: kalau user tidak berhak, Gate otomatis melempar 403 Forbidden!
         Gate::authorize('downloadDocument', $booking);
 
-        if (! Storage::disk('local')->exists($document->file_path)) {
+        $filePath = $document->file_path;
+
+        if (! Storage::disk('local')->exists($filePath)) {
             abort(404, 'File dokumen tidak ditemukan di server.');
         }
 
-        return Storage::disk('local')->download($document->file_path, $document->original_name);
+        return response()->download(
+            Storage::disk('local')->path($filePath),
+            $document->original_name
+        );
     }
 }
