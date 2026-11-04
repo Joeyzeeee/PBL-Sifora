@@ -1,0 +1,81 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Facility;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class FacilityAdminTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Role::findOrCreate('bau', 'web');
+        Role::findOrCreate('student', 'web');
+    }
+
+    public function test_bau_can_view_facility_and_booking_queue(): void
+    {
+        /** @var User $admin */
+        $admin = User::factory()->create([
+            'account_status' => 'active',
+        ]);
+        $admin->assignRole('bau');
+
+        // Perbaikan: Gunakan insert() biasa dengan UUID string eksplisit
+        $categoryId = (string) Str::uuid();
+        DB::table('facility_categories')->insert([
+            'id' => $categoryId,
+            'name' => 'Olahraga',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $facility = Facility::query()->create([
+            'facility_category_id' => $categoryId,
+            'name' => 'Lapangan Utama',
+            'code' => 'LP01',
+            'capacity' => 100,
+            'status' => 'active',
+        ]);
+
+        // Menambahkan start_at dan end_at untuk memenuhi not-null constraint
+        DB::table('bookings')->insert([
+            'id' => Str::uuid()->toString(),
+            'booking_code' => 'BK-' . strtoupper(Str::random(6)),
+            'user_id' => $admin->id,
+            'facility_id' => $facility->id,
+            'applicant_type' => 'student',
+            'event_name' => 'Turnamen Olahraga Kampus',
+            'start_at' => now()->addDay(),
+            'end_at' => now()->addDay()->addHours(2),
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.pengajuan'));
+        
+        $response->assertStatus(200);
+    }
+
+    public function test_unauthorized_admin_without_permission_is_rejected(): void
+    {
+        /** @var User $regularUser */
+        $regularUser = User::factory()->create([
+            'account_status' => 'active',
+        ]);
+        $regularUser->assignRole('student');
+
+        $response = $this->actingAs($regularUser)->get('/admin/pengajuan');
+
+        $response->assertForbidden();
+    }
+}

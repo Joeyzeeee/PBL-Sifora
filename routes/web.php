@@ -1,7 +1,22 @@
 <?php
 
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\DB; // 1. Import facade DB di sini
+use Illuminate\Support\Facades\Auth;
+use App\Http\Controllers\ApprovalController;
+use App\Http\Controllers\PaymentWebhookController;
+use App\Models\GeneratedDocument;
+use App\Models\User;
+
 // Rute publik (landing & katalog fasilitas) dipisah ke routes/public.php.
-// Route "/" lama (view welcome) dihapus karena kini ditangani SiforaController@home.
 require __DIR__.'/public.php';
 require __DIR__.'/auth.php';
 require __DIR__.'/dashboard.php';
+
+// Rute untuk memproses persetujuan approval
+Route::post('/approvals/{approval}/process', [ApprovalController::class, 'process'])->middleware('auth');
+
+// Rute untuk webhook pembayaran Midtrans
+Route::post('/midtrans/webhook', [PaymentWebhookController::class, 'handle']);
+
+Route::get('surat-izin/{id?}', [App\Http\Controllers\SiforaController::class, 'suratIzin'])->name('surat-izin.show');

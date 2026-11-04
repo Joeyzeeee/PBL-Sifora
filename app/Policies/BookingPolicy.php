@@ -24,9 +24,15 @@ class BookingPolicy
             return true;
         }
 
-        // 3. Pimpinan kampus
+        // 3. Pimpinan kampus (Hanya melihat jika booking sudah mencapai tahap pimpinan ATAU sudah pernah diproses olehnya)
         if ($user->hasRole('leadership')) {
-            return true;
+            return $booking->approvals()->where(function ($query) use ($user) {
+                // Booking sedang menunggu approval pimpinan
+                $query->where('role_name', 'leadership')->where('status', 'pending');
+            })->orWhere(function ($query) use ($user) {
+                // Atau pimpinan ini sudah pernah memprosesnya (riwayat)
+                $query->where('approver_id', $user->id);
+            })->exists();
         }
 
         // 4. Dosen pembina organisasi terkait

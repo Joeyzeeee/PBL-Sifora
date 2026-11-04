@@ -8,9 +8,6 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 | Dashboard & Protected Application Routes
 |--------------------------------------------------------------------------
-| Semua route di sini dilindungi middleware `auth` dan `account.ready`.
-| Pengalihan role dilakukan melalui `/dashboard` (DashboardController@index),
-| dan tiap halaman role dilindungi oleh Spatie RoleMiddleware (`role:NAME`).
 */
 
 Route::middleware(['auth', 'account.ready'])->group(function () {
@@ -52,9 +49,11 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
     // Fitur Peminjaman Terautentikasi
     Route::get('/peminjaman/buat', [SiforaController::class, 'peminjamanCreate'])->name('peminjaman.create');
     Route::get('/peminjaman/lacak', [SiforaController::class, 'peminjamanTrack'])->name('peminjaman.track');
+    
+    // Route tunggal untuk download dokumen (mengarah ke Controller)
     Route::get('/booking-documents/{document}', [\App\Http\Controllers\BookingDocumentController::class, 'download'])
         ->name('booking.documents.download');
+
     Route::get('/surat-izin', [SiforaController::class, 'suratIzin'])->name('surat.izin');
     Route::get('/verifikasi', [SiforaController::class, 'verifikasi'])->name('verifikasi');
 });
-
