@@ -78,4 +78,35 @@ class FacilityAdminTest extends TestCase
 
         $response->assertForbidden();
     }
+
+    public function test_all_bau_pages_use_the_same_grouped_navigation(): void
+    {
+        /** @var User $admin */
+        $admin = User::factory()->create([
+            'account_status' => 'active',
+            'must_change_password' => false,
+        ]);
+        $admin->assignRole('bau');
+
+        foreach ([
+            'admin.dashboard',
+            'admin.pengajuan',
+            'admin.disposisi',
+            'admin.approval',
+            'admin.fasilitas',
+            'admin.maintenance',
+            'admin.laporan',
+        ] as $routeName) {
+            $this->actingAs($admin)
+                ->get(route($routeName))
+                ->assertOk()
+                ->assertSee('Dashboard BAU')
+                ->assertSee('Pengajuan Peminjaman')
+                ->assertSee('Semua Pengajuan')
+                ->assertSee('Monitoring Persetujuan')
+                ->assertSee('Pengelolaan Fasilitas')
+                ->assertSee('Data Fasilitas')
+                ->assertSee('aria-current="page"', false);
+        }
+    }
 }
