@@ -80,6 +80,11 @@ class Booking extends Model
         return $this->hasMany(BookingDocument::class);
     }
 
+    public function dispositions(): HasMany
+    {
+        return $this->hasMany(BookingDisposition::class);
+    }
+
     public function statusHistories(): HasMany
     {
         return $this->hasMany(BookingStatusHistory::class)->orderBy('created_at', 'desc');

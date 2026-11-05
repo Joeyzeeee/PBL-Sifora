@@ -63,7 +63,10 @@ class FacilityAdminTest extends TestCase
 
         $response = $this->actingAs($admin)->get(route('admin.pengajuan'));
         
-        $response->assertStatus(200);
+        $response->assertStatus(200)
+            ->assertSee('Semua Pengajuan')
+            ->assertSee('Turnamen Olahraga Kampus')
+            ->assertSee($facility->name);
     }
 
     public function test_unauthorized_admin_without_permission_is_rejected(): void
@@ -91,6 +94,7 @@ class FacilityAdminTest extends TestCase
         foreach ([
             'admin.dashboard',
             'admin.pengajuan',
+            'admin.pengajuan.verification',
             'admin.disposisi',
             'admin.approval',
             'admin.fasilitas',

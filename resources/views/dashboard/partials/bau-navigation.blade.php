@@ -1,7 +1,7 @@
 @php
     $base = 'sf-bau-nav-link';
     $active = 'is-active';
-    $workflowActive = request()->routeIs('admin.pengajuan', 'admin.disposisi', 'admin.approval');
+    $workflowActive = request()->routeIs('admin.pengajuan*', 'admin.disposisi*', 'admin.approval*');
     $facilityActive = request()->routeIs('admin.fasilitas', 'admin.maintenance');
 @endphp
 
@@ -18,6 +18,9 @@
     <div class="sf-bau-submenu">
         <a href="{{ route('admin.pengajuan') }}" class="{{ request()->routeIs('admin.pengajuan') ? $active : '' }}" @if(request()->routeIs('admin.pengajuan')) aria-current="page" @endif>
             <span class="material-symbols-outlined">list_alt</span><span><strong>Semua Pengajuan</strong><small>Daftar dan pencarian pengajuan</small></span>
+        </a>
+        <a href="{{ route('admin.pengajuan.verification') }}" class="{{ request()->routeIs('admin.pengajuan.verification') ? $active : '' }}" @if(request()->routeIs('admin.pengajuan.verification')) aria-current="page" @endif>
+            <span class="material-symbols-outlined">task_alt</span><span><strong>Perlu Verifikasi</strong><small>Kelengkapan berkas dan jadwal</small></span>
         </a>
         <a href="{{ route('admin.disposisi') }}" class="{{ request()->routeIs('admin.disposisi') ? $active : '' }}" @if(request()->routeIs('admin.disposisi')) aria-current="page" @endif>
             <span class="material-symbols-outlined">forward_to_inbox</span><span><strong>Proses Disposisi</strong><small>Instruksi dan tindak lanjut unit</small></span>
