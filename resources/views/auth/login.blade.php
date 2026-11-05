@@ -1,196 +1,118 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <title>Masuk - SIFORA Polinema</title>
-    
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="description" content="Masuk ke SIFORA Politeknik Negeri Malang untuk mengajukan dan memantau peminjaman fasilitas kampus.">
+    <title>Masuk — SIFORA Polinema</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
-    
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="{{ asset('js/sifora/theme-config.js') }}"></script>
-    <link rel="stylesheet" href="{{ asset('assets/sifora/theme.css') }}"/>
-
-    <style>
-        body {
-            background: radial-gradient(800px 480px at 8% -6%, rgba(99, 102, 241, 0.15), transparent 62%),
-                        radial-gradient(700px 420px at 100% 100%, rgba(45, 212, 191, 0.12), transparent 60%),
-                        #f4f5fb;
-            background-attachment: fixed;
-        }
-    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/auth.css') }}">
 </head>
-<body class="min-h-screen flex items-center justify-center p-4 sm:p-6 text-on-surface">
+<body class="sf-auth-page">
+    <a href="#auth-content" class="sf-auth-skip">Lewati ke formulir masuk</a>
 
-    <div class="w-full max-w-lg bg-surface-container-lowest/90 backdrop-blur-xl border border-outline-variant/60 rounded-3xl p-6 sm:p-10 shadow-[0_20px_50px_-20px_rgba(30,27,75,0.15)] flex flex-col gap-6">
-        
-        <!-- Header -->
-        <div class="flex flex-col items-center text-center gap-2">
-            <a href="{{ route('home') }}" class="inline-flex items-center gap-2.5 mb-1 group">
-                <img alt="Logo Polinema SIFORA" class="h-10 w-auto object-contain" src="{{ asset('assets/sifora/logo.png') }}"/>
-                <div class="flex flex-col text-left">
-                    <span class="font-headline-sm text-2xl font-extrabold tracking-tight text-primary">SIFORA</span>
-                    <span class="text-[11px] font-semibold text-secondary uppercase tracking-wider leading-none">Politeknik Negeri Malang</span>
-                </div>
+    <main id="auth-content" class="sf-auth-shell">
+        <header class="sf-auth-header">
+            <a href="{{ route('home') }}" class="sf-auth-brand" aria-label="SIFORA, kembali ke beranda">
+                <span class="sf-auth-brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+                <span><strong>SIFORA</strong><small>Sistem Informasi Fasilitas &amp; Sarana</small></span>
             </a>
-            <h1 class="text-xl sm:text-2xl font-bold tracking-tight text-on-surface">Masuk ke Sistem Sarana Kampus</h1>
-            <p class="text-sm text-on-surface-variant max-w-sm">Pilih kategori akun Anda untuk mengakses peminjaman fasilitas terpadu.</p>
-        </div>
+            <a href="{{ route('home') }}" class="sf-auth-back"><span aria-hidden="true">←</span> Kembali ke Beranda</a>
+        </header>
 
-        <!-- Status Alerts -->
-        @if (session('status'))
-            <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-2.5">
-                <span class="material-symbols-outlined text-[18px] text-emerald-600">check_circle</span>
-                <span>{{ session('status') }}</span>
-            </div>
-        @endif
-
-        @if ($errors->has('identifier'))
-            <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-start gap-2.5">
-                <span class="material-symbols-outlined text-[18px] text-rose-600 flex-shrink-0 mt-0.5">error</span>
-                <span>{{ $errors->first('identifier') }}</span>
-            </div>
-        @endif
-
-        <!-- Segmented Tab Switcher -->
-        <div class="flex p-1 bg-surface-container rounded-2xl border border-outline-variant/40" id="loginTabs" role="tablist">
-            <button type="button" id="tab-internal" onclick="setLoginType('internal')" class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 bg-surface-container-lowest text-secondary shadow-sm" role="tab" aria-selected="true">
-                <span class="material-symbols-outlined text-[18px]">school</span>
-                <span>Civitas Polinema</span>
-            </button>
-            <button type="button" id="tab-external" onclick="setLoginType('external')" class="flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 text-on-surface-variant hover:text-on-surface" role="tab" aria-selected="false">
-                <span class="material-symbols-outlined text-[18px]">handshake</span>
-                <span>Mitra Eksternal</span>
-            </button>
-        </div>
-
-        <!-- Login Form -->
-        <form action="{{ route('login') }}" method="POST" class="flex flex-col gap-4">
-            @csrf
-            <input type="hidden" name="login_type" id="login_type_input" value="{{ old('login_type', 'internal') }}">
-
-            <!-- Identifier Field -->
-            <div class="flex flex-col gap-1.5">
-                <label for="identifier" id="identifier_label" class="text-xs font-semibold uppercase tracking-wider text-on-surface">
-                    NIM Mahasiswa / ID Pegawai / NIP
-                </label>
-                <div class="relative">
-                    <span id="identifier_icon" class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-outline text-[20px]">badge</span>
-                    <input type="text" name="identifier" id="identifier" value="{{ old('identifier') }}" required autofocus
-                        placeholder="Contoh: 2341720001 atau PGW-BAU-001"
-                        class="w-full h-11 pl-11 pr-4 bg-surface-container-low rounded-xl text-sm text-on-surface placeholder:text-outline border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-secondary/30 focus:border-secondary transition-all @error('identifier') border-error @enderror"/>
+        <div class="sf-auth-grid">
+            <section class="sf-auth-intro" aria-labelledby="auth-intro-title">
+                <div>
+                    <span class="sf-auth-eyebrow">Portal fasilitas Polinema</span>
+                    <h1 id="auth-intro-title">Satu akses untuk fasilitas kampus.</h1>
+                    <p>Cek jadwal, ajukan peminjaman, dan pantau persetujuan dalam satu layanan yang mudah digunakan.</p>
                 </div>
-            </div>
 
-            <!-- Password Field -->
-            <div class="flex flex-col gap-1.5">
-                <div class="flex items-center justify-between">
-                    <label for="password" class="text-xs font-semibold uppercase tracking-wider text-on-surface">
-                        Kata Sandi
-                    </label>
-                    <a href="{{ route('password.request') }}" class="text-xs font-semibold text-secondary hover:underline">
-                        Bantuan Sandi?
-                    </a>
+                <div class="sf-auth-art" aria-hidden="true">
+                    <span class="sf-auth-orb one"></span><span class="sf-auth-orb two"></span>
+                    <img src="{{ asset('assets/sifora/landing/building-calendar.webp') }}" alt="">
                 </div>
-                <div class="relative">
-                    <span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-outline text-[20px]">lock</span>
-                    <input type="password" name="password" id="password" required
-                        placeholder="••••••••"
-                        class="w-full h-11 pl-11 pr-11 bg-surface-container-low rounded-xl text-sm text-on-surface placeholder:text-outline border border-outline-variant/50 focus:outline-none focus:ring-2 focus:ring-secondary/30 focus:border-secondary transition-all @error('password') border-error @enderror"/>
-                    <button type="button" onclick="togglePasswordVisibility()" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-outline hover:text-on-surface" aria-label="Lihat kata sandi">
-                        <span id="pwd_eye_icon" class="material-symbols-outlined text-[20px]">visibility</span>
-                    </button>
+
+                <div class="sf-auth-benefits">
+                    <article><span aria-hidden="true">✓</span><div><h2>Jadwal transparan</h2><p>Lihat ketersediaan sebelum mengajukan.</p></div></article>
+                    <article><span aria-hidden="true">↗</span><div><h2>Status terarah</h2><p>Pantau proses sampai surat izin terbit.</p></div></article>
                 </div>
-                @error('password')
-                    <span class="text-xs text-error mt-0.5">{{ $message }}</span>
-                @enderror
-            </div>
+            </section>
 
-            <!-- Remember Me & Submit -->
-            <div class="flex items-center justify-between pt-1">
-                <label class="flex items-center gap-2 cursor-pointer select-none">
-                    <input type="checkbox" name="remember" value="1" class="rounded border-outline-variant text-secondary focus:ring-secondary/30 w-4 h-4" {{ old('remember') ? 'checked' : '' }}>
-                    <span class="text-xs text-on-surface-variant font-medium">Ingat saya di perangkat ini</span>
-                </label>
-            </div>
+            <section class="sf-auth-form-column" aria-labelledby="login-title">
+                @if (session('status'))
+                    <div class="sf-auth-alert is-success" role="status"><span aria-hidden="true">✓</span><p>{{ session('status') }}</p></div>
+                @endif
 
-            <button type="submit" class="w-full h-11 bg-secondary text-on-secondary rounded-xl font-label-lg font-semibold shadow-md hover:bg-secondary-container transition-all flex items-center justify-center gap-2 mt-2">
-                <span>Masuk Sekarang</span>
-                <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
-            </button>
-        </form>
+                @if ($errors->has('identifier'))
+                    <div class="sf-auth-alert is-error" role="alert"><span aria-hidden="true">!</span><p>{{ $errors->first('identifier') }}</p></div>
+                @endif
 
-        <!-- Footer / Register Link -->
-        <div class="pt-4 border-t border-surface-container-high/60 flex flex-col items-center gap-3 text-center text-xs text-on-surface-variant">
-            <div id="external_register_prompt" class="hidden">
-                <span>Belum memiliki akun mitra eksternal?</span>
-                <a href="{{ route('register') }}" class="font-bold text-secondary hover:underline ml-1">Daftar Akun Mitra</a>
-            </div>
-            <div id="internal_support_prompt">
-                <span>Akun mahasiswa & staf aktif secara otomatis.</span>
-                <a href="{{ route('password.request') }}" class="font-medium text-secondary hover:underline ml-1">Panduan Aktivasi</a>
-            </div>
-            <a href="{{ route('home') }}" class="inline-flex items-center gap-1.5 text-xs text-on-surface-variant hover:text-on-surface transition-colors mt-1">
-                <span class="material-symbols-outlined text-[16px]">arrow_back</span>
-                <span>Kembali ke Beranda Publik</span>
-            </a>
+                <div class="sf-auth-card">
+                    <div class="sf-auth-card-heading">
+                        <span class="sf-auth-eyebrow">Akses akun</span>
+                        <h2 id="login-title">Masuk ke Sistem Sarana Kampus</h2>
+                        <p>Gunakan akun aktif Anda untuk melanjutkan ke layanan SIFORA.</p>
+                    </div>
+
+                    <div class="sf-auth-form-panel">
+                        <form action="{{ route('login') }}" method="POST" class="sf-login-form" data-login-form>
+                            @csrf
+
+                            <label class="sf-auth-field" for="identifier">
+                                <span>NIM / NIP / Email</span>
+                                <input type="text" name="identifier" id="identifier" value="{{ old('identifier') }}" required autofocus autocomplete="username" placeholder="Masukkan NIM, NIP, atau email" @class(['has-error' => $errors->has('identifier')])>
+                            </label>
+
+                            <label class="sf-auth-field" for="password">
+                                <span class="sf-field-label"><span>Kata Sandi</span><a href="{{ route('password.request') }}">Bantuan Sandi?</a></span>
+                                <span class="sf-password-control">
+                                    <input type="password" name="password" id="password" required autocomplete="current-password" placeholder="Masukkan kata sandi" @class(['has-error' => $errors->has('password')])>
+                                    <button type="button" data-password-toggle aria-label="Tampilkan kata sandi" aria-pressed="false">
+                                        <svg data-eye-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.1 12s3.6-6 9.9-6 9.9 6 9.9 6-3.6 6-9.9 6-9.9-6-9.9-6Z"/><circle cx="12" cy="12" r="3"/></svg>
+                                        <svg data-eye-closed hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" d="m3 3 18 18"/><path stroke-linecap="round" stroke-linejoin="round" d="M10.6 6.1A10 10 0 0 1 12 6c6.3 0 9.9 6 9.9 6a15 15 0 0 1-2.4 3.1M6.2 6.2C3.5 8 2.1 12 2.1 12s3.6 6 9.9 6c1.5 0 2.8-.3 4-.8"/></svg>
+                                    </button>
+                                </span>
+                                @error('password')<small class="sf-field-error">{{ $message }}</small>@enderror
+                            </label>
+
+                            <label class="sf-remember"><input type="checkbox" name="remember" value="1" {{ old('remember') ? 'checked' : '' }}><span>Ingat saya di perangkat ini</span></label>
+
+                            <button type="submit" class="sf-auth-submit"><span data-submit-text>Masuk Sekarang</span><span aria-hidden="true">→</span></button>
+                        </form>
+
+                        <p class="sf-auth-register">Belum memiliki akun? <a href="{{ route('register') }}">Daftar Akun</a></p>
+                    </div>
+                </div>
+
+                <p class="sf-auth-support">Butuh bantuan untuk mengakses akun? <a href="{{ route('password.request') }}">Panduan Aktivasi</a></p>
+            </section>
         </div>
-    </div>
+    </main>
 
     <script>
-        function setLoginType(type) {
-            const internalTab = document.getElementById('tab-internal');
-            const externalTab = document.getElementById('tab-external');
-            const typeInput = document.getElementById('login_type_input');
-            const identifierLabel = document.getElementById('identifier_label');
-            const identifierInput = document.getElementById('identifier');
-            const identifierIcon = document.getElementById('identifier_icon');
-            const extPrompt = document.getElementById('external_register_prompt');
-            const intPrompt = document.getElementById('internal_support_prompt');
-
-            typeInput.value = type;
-
-            if (type === 'external') {
-                externalTab.className = "flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 bg-surface-container-lowest text-secondary shadow-sm";
-                internalTab.className = "flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 text-on-surface-variant hover:text-on-surface";
-                identifierLabel.textContent = "Alamat Email Terdaftar";
-                identifierInput.placeholder = "contoh: nama@perusahaan.com";
-                identifierIcon.textContent = "mail";
-                extPrompt.classList.remove('hidden');
-                intPrompt.classList.add('hidden');
-            } else {
-                internalTab.className = "flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 bg-surface-container-lowest text-secondary shadow-sm";
-                externalTab.className = "flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-2 text-on-surface-variant hover:text-on-surface";
-                identifierLabel.textContent = "NIM Mahasiswa / ID Pegawai / NIP";
-                identifierInput.placeholder = "Contoh: 2341720001 atau PGW-BAU-001";
-                identifierIcon.textContent = "badge";
-                extPrompt.classList.add('hidden');
-                intPrompt.classList.remove('hidden');
-            }
-        }
-
-        function togglePasswordVisibility() {
-            const pwd = document.getElementById('password');
-            const icon = document.getElementById('pwd_eye_icon');
-            if (pwd.type === 'password') {
-                pwd.type = 'text';
-                icon.textContent = 'visibility_off';
-            } else {
-                pwd.type = 'password';
-                icon.textContent = 'visibility';
-            }
-        }
-
-        // Initialize from old input if was external
-        document.addEventListener('DOMContentLoaded', () => {
-            const currentType = document.getElementById('login_type_input').value;
-            if (currentType === 'external') {
-                setLoginType('external');
-            }
+    (() => {
+        const toggle = document.querySelector('[data-password-toggle]');
+        const password = document.getElementById('password');
+        toggle?.addEventListener('click', () => {
+            const visible = password.type === 'text';
+            password.type = visible ? 'password' : 'text';
+            toggle.setAttribute('aria-pressed', String(!visible));
+            toggle.setAttribute('aria-label', visible ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi');
+            toggle.querySelector('[data-eye-open]').hidden = !visible;
+            toggle.querySelector('[data-eye-closed]').hidden = visible;
         });
+
+        document.querySelector('[data-login-form]')?.addEventListener('submit', event => {
+            const button = event.currentTarget.querySelector('.sf-auth-submit');
+            const label = button.querySelector('[data-submit-text]');
+            button.disabled = true;
+            label.textContent = 'Memproses…';
+        });
+    })();
     </script>
 </body>
 </html>
