@@ -32,6 +32,7 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
         Route::get('/maintenance', [SiforaController::class, 'adminMaintenance'])->name('admin.maintenance');
         Route::get('/pengajuan', [BookingQueueController::class, 'index'])->name('admin.pengajuan');
         Route::get('/pengajuan/perlu-verifikasi', [BookingQueueController::class, 'verification'])->name('admin.pengajuan.verification');
+        Route::get('/pengajuan/{booking}', [BookingQueueController::class, 'show'])->name('admin.pengajuan.show');
         Route::get('/disposisi', [BookingQueueController::class, 'dispositions'])->name('admin.disposisi');
         Route::get('/laporan', [SiforaController::class, 'adminLaporan'])->name('admin.laporan');
         Route::get('/approval', [BookingQueueController::class, 'approvals'])->name('admin.approval');

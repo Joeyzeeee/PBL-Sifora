@@ -7,6 +7,7 @@ use App\Models\Booking;
 use App\Models\Facility;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class BookingQueueController extends Controller
@@ -29,6 +30,30 @@ class BookingQueueController extends Controller
     public function approvals(Request $request): View
     {
         return $this->renderQueue($request, 'approval');
+    }
+
+    public function show(Request $request, Booking $booking): View
+    {
+        Gate::authorize('view', $booking);
+
+        $validated = $request->validate([
+            'tab' => ['nullable', 'in:summary,documents,history'],
+        ]);
+
+        $booking->load([
+            'user',
+            'organization',
+            'facility.images',
+            'documents.uploader',
+            'approvals.approver',
+            'statusHistories.changer',
+            'dispositions',
+        ]);
+
+        return view('admin.bookings.show', [
+            'booking' => $booking,
+            'activeTab' => $validated['tab'] ?? 'summary',
+        ]);
     }
 
     private function renderQueue(Request $request, string $queue): View

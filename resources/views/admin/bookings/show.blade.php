@@ -1,0 +1,128 @@
+@extends('layouts.dashboard')
+
+@section('title', 'Detail '.$booking->booking_code.' - SIFORA Polinema')
+@section('breadcrumb', 'Detail Pengajuan')
+
+@section('content')
+<x-admin.page-header
+    eyebrow="{{ $booking->booking_code }}"
+    :title="$booking->event_name"
+    description="Detail pengajuan, kelengkapan berkas, dan riwayat persetujuan dalam satu tempat."
+>
+    <x-slot:actions>
+        <a href="{{ route('admin.pengajuan') }}" class="inline-flex h-10 items-center gap-2 rounded-xl bg-surface-container px-4 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high">
+            <span class="material-symbols-outlined text-lg">arrow_back</span>Kembali
+        </a>
+        <x-admin.status-badge :status="$booking->status" class="h-10 px-4" />
+    </x-slot:actions>
+</x-admin.page-header>
+
+<nav class="flex gap-1 overflow-x-auto rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-1.5 shadow-sm" aria-label="Bagian detail pengajuan">
+    @foreach(['summary' => ['Ringkasan', 'dashboard'], 'documents' => ['Berkas', 'folder_open'], 'history' => ['Riwayat Approval', 'history']] as $tab => [$label, $icon])
+        <a href="{{ route('admin.pengajuan.show', ['booking' => $booking, 'tab' => $tab]) }}"
+           class="inline-flex min-w-max items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold {{ $activeTab === $tab ? 'bg-secondary text-on-secondary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container' }}"
+           @if($activeTab === $tab) aria-current="page" @endif>
+            <span class="material-symbols-outlined text-lg">{{ $icon }}</span>{{ $label }}
+        </a>
+    @endforeach
+</nav>
+
+@if($activeTab === 'summary')
+    <div class="grid gap-5 xl:grid-cols-3">
+        <div class="space-y-5 xl:col-span-2">
+            <x-admin.panel title="Ringkasan Pengajuan" description="Informasi utama yang dibutuhkan untuk menilai permohonan.">
+                <dl class="grid gap-px bg-outline-variant/30 sm:grid-cols-2">
+                    @foreach([
+                        ['Pemohon', $booking->organization?->name ?? $booking->user?->name ?? '—'],
+                        ['Penanggung jawab', $booking->user?->name ?? '—'],
+                        ['Fasilitas', $booking->facility?->name ?? '—'],
+                        ['Lokasi', $booking->facility?->location ?? 'Belum ditentukan'],
+                        ['Mulai', $booking->start_at?->format('d M Y · H.i').' WIB'],
+                        ['Selesai', $booking->end_at?->format('d M Y · H.i').' WIB'],
+                        ['Jumlah peserta', $booking->participant_count ? number_format($booking->participant_count, 0, ',', '.').' orang' : 'Belum diisi'],
+                        ['Tipe pemohon', str($booking->applicant_type)->headline()],
+                    ] as [$label, $value])
+                        <div class="bg-surface-container-lowest p-5">
+                            <dt class="text-xs font-bold uppercase tracking-wide text-outline">{{ $label }}</dt>
+                            <dd class="mt-2 font-semibold text-on-surface">{{ $value }}</dd>
+                        </div>
+                    @endforeach
+                </dl>
+            </x-admin.panel>
+
+            <x-admin.panel title="Deskripsi Kegiatan">
+                <div class="space-y-4 p-5 text-sm leading-7 text-on-surface-variant">
+                    <div><p class="font-semibold text-on-surface">Tujuan</p><p>{{ $booking->purpose ?: 'Tujuan kegiatan belum diisi.' }}</p></div>
+                    <div><p class="font-semibold text-on-surface">Deskripsi</p><p>{{ $booking->event_description ?: 'Deskripsi kegiatan belum diisi.' }}</p></div>
+                </div>
+            </x-admin.panel>
+        </div>
+
+        <div class="space-y-5">
+            <x-admin.panel title="Progres Persetujuan" description="{{ $booking->approvals->where('status', 'approved')->count() }} dari {{ $booking->approvals->count() }} tahap selesai">
+                <ol class="space-y-0 p-5">
+                    @forelse($booking->approvals as $approval)
+                        <li class="relative flex gap-3 pb-5 last:pb-0">
+                            @unless($loop->last)<span class="absolute left-3 top-6 h-full w-px bg-outline-variant"></span>@endunless
+                            <span class="relative z-10 grid size-6 shrink-0 place-items-center rounded-full {{ $approval->status === 'approved' ? 'bg-emerald-500 text-white' : ($approval->status === 'pending' ? 'bg-secondary text-on-secondary' : 'bg-surface-container-high text-outline') }}">
+                                <span class="material-symbols-outlined text-sm">{{ $approval->status === 'approved' ? 'check' : 'more_horiz' }}</span>
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-bold text-on-surface">{{ $approval->step_name }}</p>
+                                <p class="mt-0.5 text-xs text-on-surface-variant">{{ str($approval->role_name)->headline() }}</p>
+                                <x-admin.status-badge :status="$approval->status" class="mt-2" />
+                            </div>
+                        </li>
+                    @empty
+                        <p class="text-sm text-on-surface-variant">Tahapan approval belum dibuat.</p>
+                    @endforelse
+                </ol>
+            </x-admin.panel>
+
+            <x-admin.panel title="Kelengkapan">
+                <div class="grid grid-cols-2 gap-3 p-5">
+                    <div class="rounded-xl bg-surface-container p-3"><p class="text-xs text-outline">Berkas</p><p class="mt-1 text-xl font-bold">{{ $booking->documents->count() }}</p></div>
+                    <div class="rounded-xl bg-surface-container p-3"><p class="text-xs text-outline">Disposisi</p><p class="mt-1 text-xl font-bold">{{ $booking->dispositions->count() }}</p></div>
+                </div>
+            </x-admin.panel>
+        </div>
+    </div>
+@elseif($activeTab === 'documents')
+    <x-admin.panel title="Berkas Pengajuan" description="Dokumen hanya dimuat atau diunduh ketika dipilih.">
+        @forelse($booking->documents as $document)
+            <div class="flex flex-col gap-3 border-b border-outline-variant/40 px-5 py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex min-w-0 items-center gap-3">
+                    <span class="material-symbols-outlined grid size-10 shrink-0 place-items-center rounded-xl bg-secondary-fixed text-secondary">description</span>
+                    <div class="min-w-0"><p class="truncate font-semibold text-on-surface">{{ $document->original_name }}</p><p class="mt-1 text-xs text-on-surface-variant">{{ str($document->document_type)->headline() }}</p></div>
+                </div>
+                <a href="{{ route('booking.documents.download', $document) }}" class="inline-flex h-9 items-center justify-center gap-2 rounded-xl bg-surface-container px-3 text-xs font-bold text-on-surface-variant hover:bg-secondary hover:text-on-secondary">
+                    <span class="material-symbols-outlined text-base">download</span>Unduh berkas
+                </a>
+            </div>
+        @empty
+            <x-admin.empty-state class="m-5" icon="folder_off" title="Belum ada berkas" description="Pemohon belum mengunggah dokumen untuk pengajuan ini." />
+        @endforelse
+    </x-admin.panel>
+@else
+    <div class="grid gap-5 lg:grid-cols-2">
+        <x-admin.panel title="Riwayat Status" description="Perubahan status pengajuan yang tercatat.">
+            <div class="divide-y divide-outline-variant/40">
+                @forelse($booking->statusHistories as $history)
+                    <div class="px-5 py-4"><div class="flex items-center justify-between gap-3"><x-admin.status-badge :status="$history->new_status" /><span class="text-xs text-outline">{{ $history->created_at?->format('d M Y · H.i') }}</span></div><p class="mt-2 text-sm text-on-surface-variant">{{ $history->note ?: 'Status pengajuan diperbarui.' }}</p></div>
+                @empty
+                    <x-admin.empty-state class="m-5" icon="history" title="Belum ada riwayat status" />
+                @endforelse
+            </div>
+        </x-admin.panel>
+        <x-admin.panel title="Riwayat Persetujuan" description="Keputusan dan catatan setiap tahapan.">
+            <div class="divide-y divide-outline-variant/40">
+                @forelse($booking->approvals as $approval)
+                    <div class="px-5 py-4"><div class="flex items-center justify-between gap-3"><p class="font-bold text-on-surface">{{ $approval->step_order }}. {{ $approval->step_name }}</p><x-admin.status-badge :status="$approval->status" /></div><p class="mt-2 text-sm text-on-surface-variant">{{ $approval->note ?: 'Belum ada catatan keputusan.' }}</p></div>
+                @empty
+                    <x-admin.empty-state class="m-5" icon="fact_check" title="Belum ada riwayat persetujuan" />
+                @endforelse
+            </div>
+        </x-admin.panel>
+    </div>
+@endif
+@endsection
