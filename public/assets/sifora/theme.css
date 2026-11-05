@@ -177,3 +177,56 @@ header.fixed nav a:not([aria-current="page"]):hover{background:#f1f2fd}
   .sf-burger{display:block}
   .sf-desktop-only{display:none!important}
 }
+
+/* ---------- Navigasi BAU terstruktur ---------- */
+.sf-bau-nav-link{
+  display:flex!important; align-items:center; gap:12px; min-height:44px!important;
+  padding:0 12px!important; border-radius:12px; color:#5a5c7c;
+  font-size:13.5px; font-weight:650;
+}
+.sf-bau-nav-link:hover{background:#f1f2fd;color:#1b1b3a}
+.sf-bau-nav-link.is-active{
+  background:#eceeff!important; color:#4338ca!important; font-weight:750;
+  box-shadow:none!important;
+}
+.sf-bau-nav-group{margin:2px 0}
+.sf-bau-nav-group>summary{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  min-height:44px; padding:0 10px 0 12px; border-radius:12px; list-style:none;
+  color:#5a5c7c; font-size:13.5px; font-weight:650; cursor:pointer; user-select:none;
+  transition:background-color .18s ease,color .18s ease;
+}
+.sf-bau-nav-group>summary::-webkit-details-marker{display:none}
+.sf-bau-nav-group>summary:hover,
+.sf-bau-nav-group>summary.has-active-child{background:#f1f2fd;color:#3730a3}
+.sf-bau-nav-summary-label{display:flex;align-items:center;gap:12px;min-width:0}
+.sf-bau-nav-summary-label>.material-symbols-outlined{font-size:20px}
+.sf-bau-nav-chevron{font-size:18px!important;transition:transform .18s ease}
+.sf-bau-nav-group[open]>.sf-bau-nav-chevron,
+.sf-bau-nav-group[open]>summary .sf-bau-nav-chevron{transform:rotate(180deg)}
+.sf-bau-submenu{
+  display:flex; flex-direction:column; gap:3px; margin:4px 0 8px 21px;
+  padding:3px 0 3px 10px; border-left:1px solid #d9dcf3;
+}
+.sf-bau-submenu>a{
+  display:grid!important; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:8px;
+  min-height:52px!important; padding:7px 9px!important; border-radius:11px!important;
+  color:#656784!important; background:transparent!important; box-shadow:none!important;
+}
+.sf-bau-submenu>a:hover{background:#f4f4ff!important;color:#30325c!important}
+.sf-bau-submenu>a.is-active{
+  background:#eceeff!important; color:#4338ca!important;
+  box-shadow:inset 3px 0 0 #6366f1!important;
+}
+.sf-bau-submenu>a>span:last-child{display:flex;min-width:0;flex-direction:column;gap:1px}
+.sf-bau-submenu strong{font-size:12.5px;line-height:1.3;font-weight:750}
+.sf-bau-submenu small{overflow:hidden;color:#888aa5;font-size:10px;line-height:1.3;white-space:nowrap;text-overflow:ellipsis}
+.sf-bau-submenu>a.is-active small{color:#6863aa}
+.sf-bau-step{
+  display:flex!important; width:22px; height:22px; align-items:center; justify-content:center;
+  border:1px solid #d7d9ee; border-radius:999px; color:#777994;
+  background:#fff; font-size:10px; font-weight:800;
+}
+.sf-bau-submenu>a.is-active .sf-bau-step{border-color:#c7d2fe;color:#4338ca;background:#fff}
+.sf-bau-submenu-compact>a>.material-symbols-outlined{font-size:18px;color:#777994}
+.sf-bau-submenu-compact>a.is-active>.material-symbols-outlined{color:#4f46e5}
