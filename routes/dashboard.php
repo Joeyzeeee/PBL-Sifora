@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Admin\BookingQueueController;
 use App\Http\Controllers\SiforaController;
 use Illuminate\Support\Facades\Route;
 
@@ -29,10 +30,11 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'bau'])->name('admin.dashboard');
         Route::get('/fasilitas', [SiforaController::class, 'adminFasilitas'])->name('admin.fasilitas');
         Route::get('/maintenance', [SiforaController::class, 'adminMaintenance'])->name('admin.maintenance');
-        Route::get('/pengajuan', [SiforaController::class, 'adminPengajuan'])->name('admin.pengajuan');
-        Route::get('/disposisi', [SiforaController::class, 'adminDisposisi'])->name('admin.disposisi');
+        Route::get('/pengajuan', [BookingQueueController::class, 'index'])->name('admin.pengajuan');
+        Route::get('/pengajuan/perlu-verifikasi', [BookingQueueController::class, 'verification'])->name('admin.pengajuan.verification');
+        Route::get('/disposisi', [BookingQueueController::class, 'dispositions'])->name('admin.disposisi');
         Route::get('/laporan', [SiforaController::class, 'adminLaporan'])->name('admin.laporan');
-        Route::get('/approval', [SiforaController::class, 'adminApproval'])->name('admin.approval');
+        Route::get('/approval', [BookingQueueController::class, 'approvals'])->name('admin.approval');
     });
 
     // Pimpinan (Direktur / Wadir)
