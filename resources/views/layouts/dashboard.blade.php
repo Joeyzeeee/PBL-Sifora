@@ -57,7 +57,7 @@
 
             <!-- Navigation Sections -->
             <div class="px-4 py-3">
-                <span class="text-[10px] font-bold uppercase tracking-wider text-outline px-2">Menu Utama</span>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-outline px-2">{{ $authUser?->hasRole('bau') ? 'Navigasi BAU' : 'Menu Utama' }}</span>
             </div>
 
             <nav class="px-3 space-y-1">
@@ -88,30 +88,7 @@
                         <span>Katalog Fasilitas</span>
                     </a>
                 @elseif($authUser?->hasRole('bau'))
-                    <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('admin.dashboard') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">dashboard</span>
-                        <span>Dashboard BAU</span>
-                    </a>
-                    <a href="{{ route('admin.pengajuan') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('admin.pengajuan') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">description</span>
-                        <span>Antrean Pengajuan</span>
-                    </a>
-                    <a href="{{ route('admin.fasilitas') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('admin.fasilitas') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">domain</span>
-                        <span>Kelola Fasilitas</span>
-                    </a>
-                    <a href="{{ route('admin.maintenance') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('admin.maintenance') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">build</span>
-                        <span>Maintenance</span>
-                    </a>
-                    <a href="{{ route('admin.disposisi') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('admin.disposisi') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">move_up</span>
-                        <span>Disposisi & SK</span>
-                    </a>
-                    <a href="{{ route('admin.laporan') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('admin.laporan') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">bar_chart</span>
-                        <span>Laporan Rekap</span>
-                    </a>
+                    @include('dashboard.partials.bau-navigation')
                 @elseif($authUser?->hasRole('leadership'))
                     <a href="{{ route('leadership.dashboard') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('leadership.dashboard') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">verified_user</span>
