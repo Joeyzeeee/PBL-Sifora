@@ -47,8 +47,9 @@ class FacilityAdminTest extends TestCase
         ]);
 
         // Menambahkan start_at dan end_at untuk memenuhi not-null constraint
+        $bookingId = Str::uuid()->toString();
         DB::table('bookings')->insert([
-            'id' => Str::uuid()->toString(),
+            'id' => $bookingId,
             'booking_code' => 'BK-' . strtoupper(Str::random(6)),
             'user_id' => $admin->id,
             'facility_id' => $facility->id,
@@ -67,6 +68,14 @@ class FacilityAdminTest extends TestCase
             ->assertSee('Semua Pengajuan')
             ->assertSee('Turnamen Olahraga Kampus')
             ->assertSee($facility->name);
+
+        $this->actingAs($admin)
+            ->get(route('admin.pengajuan.show', $bookingId))
+            ->assertOk()
+            ->assertSee('Ringkasan Pengajuan')
+            ->assertSee('Berkas')
+            ->assertSee('Riwayat Approval')
+            ->assertSee('Turnamen Olahraga Kampus');
     }
 
     public function test_unauthorized_admin_without_permission_is_rejected(): void

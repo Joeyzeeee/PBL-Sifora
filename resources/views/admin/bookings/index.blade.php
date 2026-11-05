@@ -102,7 +102,9 @@
                             </td>
                             <td class="px-5 py-4"><x-admin.status-badge :status="$booking->status" /></td>
                             <td class="px-5 py-4 text-right">
-                                <span class="text-xs font-semibold text-outline">Detail tersedia di tahap 4</span>
+                                <a href="{{ route('admin.pengajuan.show', $booking) }}" class="inline-flex h-9 items-center gap-1 rounded-xl bg-secondary-fixed px-3 text-xs font-bold text-on-secondary-fixed hover:bg-secondary hover:text-on-secondary">
+                                    Lihat detail <span class="material-symbols-outlined text-base">arrow_forward</span>
+                                </a>
                             </td>
                         </tr>
                     @endforeach
