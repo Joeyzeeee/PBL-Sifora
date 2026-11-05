@@ -12,18 +12,18 @@
 
 <details class="sf-bau-nav-group" @if($workflowActive) open @endif>
     <summary class="{{ $workflowActive ? 'has-active-child' : '' }}">
-        <span class="sf-bau-nav-summary-label"><span class="material-symbols-outlined">account_tree</span><span>Proses Pengajuan</span></span>
+        <span class="sf-bau-nav-summary-label"><span class="material-symbols-outlined">description</span><span>Pengajuan Peminjaman</span></span>
         <span class="material-symbols-outlined sf-bau-nav-chevron">expand_more</span>
     </summary>
     <div class="sf-bau-submenu">
         <a href="{{ route('admin.pengajuan') }}" class="{{ request()->routeIs('admin.pengajuan') ? $active : '' }}" @if(request()->routeIs('admin.pengajuan')) aria-current="page" @endif>
-            <span class="sf-bau-step">1</span><span><strong>Antrean Masuk</strong><small>Periksa berkas dan jadwal</small></span>
+            <span class="material-symbols-outlined">list_alt</span><span><strong>Semua Pengajuan</strong><small>Daftar dan pencarian pengajuan</small></span>
         </a>
         <a href="{{ route('admin.disposisi') }}" class="{{ request()->routeIs('admin.disposisi') ? $active : '' }}" @if(request()->routeIs('admin.disposisi')) aria-current="page" @endif>
-            <span class="sf-bau-step">2</span><span><strong>Disposisi &amp; SK</strong><small>Teruskan dan terbitkan surat</small></span>
+            <span class="material-symbols-outlined">forward_to_inbox</span><span><strong>Proses Disposisi</strong><small>Instruksi dan tindak lanjut unit</small></span>
         </a>
         <a href="{{ route('admin.approval') }}" class="{{ request()->routeIs('admin.approval') ? $active : '' }}" @if(request()->routeIs('admin.approval')) aria-current="page" @endif>
-            <span class="sf-bau-step">3</span><span><strong>Persetujuan Berkas</strong><small>Validasi keputusan akhir</small></span>
+            <span class="material-symbols-outlined">fact_check</span><span><strong>Monitoring Persetujuan</strong><small>Pantau tahapan dan keputusan</small></span>
         </a>
     </div>
 </details>
@@ -38,12 +38,12 @@
             <span class="material-symbols-outlined">meeting_room</span><span><strong>Data Fasilitas</strong><small>Katalog, kapasitas, dan tarif</small></span>
         </a>
         <a href="{{ route('admin.maintenance') }}" class="{{ request()->routeIs('admin.maintenance') ? $active : '' }}" @if(request()->routeIs('admin.maintenance')) aria-current="page" @endif>
-            <span class="material-symbols-outlined">build</span><span><strong>Maintenance</strong><small>Perawatan dan blokir jadwal</small></span>
+            <span class="material-symbols-outlined">calendar_month</span><span><strong>Jadwal &amp; Pemeliharaan</strong><small>Perawatan dan blokir jadwal</small></span>
         </a>
     </div>
 </details>
 
 <a href="{{ route('admin.laporan') }}" class="{{ $base }} {{ request()->routeIs('admin.laporan') ? $active : '' }}" @if(request()->routeIs('admin.laporan')) aria-current="page" @endif>
     <span class="material-symbols-outlined">bar_chart</span>
-    <span>Laporan Rekap</span>
+    <span>Laporan &amp; Rekap</span>
 </a>
