@@ -121,8 +121,10 @@
                             @foreach($pendingBookings as $booking)
                                 <tr class="hover:bg-surface-container-low/50 transition-colors">
                                     <td class="py-3 px-3">
-                                        <div class="font-bold text-on-surface">{{ $booking->organization?->abbreviation ?? $booking->organization?->name }}</div>
+                                        <div class="font-bold text-on-surface">{{ $booking->organization?->abbreviation ?? $booking->partnerOrganization?->abbreviation ?? $booking->partnerOrganization?->name ?? $booking->organization?->name }}</div>
                                         <div class="text-[10px] text-secondary font-mono">{{ $booking->booking_code }}</div>
+                                        @php($review = $booking->approvals->first(fn ($item) => $item->role_name === 'advisor' && $item->status === 'pending' && $item->assigned_at))
+                                        @if($review)<a href="{{ route('approval.review', $review) }}" class="text-xs font-bold text-secondary">Tinjau berkas</a>@endif
                                     </td>
                                     <td class="py-3 px-3">
                                         <div class="font-bold text-on-surface">{{ $booking->facility?->name }}</div>

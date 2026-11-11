@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Facility;
+use App\Models\Booking;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
@@ -18,17 +19,17 @@ use Illuminate\Support\Facades\DB;
  *  - facility_blocks yang beririsan,
  *  - booking yang menahan slot.
  *
- * Aturan "menahan slot" (DISEPAKATI SEMENTARA, konfirmasi dengan modul booking):
+ * Aturan "menahan slot":
  *  - Booking dengan status di RELEASED_STATUSES tidak menahan slot.
  *  - Status lain menahan slot (sengaja konservatif: status yang belum dikenal
  *    dianggap menahan, supaya fasilitas tidak keliru ditawarkan).
- *  - awaiting_payment hanya menahan slot selama payment_due_at belum lewat
- *    (payment_due_at kosong dianggap masih menahan).
+ *  - awaiting_payment guest hanya menahan selama payment_due_at belum lewat.
+ *    Booking internal lama tanpa tenggat tetap diperlakukan konservatif.
  */
 final class FacilityAvailability
 {
     /** Status booking yang TIDAK menahan slot. */
-    public const RELEASED_STATUSES = ['draft', 'rejected', 'cancelled', 'expired'];
+    public const RELEASED_STATUSES = ['draft', 'rejected', 'cancelled', 'expired', 'payment_expired'];
 
     public const AWAITING_PAYMENT = 'awaiting_payment';
 
@@ -37,6 +38,8 @@ final class FacilityAvailability
     public const REASON_BLOCKED = 'blocked';
 
     public const REASON_BOOKED = 'booked';
+    public const REASON_PENDING = 'pending';
+    public const REASON_HELD = 'held';
 
     /**
      * Validasi input tanggal/jam publik menjadi jendela waktu.
@@ -94,11 +97,11 @@ final class FacilityAvailability
      */
     public static function constrain(EloquentBuilder $facilities, CarbonInterface $start, CarbonInterface $end): EloquentBuilder
     {
-        $startIso = $start->toIso8601String();
-        $endIso = $end->toIso8601String();
+        $startIso = $start->toDateTimeString();
+        $endIso = $end->toDateTimeString();
         $startTime = $start->format('H:i:s');
         $endTime = $end->format('H:i:s');
-        $now = Carbon::now()->toIso8601String();
+        $now = Carbon::now()->toDateTimeString();
 
         $facilities
             ->where(fn ($q) => $q->whereNull('facilities.opening_time')
@@ -133,8 +136,8 @@ final class FacilityAvailability
             return self::REASON_CLOSED_HOURS;
         }
 
-        $startIso = $start->toIso8601String();
-        $endIso = $end->toIso8601String();
+        $startIso = $start->toDateTimeString();
+        $endIso = $end->toDateTimeString();
 
         $blocked = DB::table('facility_blocks')
             ->where('facility_id', $facility->getKey())
@@ -150,9 +153,17 @@ final class FacilityAvailability
             ->where('facility_id', $facility->getKey())
             ->where('start_at', '<', $endIso)
             ->where('end_at', '>', $startIso);
-        self::applyHolding($bookingQuery, Carbon::now()->toIso8601String());
+        $states = $bookingQuery->get(['status', 'applicant_type', 'user_id', 'payment_due_at'])
+            ->map(fn ($row) => self::bookingState($row))
+            ->filter();
 
-        return $bookingQuery->exists() ? self::REASON_BOOKED : null;
+        foreach ([self::REASON_BOOKED, self::REASON_HELD, self::REASON_PENDING] as $state) {
+            if ($states->contains($state)) {
+                return $state;
+            }
+        }
+
+        return null;
     }
 
     public static function withinOperatingHours(Facility $facility, CarbonInterface $start, CarbonInterface $end): bool
@@ -182,8 +193,8 @@ final class FacilityAvailability
         $tz = config('app.timezone');
         $dayStart = Carbon::parse($day->format('Y-m-d'), $tz)->startOfDay();
         $dayEnd = $dayStart->copy()->addDay();
-        $startIso = $dayStart->toIso8601String();
-        $endIso = $dayEnd->toIso8601String();
+        $startIso = $dayStart->toDateTimeString();
+        $endIso = $dayEnd->toDateTimeString();
 
         $ranges = [];
 
@@ -199,19 +210,80 @@ final class FacilityAvailability
         }
 
         $bookingQuery = DB::table('bookings')
-            ->select(['start_at', 'end_at'])
+            ->select(['start_at', 'end_at', 'status', 'applicant_type', 'user_id', 'payment_due_at'])
             ->where('facility_id', $facility->getKey())
             ->where('start_at', '<', $endIso)
             ->where('end_at', '>', $startIso);
-        self::applyHolding($bookingQuery, Carbon::now()->toIso8601String());
 
         foreach ($bookingQuery->get() as $row) {
-            $ranges[] = self::range($row, $dayStart, $dayEnd, self::REASON_BOOKED, $tz);
+            if ($state = self::bookingState($row)) {
+                $ranges[] = self::range($row, $dayStart, $dayEnd, $state, $tz);
+            }
         }
 
         usort($ranges, fn ($a, $b) => $a['start'] <=> $b['start']);
 
         return $ranges;
+    }
+
+    /**
+     * Slot satu jam untuk kalender publik; identitas peminjam tidak disertakan.
+     *
+     * @return list<array{start: string, end: string, status: string}>
+     */
+    public static function dailySlots(Facility $facility, CarbonInterface $day, ?array $busy = null): array
+    {
+        $date = $day->format('Y-m-d');
+        $tz = config('app.timezone');
+        $open = Carbon::createFromFormat('Y-m-d H:i', $date.' '.substr($facility->opening_time ?: '07:00', 0, 5), $tz);
+        $close = Carbon::createFromFormat('Y-m-d H:i', $date.' '.substr($facility->closing_time ?: '17:00', 0, 5), $tz);
+        $busy ??= self::busyRanges($facility, $day);
+        $slots = [];
+
+        for ($start = $open->copy(); $start->lessThan($close); $start->addHour()) {
+            $end = $start->copy()->addHour();
+            if ($end->greaterThan($close)) {
+                $end = $close->copy();
+            }
+
+            $overlaps = collect($busy)->filter(fn (array $range) => $range['start']->lessThan($end) && $range['end']->greaterThan($start));
+            $state = match (true) {
+                $overlaps->contains('type', self::REASON_BLOCKED) => 'blocked',
+                $overlaps->contains('type', self::REASON_BOOKED) => 'booked',
+                $overlaps->contains('type', self::REASON_HELD) => 'held',
+                $overlaps->contains('type', self::REASON_PENDING) => 'pending',
+                $start->isPast() => 'past',
+                default => 'available',
+            };
+            $slots[] = [
+                'start' => $start->format('H:i'),
+                'end' => $end->format('H:i'),
+                'status' => $state,
+            ];
+        }
+
+        return $slots;
+    }
+
+    /** Ringkasan overlap untuk reviewer tanpa mengungkap data pemohon lain. */
+    public static function conflictCounts(Booking $booking): array
+    {
+        $counts = ['pending' => 0, 'held' => 0, 'booked' => 0, 'blocked' => 0];
+        $start = $booking->start_at->toDateTimeString();
+        $end = $booking->end_at->toDateTimeString();
+        $rows = DB::table('bookings')->where('facility_id', $booking->facility_id)
+            ->where('id', '!=', $booking->id)
+            ->where('start_at', '<', $end)->where('end_at', '>', $start)
+            ->get(['status', 'applicant_type', 'user_id', 'payment_due_at']);
+        foreach ($rows as $row) {
+            if ($state = self::bookingState($row)) {
+                $counts[$state]++;
+            }
+        }
+        $counts['blocked'] = DB::table('facility_blocks')->where('facility_id', $booking->facility_id)
+            ->where('start_at', '<', $end)->where('end_at', '>', $start)->count();
+
+        return $counts;
     }
 
     /**
@@ -228,7 +300,7 @@ final class FacilityAvailability
         }
 
         $ids = $facilities->map(fn (Facility $f) => $f->getKey())->all();
-        $atIso = $at->toIso8601String();
+        $atIso = $at->toDateTimeString();
 
         $blocked = DB::table('facility_blocks')
             ->whereIn('facility_id', $ids)
@@ -268,11 +340,31 @@ final class FacilityAvailability
     private static function applyHolding(QueryBuilder $query, string $nowIso): void
     {
         $query->whereNotIn('bookings.status', self::RELEASED_STATUSES)
+            ->where(fn (QueryBuilder $w) => $w->whereNotIn('bookings.status', ['submitted', 'under_review'])
+                ->orWhere('bookings.applicant_type', '!=', 'external')
+                ->orWhereNotNull('bookings.user_id'))
             ->where(function (QueryBuilder $w) use ($nowIso) {
                 $w->where('bookings.status', '!=', self::AWAITING_PAYMENT)
-                    ->orWhereNull('bookings.payment_due_at')
+                    ->orWhere(fn (QueryBuilder $legacy) => $legacy->whereNull('bookings.payment_due_at')->whereNotNull('bookings.user_id'))
                     ->orWhere('bookings.payment_due_at', '>', $nowIso);
             });
+    }
+
+    private static function bookingState(object $booking): ?string
+    {
+        if (in_array($booking->status, self::RELEASED_STATUSES, true)) {
+            return null;
+        }
+        if ($booking->status === self::AWAITING_PAYMENT) {
+            return $booking->payment_due_at && Carbon::parse($booking->payment_due_at)->isFuture()
+                ? self::REASON_HELD : null;
+        }
+        if ($booking->applicant_type === 'external' && $booking->user_id === null
+            && in_array($booking->status, ['submitted', 'under_review'], true)) {
+            return self::REASON_PENDING;
+        }
+
+        return self::REASON_BOOKED;
     }
 
     private static function range(object $row, CarbonInterface $dayStart, CarbonInterface $dayEnd, string $type, string $tz): array

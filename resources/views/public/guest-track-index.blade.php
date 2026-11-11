@@ -1,0 +1,51 @@
+@extends('layouts.sifora')
+@section('title', 'Lacak Pengajuan Eksternal - SIFORA')
+@section('bodyClass', 'sf-public-page antialiased')
+@push('head')
+    <meta name="robots" content="noindex,nofollow">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/landing.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/public.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/guest.css') }}">
+@endpush
+@section('content')
+<div class="sf-public-shell">
+    @include('public.partials.header', ['active' => 'lacak'])
+    <main class="sf-guest-main">
+        <div class="sf-guest-heading">
+            <span class="sf-section-label">Status pengajuan</span>
+            <h1>Lacak pengajuan eksternal</h1>
+            <p>Masukkan kode pengajuan yang tampil setelah formulir dikirim dan dikirim ke email PIC.</p>
+        </div>
+        <div class="sf-guest-card">
+            <form method="GET" action="{{ route('guest.track.index') }}" class="sf-track-form">
+                <label for="tracking-code">Kode pengajuan</label>
+                <div class="sf-track-form-row">
+                    <input id="tracking-code" name="kode" value="{{ $code }}" placeholder="EXT-20261108-ABC123" maxlength="19" autocomplete="off" spellcheck="false" required aria-describedby="tracking-help">
+                    <button class="sf-button sf-button-primary" type="submit">Lacak Pengajuan</button>
+                </div>
+                <p id="tracking-help">Contoh: EXT-20261108-ABC123. Gunakan kode dari halaman berhasil atau email pengajuan.</p>
+            </form>
+
+            @if($searched)
+                @if($booking)
+                    <section class="sf-track-result" aria-labelledby="tracking-result-title" role="status">
+                        <span class="sf-section-label">Hasil pelacakan</span>
+                        <h2 id="tracking-result-title">{{ $booking->booking_code }}</h2>
+                        <dl class="sf-guest-review">
+                            <div><dt>Status</dt><dd>{{ match($booking->status) { 'submitted' => 'Menunggu Review BAU', 'under_review' => 'Sedang Direview', 'awaiting_payment' => 'Disetujui BAU · Menunggu Pembayaran', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'payment_expired', 'expired' => 'Pembayaran Kedaluwarsa', 'cancelled' => 'Dibatalkan', default => 'Dalam Proses' } }}</dd></div>
+                            <div><dt>Fasilitas</dt><dd>{{ $booking->facility?->name ?? 'Fasilitas kampus' }}</dd></div>
+                            <div><dt>Jadwal</dt><dd>{{ $booking->start_at?->format('d M Y H:i') }}–{{ $booking->end_at?->format('H:i') }} WIB</dd></div>
+                            <div><dt>Diajukan</dt><dd>{{ $booking->submitted_at?->format('d M Y H:i') }} WIB</dd></div>
+                        </dl>
+                        <p>Untuk mengunduh PDF atau membuka pembayaran, gunakan tautan pribadi dari email saat pengajuan dikirim.</p>
+                    </section>
+                @else
+                    <div class="sf-guest-alert" role="alert">{{ $invalid ? 'Format kode belum sesuai. Periksa kembali kode pengajuan.' : 'Kode pengajuan tidak ditemukan. Periksa kembali kode dari email atau halaman berhasil.' }}</div>
+                @endif
+            @endif
+        </div>
+        <p class="sf-track-secondary">Belum mengajukan? <a href="{{ route('guest.booking.create') }}">Mulai peminjaman fasilitas</a></p>
+    </main>
+    @include('public.partials.footer')
+</div>
+@endsection

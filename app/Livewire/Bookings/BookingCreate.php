@@ -12,6 +12,7 @@ use App\Services\Booking\BookingWorkflowService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -28,6 +29,8 @@ class BookingCreate extends Component
 
     public string $applicant_type = 'student';
     public ?string $organization_id = null;
+    public ?string $partner_organization_id = null;
+    public int $step = 1;
 
     public string $event_name = '';
     public string $purpose = '';
@@ -54,6 +57,15 @@ class BookingCreate extends Component
     public function mount(): void
     {
         $user = Auth::user();
+
+        if ($this->facility_id && ! Facility::query()->whereKey($this->facility_id)->exists()) {
+            $this->facility_id = Facility::query()->where('code', $this->facility_id)->value('id') ?? '';
+        }
+        if (request()->query('tanggal')) {
+            $this->booking_date = (string) request()->query('tanggal');
+        }
+        $this->start_time = (string) request()->query('mulai', $this->start_time);
+        $this->end_time = (string) request()->query('selesai', $this->end_time);
 
         if ($user->hasRole('external')) {
             $this->applicant_type = 'external';
@@ -90,6 +102,46 @@ class BookingCreate extends Component
                 $this->organization_id = $leadOrgs->first()?->id;
             }
         }
+    }
+
+    public function nextStep(): void
+    {
+        if (! Auth::user()?->hasRole('external')) {
+            return;
+        }
+
+        if ($this->step === 1) {
+            $this->validate([
+                'facility_id' => 'required|exists:facilities,id',
+                'partner_organization_id' => 'nullable|uuid|exists:organizations,id',
+            ]);
+            $facility = Facility::findOrFail($this->facility_id);
+            if (! $facility->allow_external || $facility->status !== Facility::STATUS_ACTIVE) {
+                $this->addError('facility_id', 'Fasilitas ini tidak tersedia bagi pihak eksternal.');
+                return;
+            }
+        } elseif ($this->step === 2) {
+            $this->validate([
+                'event_name' => 'required|string|min:3|max:255',
+                'purpose' => 'required|string|min:5|max:1000',
+                'booking_date' => 'required|date_format:Y-m-d',
+                'start_time' => 'required|date_format:H:i',
+                'end_time' => 'required|date_format:H:i',
+                'participant_count' => 'required|integer|min:1',
+            ]);
+            $this->checkScheduleAvailability();
+            if ($this->scheduleStatus !== 'available') {
+                $this->addError('schedule', $this->scheduleMessage ?: 'Periksa jadwal peminjaman.');
+                return;
+            }
+        }
+
+        $this->step = min(3, $this->step + 1);
+    }
+
+    public function previousStep(): void
+    {
+        $this->step = max(1, $this->step - 1);
     }
 
     public function checkScheduleAvailability(): void
@@ -135,6 +187,15 @@ class BookingCreate extends Component
     ) {
         $user = Auth::user();
 
+        // Tipe pemohon harus berasal dari role server, bukan nilai Livewire yang dapat dimanipulasi.
+        if ($user->hasRole('external')) {
+            $this->applicant_type = 'external';
+            $this->organization_id = null;
+            $this->activity_context = 'external';
+        } else {
+            $this->partner_organization_id = null;
+        }
+
         // 1. Validasi form input
         $rules = [
             'facility_id' => 'required|exists:facilities,id',
@@ -158,6 +219,10 @@ class BookingCreate extends Component
             $rules['organization_id'] = 'required|exists:organizations,id';
         }
 
+        if ($user->hasRole('external')) {
+            $rules['partner_organization_id'] = 'nullable|uuid|exists:organizations,id';
+        }
+
         $this->validate($rules, [
             'facility_id.required' => 'Silakan pilih fasilitas yang ingin dipinjam.',
             'event_name.required' => 'Nama kegiatan wajib diisi.',
@@ -172,6 +237,15 @@ class BookingCreate extends Component
         ]);
 
         $facility = Facility::findOrFail($this->facility_id);
+
+        if ($user->hasRole('external') && $this->partner_organization_id) {
+            $partner = Organization::query()->whereKey($this->partner_organization_id)
+                ->where('is_active', true)->whereNotNull('advisor_user_id')->first();
+            if (! $partner || ! $partner->advisor?->hasRole('advisor')) {
+                $this->addError('partner_organization_id', 'Pilih organisasi aktif yang memiliki dosen pembimbing.');
+                return;
+            }
+        }
 
         // 2. Validasi kelayakan pemohon & fasilitas (aturan server)
         $eligibilityErrors = $validationService->validateEligibility(
@@ -203,8 +277,9 @@ class BookingCreate extends Component
         }
 
         // 4. Transaksi database dengan Locking untuk mencegah race condition / bentrok
+        $generatedPath = null;
         try {
-            $booking = DB::transaction(function () use ($facility, $startAt, $endAt, $user, $validationService, $workflowService, $documentService) {
+            $booking = DB::transaction(function () use ($facility, $startAt, $endAt, $user, $validationService, $workflowService, $documentService, &$generatedPath) {
                 // Kunci baris fasilitas dan verifikasi tidak ada bentrok secara real-time
                 $validationService->lockAndVerifyAvailability($facility, $startAt, $endAt);
 
@@ -215,6 +290,8 @@ class BookingCreate extends Component
                     'booking_code' => $bookingCode,
                     'user_id' => $user->id,
                     'organization_id' => $this->applicant_type === 'organization' ? $this->organization_id : null,
+                    ...($this->applicant_type === 'external' && $this->partner_organization_id
+                        ? ['partner_organization_id' => $this->partner_organization_id] : []),
                     'facility_id' => $facility->id,
                     'applicant_type' => $this->applicant_type,
                     'event_name' => $this->event_name,
@@ -243,19 +320,30 @@ class BookingCreate extends Component
                     }
                 }
 
+                if ($this->applicant_type === 'external') {
+                    $generatedPath = "private/booking_documents/{$newBooking->id}/permohonan-{$newBooking->booking_code}.pdf";
+                    $documentService->storeApplicationForm($newBooking, $user);
+                }
+
                 // Inisialisasi workflow persetujuan, riwayat status, dan audit activity log
                 $workflowService->initializeBookingWorkflow($newBooking, $user);
 
                 return $newBooking;
             });
 
-            session()->flash('success', "Pengajuan peminjaman {$facility->name} ({$booking->booking_code}) berhasil dikirim untuk verifikasi!");
+            session()->flash('success', "Pengajuan {$booking->booking_code} terkirim. PDF permohonan dapat diunduh pada detail pengajuan.");
             return redirect()->route('peminjaman.track');
         } catch (ValidationException $ve) {
+            if ($generatedPath) {
+                Storage::disk('local')->delete($generatedPath);
+            }
             foreach ($ve->errors() as $key => $messages) {
                 $this->addError('schedule', $messages[0]);
             }
         } catch (\Throwable $th) {
+            if ($generatedPath) {
+                Storage::disk('local')->delete($generatedPath);
+            }
             report($th);
             $this->addError('general', 'Terjadi kesalahan pada sistem saat memproses permohonan. Silakan coba kembali.');
         }
@@ -290,11 +378,15 @@ class BookingCreate extends Component
 
         $selectedFacility = $this->facility_id ? Facility::find($this->facility_id) : null;
         $leadOrganizations = $this->getUserLeadOrganizations();
+        $partnerOrganizations = $isExternal
+            ? Organization::query()->where('is_active', true)->whereNotNull('advisor_user_id')->orderBy('name')->get()
+            : collect();
 
         return view('livewire.bookings.booking-create', [
             'facilities' => $facilities,
             'selectedFacility' => $selectedFacility,
             'leadOrganizations' => $leadOrganizations,
+            'partnerOrganizations' => $partnerOrganizations,
             'isExternal' => $isExternal,
         ]);
     }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Facility;
+use App\Support\FacilityAvailability;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -37,22 +38,25 @@ class BookingQueueController extends Controller
         Gate::authorize('view', $booking);
 
         $validated = $request->validate([
-            'tab' => ['nullable', 'in:summary,documents,history'],
+            'tab' => ['nullable', 'in:summary,documents,application,history,payment'],
         ]);
 
         $booking->load([
             'user',
+            'guestApplicant',
             'organization',
             'facility.images',
             'documents.uploader',
             'approvals.approver',
             'statusHistories.changer',
             'dispositions',
+            'payments',
         ]);
 
         return view('admin.bookings.show', [
             'booking' => $booking,
             'activeTab' => $validated['tab'] ?? 'summary',
+            'conflicts' => $booking->guestApplicant ? FacilityAvailability::conflictCounts($booking) : null,
         ]);
     }
 
@@ -60,12 +64,12 @@ class BookingQueueController extends Controller
     {
         $validated = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
-            'status' => ['nullable', 'in:submitted,under_review,revision_required,approved,rejected,cancelled,completed'],
+            'status' => ['nullable', 'in:submitted,under_review,revision_required,awaiting_payment,payment_expired,approved,rejected,cancelled,completed'],
             'facility' => ['nullable', 'uuid'],
         ]);
 
         $query = Booking::query()
-            ->with(['user', 'organization', 'facility'])
+            ->with(['user', 'guestApplicant', 'organization', 'facility'])
             ->withCount(['documents', 'approvals']);
 
         $this->applyQueue($query, $queue);
@@ -77,6 +81,7 @@ class BookingQueueController extends Controller
                     $query->where('booking_code', 'like', $term)
                         ->orWhere('event_name', 'like', $term)
                         ->orWhereHas('user', fn (Builder $user) => $user->where('name', 'like', $term))
+                        ->orWhereHas('guestApplicant', fn (Builder $guest) => $guest->where('name', 'like', $term)->orWhere('institution_name', 'like', $term))
                         ->orWhereHas('organization', fn (Builder $organization) => $organization->where('name', 'like', $term));
                 });
             })
@@ -84,6 +89,11 @@ class BookingQueueController extends Controller
             ->when($validated['facility'] ?? null, fn (Builder $query, string $facility) => $query->where('facility_id', $facility));
 
         $bookings = $query->latest('submitted_at')->latest()->paginate(10)->withQueryString();
+        $bookings->getCollection()->each(function (Booking $booking): void {
+            if ($booking->guestApplicant) {
+                $booking->setAttribute('schedule_conflicts', FacilityAvailability::conflictCounts($booking));
+            }
+        });
 
         $baseStats = Booking::query();
         $stats = [

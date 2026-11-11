@@ -18,7 +18,7 @@
 </x-admin.page-header>
 
 <nav class="flex gap-1 overflow-x-auto rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-1.5 shadow-sm" aria-label="Bagian detail pengajuan">
-    @foreach(['summary' => ['Ringkasan', 'dashboard'], 'documents' => ['Berkas', 'folder_open'], 'history' => ['Riwayat Approval', 'history']] as $tab => [$label, $icon])
+    @foreach(['summary' => ['Ringkasan', 'dashboard'], 'documents' => ['Berkas', 'folder_open'], 'application' => ['Form Permohonan', 'picture_as_pdf'], 'history' => ['Riwayat Approval', 'history'], 'payment' => ['Pembayaran', 'payments']] as $tab => [$label, $icon])
         <a href="{{ route('admin.pengajuan.show', ['booking' => $booking, 'tab' => $tab]) }}"
            class="inline-flex min-w-max items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold {{ $activeTab === $tab ? 'bg-secondary text-on-secondary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container' }}"
            @if($activeTab === $tab) aria-current="page" @endif>
@@ -28,13 +28,20 @@
 </nav>
 
 @if($activeTab === 'summary')
+    @if($conflicts && array_sum($conflicts) > 0)
+        <div class="mb-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900" role="alert">
+            <strong>⚠ Konflik Jadwal</strong>
+            <p class="mt-1">{{ $conflicts['pending'] }} pengajuan lain, {{ $conflicts['held'] }} hold aktif, {{ $conflicts['booked'] }} booking terisi, {{ $conflicts['blocked'] }} blokir fasilitas. Periksa ulang sebelum memutuskan; sistem juga memeriksa saat tombol persetujuan ditekan.</p>
+        </div>
+    @endif
     <div class="grid gap-5 xl:grid-cols-3">
         <div class="space-y-5 xl:col-span-2">
             <x-admin.panel title="Ringkasan Pengajuan" description="Informasi utama yang dibutuhkan untuk menilai permohonan.">
                 <dl class="grid gap-px bg-outline-variant/30 sm:grid-cols-2">
                     @foreach([
-                        ['Pemohon', $booking->organization?->name ?? $booking->user?->name ?? '—'],
-                        ['Penanggung jawab', $booking->user?->name ?? '—'],
+                        ['Pemohon', $booking->guestApplicant?->institution_name ?? $booking->organization?->name ?? $booking->user?->name ?? '—'],
+                        ['Penanggung jawab', $booking->guestApplicant?->name ?? $booking->user?->name ?? '—'],
+                        ['Kontak PIC', $booking->guestApplicant?->email ?? $booking->user?->email ?? '—'],
                         ['Fasilitas', $booking->facility?->name ?? '—'],
                         ['Lokasi', $booking->facility?->location ?? 'Belum ditentukan'],
                         ['Mulai', $booking->start_at?->format('d M Y · H.i').' WIB'],
@@ -71,6 +78,9 @@
                                 <p class="text-sm font-bold text-on-surface">{{ $approval->step_name }}</p>
                                 <p class="mt-0.5 text-xs text-on-surface-variant">{{ str($approval->role_name)->headline() }}</p>
                                 <x-admin.status-badge :status="$approval->status" class="mt-2" />
+                                @if($approval->role_name === 'bau' && $approval->status === 'pending' && $approval->assigned_at)
+                                    <a href="{{ route('approval.review', $approval) }}" class="mt-2 block text-xs font-bold text-secondary">{{ $booking->guestApplicant ? 'Review dan putuskan pembayaran' : 'Tinjau berkas dan putuskan' }}</a>
+                                @endif
                             </div>
                         </li>
                     @empty
@@ -103,6 +113,10 @@
             <x-admin.empty-state class="m-5" icon="folder_off" title="Belum ada berkas" description="Pemohon belum mengunggah dokumen untuk pengajuan ini." />
         @endforelse
     </x-admin.panel>
+@elseif($activeTab === 'application')
+    <x-admin.panel title="Form Permohonan PDF"><div class="p-5">@if($form = $booking->documents->where('document_type', 'application_form')->last())<a class="font-bold text-secondary" href="{{ route('booking.documents.download', $form) }}">Unduh Form Permohonan {{ $booking->booking_code }}</a>@else<p>PDF permohonan belum tersedia.</p>@endif</div></x-admin.panel>
+@elseif($activeTab === 'payment')
+    <x-admin.panel title="Pembayaran"><div class="space-y-2 p-5"><p>Nominal: Rp {{ number_format((float)$booking->price_amount, 0, ',', '.') }}</p><p>Batas bayar: {{ $booking->payment_due_at?->format('d M Y H:i') ?? 'Belum dimulai' }} WIB</p><p>Status: {{ match($booking->payments->last()?->status) { 'pending' => 'Menunggu pembayaran', 'paid' => 'Lunas', 'paid_late' => 'Dibayar setelah tenggat — perlu rekonsiliasi', 'expired' => 'Kedaluwarsa', 'failed' => 'Gagal', default => 'Belum ada tagihan' } }}</p></div></x-admin.panel>
 @else
     <div class="grid gap-5 lg:grid-cols-2">
         <x-admin.panel title="Riwayat Status" description="Perubahan status pengajuan yang tercatat.">

@@ -120,7 +120,13 @@ class DashboardController extends Controller
             $orgIds = $organizations->pluck('id');
 
             if ($orgIds->isNotEmpty()) {
-                $data['pendingReviewsCount'] = Booking::whereIn('organization_id', $orgIds)
+                $data['pendingReviewsCount'] = Booking::where(function ($query) use ($orgIds) {
+                        $query->whereIn('organization_id', $orgIds)
+                            ->orWhere(function ($partner) use ($orgIds) {
+                                $partner->whereIn('partner_organization_id', $orgIds)
+                                    ->whereHas('approvals', fn ($approval) => $approval->where('role_name', 'advisor')->where('status', 'pending')->whereNotNull('assigned_at'));
+                            });
+                    })
                     ->whereIn('status', ['submitted', 'under_review'])
                     ->count();
 
@@ -130,9 +136,15 @@ class DashboardController extends Controller
 
                 $data['totalBookingsCount'] = Booking::whereIn('organization_id', $orgIds)->count();
 
-                $data['pendingBookings'] = Booking::whereIn('organization_id', $orgIds)
+                $data['pendingBookings'] = Booking::where(function ($query) use ($orgIds) {
+                        $query->whereIn('organization_id', $orgIds)
+                            ->orWhere(function ($partner) use ($orgIds) {
+                                $partner->whereIn('partner_organization_id', $orgIds)
+                                    ->whereHas('approvals', fn ($approval) => $approval->where('role_name', 'advisor')->where('status', 'pending')->whereNotNull('assigned_at'));
+                            });
+                    })
                     ->whereIn('status', ['submitted', 'under_review'])
-                    ->with(['organization:id,name,abbreviation', 'facility:id,code,name,location', 'user:id,name,login_id'])
+                    ->with(['organization:id,name,abbreviation', 'partnerOrganization:id,name,abbreviation', 'facility:id,code,name,location', 'user:id,name,login_id', 'approvals'])
                     ->latest()
                     ->limit(8)
                     ->get();

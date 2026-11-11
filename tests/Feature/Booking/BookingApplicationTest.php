@@ -16,9 +16,11 @@ use App\Models\User;
 use App\Services\Booking\BookingDocumentService;
 use App\Services\Booking\BookingValidationService;
 use App\Services\Booking\BookingWorkflowService;
+use App\Support\FacilityAvailability;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -275,6 +277,87 @@ class BookingApplicationTest extends BookingTestCase
             'user_id' => $this->externalUser->id,
             'facility_id' => $this->internalOnlyLab->id,
         ]);
+    }
+
+    public function test_external_submission_generates_application_pdf_and_starts_bau_approval(): void
+    {
+        Storage::fake('local');
+        $this->actingAs($this->externalUser);
+
+        Livewire::test(BookingCreate::class)
+            ->set('facility_id', $this->auditorium->id)
+            ->call('nextStep')->assertSet('step', 2)
+            ->set('event_name', 'Seminar Mitra Eksternal')
+            ->set('purpose', 'Kolaborasi pendidikan dan industri')
+            ->set('booking_date', Carbon::tomorrow()->format('Y-m-d'))
+            ->set('start_time', '09:00')
+            ->set('end_time', '12:00')
+            ->set('participant_count', 100)
+            ->call('nextStep')->assertSet('step', 3)
+            ->set('terms_accepted', true)
+            ->call('submit')->assertHasNoErrors();
+
+        $booking = Booking::where('event_name', 'Seminar Mitra Eksternal')->firstOrFail();
+        $this->assertSame('external', $booking->applicant_type);
+
+        $form = $booking->documents()->where('document_type', 'application_form')->firstOrFail();
+        Storage::disk('local')->assertExists($form->file_path);
+        $this->assertStringStartsWith('%PDF-1.4', Storage::disk('local')->get($form->file_path));
+
+        $approvals = $booking->approvals()->orderBy('step_order')->get();
+        $this->assertSame(['bau', 'leadership'], $approvals->pluck('role_name')->all());
+        $this->assertSame(['pending', 'waiting'], $approvals->pluck('status')->all());
+    }
+
+    public function test_external_partner_adds_advisor_after_bau(): void
+    {
+        Storage::fake('local');
+        $advisor = User::factory()->create();
+        $advisor->assignRole('advisor');
+        $this->hmti->update(['advisor_user_id' => $advisor->id]);
+        $this->actingAs($this->externalUser);
+
+        Livewire::test(BookingCreate::class)
+            ->set('facility_id', $this->auditorium->id)
+            ->set('partner_organization_id', $this->hmti->id)
+            ->set('event_name', 'Lokakarya Bersama HMTI')
+            ->set('purpose', 'Kolaborasi kampus dan industri')
+            ->set('booking_date', Carbon::tomorrow()->format('Y-m-d'))
+            ->set('start_time', '13:00')
+            ->set('end_time', '15:00')
+            ->set('participant_count', 80)
+            ->set('terms_accepted', true)
+            ->call('submit')->assertHasNoErrors();
+
+        $booking = Booking::where('event_name', 'Lokakarya Bersama HMTI')->firstOrFail();
+        $this->assertNull($booking->organization_id);
+        $this->assertSame($this->hmti->id, $booking->partner_organization_id);
+        $this->assertSame(['bau', 'advisor', 'leadership'], $booking->approvals()->orderBy('step_order')->pluck('role_name')->all());
+        $this->assertTrue(Gate::forUser($advisor)->allows('view', $booking));
+        $this->assertFalse(Gate::forUser($this->studentLeader)->allows('view', $booking));
+    }
+
+    public function test_public_hourly_slots_mark_existing_bookings_red(): void
+    {
+        DB::table('bookings')->insert([
+            'id' => (string) Str::uuid(),
+            'booking_code' => 'BK-SLOT-TEST',
+            'user_id' => $this->studentLeader->id,
+            'facility_id' => $this->auditorium->id,
+            'applicant_type' => 'student',
+            'event_name' => 'Jadwal Terisi',
+            'start_at' => Carbon::tomorrow()->setTime(10, 0)->toIso8601String(),
+            'end_at' => Carbon::tomorrow()->setTime(12, 0)->toIso8601String(),
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $slots = collect(FacilityAvailability::dailySlots($this->auditorium, Carbon::tomorrow()))->keyBy('start');
+        $this->assertSame('available', $slots['09:00']['status']);
+        $this->assertSame('booked', $slots['10:00']['status']);
+        $this->assertSame('booked', $slots['11:00']['status']);
+        $this->assertSame('available', $slots['12:00']['status']);
     }
 
     /**

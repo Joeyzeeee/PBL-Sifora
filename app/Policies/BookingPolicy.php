@@ -36,8 +36,9 @@ class BookingPolicy
         }
 
         // 4. Dosen pembina organisasi terkait
-        if ($user->hasRole('advisor') && $booking->organization_id) {
-            return $booking->organization?->advisor_user_id === $user->id;
+        if ($user->hasRole('advisor')) {
+            return $booking->organization?->advisor_user_id === $user->id
+                || $booking->partnerOrganization?->advisor_user_id === $user->id;
         }
 
         // 5. Mahasiswa pengurus/ketua organisasi yang bersangkutan

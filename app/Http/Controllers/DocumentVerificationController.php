@@ -4,11 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\GeneratedDocument;
+use App\Services\Booking\PermitService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 
 class DocumentVerificationController extends Controller
 {
@@ -17,56 +17,13 @@ class DocumentVerificationController extends Controller
      */
     public function issueDocument(Booking $booking)
     {
-        // 1. Validasi syarat: Booking harus approved / selesai
-        if ($booking->status !== 'approved') {
-            return response()->json(['message' => 'Booking belum disetujui sepenuhnya.'], 422);
-        }
+        abort_unless(Auth::user()?->hasAnyRole(['bau', 'leadership']), 403);
+        Gate::authorize('view', $booking);
+        $document = app(PermitService::class)->issueIfReady($booking);
 
-        // 2. Jika berbayar, pastikan payment status sudah 'paid'
-        if ($booking->is_paid && $booking->payments()->where('status', 'paid')->exists() === false) {
-            return response()->json(['message' => 'Pembayaran wajib diselesaikan terlebih dahulu.'], 422);
-        }
-
-        // Cek apakah dokumen sudah pernah diterbitkan
-        if (GeneratedDocument::where('booking_id', $booking->id)->exists()) {
-            return response()->json(['message' => 'Dokumen untuk booking ini sudah pernah diterbitkan.'], 409);
-        }
-
-        return DB::transaction(function () use ($booking) {
-            // Generate token acak yang kuat
-            $plainToken = Str::random(64);
-            $tokenHash = hash('sha256', $plainToken);
-
-            $documentNumber = 'SK/' . date('Y') . '/' . strtoupper(Str::random(65)); // atau format nomor surat kampus
-
-            $document = GeneratedDocument::create([
-                'booking_id' => $booking->id,
-                'document_number' => $documentNumber,
-                'document_type' => 'Surat Izin Peminjaman Sarana',
-                'file_path' => 'documents/surat_izin_' . $booking->id . '.pdf', // Path penyimpanan file asli
-                'verification_token_hash' => $tokenHash,
-                'generated_by' => Auth::id(),
-                'generated_at' => now(),
-            ]);
-
-            // Catat ke activity_logs
-            DB::table('activity_logs')->insert([
-                'id' => (string) Str::uuid(),
-                'user_id' => Auth::id(),
-                'action' => 'document_issued',
-                'description' => "Dokumen izin {$documentNumber} diterbitkan untuk booking {$booking->booking_code}.",
-                'ip_address' => request()->ip(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            // Kembalikan response beserta plain token (hanya ditampilkan sekali saat generate atau dikirim ke sistem)
-            return response()->json([
-                'message' => 'Dokumen berhasil diterbitkan.',
-                'document_number' => $documentNumber,
-                'verification_token' => $plainToken, // Token asli untuk dicetak sebagai QR Code / URL verifikasi
-            ], 201);
-        });
+        return $document
+            ? response()->json(['document_number' => $document->document_number], 200)
+            : response()->json(['message' => 'Persetujuan atau pembayaran belum lengkap.'], 422);
     }
 
     /**
@@ -96,8 +53,8 @@ class DocumentVerificationController extends Controller
             'revoked_at' => $document->revoked_at?->toIso8601String(),
             'activity_info' => [
                 'facility_name' => $document->booking->facility->name ?? 'Fasilitas Kampus',
-                'start_time' => $document->booking->start_time ?? null,
-                'end_time' => $document->booking->end_time ?? null,
+                'start_time' => $document->booking->start_at?->toIso8601String(),
+                'end_time' => $document->booking->end_at?->toIso8601String(),
             ]
         ], 200);
     }
@@ -109,15 +66,12 @@ class DocumentVerificationController extends Controller
     {
         $document = GeneratedDocument::with('booking')->findOrFail($id);
 
-        // Otorisasi: Hanya pemilik booking atau admin/BAU/pimpinan yang berwenang
-        /** @var \App\Models\User $user */
-        $user = Auth::user();
-        if (!$user || ($user->id !== $document->booking->user_id && !$user->hasAnyRole(['bau', 'leadership', 'admin']))) {
-            return response()->json(['message' => 'Akses ditolak. Anda tidak berwenang mengunduh dokumen ini.'], 403);
+        Gate::authorize('downloadPermit', $document->booking);
+        if (! Storage::disk('local')->exists($document->file_path)) {
+            abort(404, 'File Surat Izin tidak ditemukan.');
         }
 
-        // Catat aktivitas unduh jika diperlukan, lalu proses file download
-        // return Storage::download($document->file_path);
-        return response()->json(['message' => 'File asli siap diunduh dengan otorisasi valid.'], 200);
+        return response()->download(Storage::disk('local')->path($document->file_path),
+            'Surat-Izin-'.$document->booking->booking_code.'.pdf');
     }
 }

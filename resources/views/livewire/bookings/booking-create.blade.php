@@ -31,6 +31,19 @@
 
     <form wire:submit.prevent="submit" class="space-y-6">
 
+        @if($isExternal)
+            <div class="rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-4 shadow-sm">
+                <p class="mb-3 text-xs font-bold uppercase tracking-wider text-on-surface-variant">Tahap {{ $step }} dari 3</p>
+                <ol class="grid grid-cols-3 gap-2 text-center text-xs font-semibold">
+                    @foreach([1 => 'Fasilitas & pemohon', 2 => 'Jadwal & kegiatan', 3 => 'Berkas & kirim'] as $number => $label)
+                        <li class="rounded-xl px-2 py-3 {{ $step === $number ? 'bg-secondary text-on-secondary' : ($step > $number ? 'bg-emerald-50 text-emerald-700' : 'bg-surface-container text-on-surface-variant') }}">{{ $number }}. {{ $label }}</li>
+                    @endforeach
+                </ol>
+            </div>
+        @endif
+
+        @if(!$isExternal || $step === 1)
+
         <!-- 1. PILIH FASILITAS -->
         <div class="bg-surface-container-lowest rounded-2xl p-5 sm:p-6 border border-outline-variant/40 shadow-sm space-y-4">
             <div class="flex items-center gap-2.5 pb-3 border-b border-surface-container-high/50">
@@ -124,6 +137,17 @@
                         <strong class="text-on-surface">Akun Mitra Eksternal:</strong> Pengajuan otomatis dicatat sebagai pemohon pihak luar (eksternal).
                     </div>
                 </div>
+                <div class="mt-4 space-y-2">
+                    <label for="partner_organization_id" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">Organisasi kampus pendamping (opsional)</label>
+                    <select id="partner_organization_id" wire:model="partner_organization_id" class="w-full h-11 px-3.5 rounded-xl border border-outline-variant/60 bg-surface text-on-surface text-xs sm:text-sm">
+                        <option value="">Tidak ada pendamping</option>
+                        @foreach($partnerOrganizations as $org)
+                            <option value="{{ $org->id }}">{{ $org->name }}</option>
+                        @endforeach
+                    </select>
+                    <p class="text-xs text-on-surface-variant">Dosen pembimbing organisasi pendamping akan ikut meninjau setelah BAU.</p>
+                    @error('partner_organization_id') <span class="block text-xs font-medium text-error">{{ $message }}</span> @enderror
+                </div>
             @else
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label class="relative flex items-start gap-3 p-3.5 rounded-xl border {{ $applicant_type === 'student' ? 'border-secondary bg-secondary-fixed/20 shadow-sm' : 'border-outline-variant/60 hover:bg-surface-container-low' }} cursor-pointer transition-all">
@@ -185,6 +209,12 @@
             @endif
         </div>
 
+        @if($isExternal)
+            <div class="flex justify-end"><button type="button" wire:click="nextStep" class="rounded-xl bg-secondary px-5 py-2.5 text-sm font-semibold text-on-secondary">Lanjut ke jadwal <span aria-hidden="true">→</span></button></div>
+        @endif
+        @endif
+
+        @if(!$isExternal || $step === 2)
         <!-- 3. WAKTU & JADWAL (DENGAN PENGECEKAN BENTROK REAL-TIME) -->
         <div class="bg-surface-container-lowest rounded-2xl p-5 sm:p-6 border border-outline-variant/40 shadow-sm space-y-4">
             <div class="flex items-center gap-2.5 pb-3 border-b border-surface-container-high/50">
@@ -367,6 +397,12 @@
             </div>
         </div>
 
+        @if($isExternal)
+            <div class="flex justify-between gap-3"><button type="button" wire:click="previousStep" class="rounded-xl bg-surface-container px-5 py-2.5 text-sm font-semibold text-on-surface">Kembali</button><button type="button" wire:click="nextStep" class="rounded-xl bg-secondary px-5 py-2.5 text-sm font-semibold text-on-secondary">Lanjut ke berkas <span aria-hidden="true">→</span></button></div>
+        @endif
+        @endif
+
+        @if(!$isExternal || $step === 3)
         <!-- 5. DOKUMEN PENDUKUNG -->
         <div class="bg-surface-container-lowest rounded-2xl p-5 sm:p-6 border border-outline-variant/40 shadow-sm space-y-4">
             <div class="flex items-center gap-2.5 pb-3 border-b border-surface-container-high/50">
@@ -453,9 +489,11 @@
             @error('terms_accepted') <span class="text-xs text-error font-medium block">{{ $message }}</span> @enderror
 
             <div class="flex items-center justify-end gap-3 pt-2">
-                <a href="{{ route('peminjaman.track') }}" class="px-5 py-2.5 rounded-xl border border-outline-variant/60 bg-surface text-on-surface text-xs sm:text-sm font-semibold hover:bg-surface-container transition-all">
-                    Batal
-                </a>
+                @if($isExternal)
+                    <button type="button" wire:click="previousStep" class="px-5 py-2.5 rounded-xl border border-outline-variant/60 bg-surface text-on-surface text-xs sm:text-sm font-semibold">Kembali</button>
+                @else
+                    <a href="{{ route('peminjaman.track') }}" class="px-5 py-2.5 rounded-xl border border-outline-variant/60 bg-surface text-on-surface text-xs sm:text-sm font-semibold hover:bg-surface-container transition-all">Batal</a>
+                @endif
 
                 <button 
                     type="submit" 
@@ -469,6 +507,8 @@
                 </button>
             </div>
         </div>
+
+        @endif
 
     </form>
 </div>

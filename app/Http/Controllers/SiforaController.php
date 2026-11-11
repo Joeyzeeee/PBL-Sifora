@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Facility;
 use App\Models\FacilityCategory;
 use App\Support\FacilityAvailability;
+use App\Support\SimplePdf;
+use Illuminate\Http\Response;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
@@ -51,6 +53,40 @@ class SiforaController
         return redirect()->route('login');
     }
 
+    public function panduan(): View
+    {
+        return view('public.guide');
+    }
+
+    public function panduanPdf(): Response
+    {
+        $pdf = SimplePdf::render('Panduan Peminjaman SIFORA', [
+            'PANDUAN APLIKASI - bukan dokumen SOP resmi kampus.',
+            '',
+            'Persyaratan umum:',
+            '1. Sivitas internal memakai akun SIFORA; pihak eksternal mengajukan sebagai tamu.',
+            '2. Pilih fasilitas yang sesuai dan periksa jadwal serta ketentuannya.',
+            '3. Siapkan nama kegiatan, tujuan, jumlah peserta, tanggal dan jam.',
+            '4. Form tamu tidak meminta unggahan PDF. Berkas internal mengikuti aturan masing-masing.',
+            '',
+            'Alur peminjaman:',
+            '1. Buka katalog fasilitas dan pilih slot yang tersedia.',
+            '2. Lengkapi formulir bertahap, periksa ringkasan, lalu kirim.',
+            '3. Simpan PDF permohonan yang dibuat setelah pengajuan terkirim.',
+            '4. Pantau proses persetujuan pada halaman Lacak Pengajuan.',
+            '5. Surat Izin diterbitkan setelah seluruh tahap disetujui.',
+            '',
+            'Pihak eksternal tamu: BAU meninjau, kemudian pembayaran jika berbayar.',
+            'Alur akun internal mengikuti tahapan persetujuan internal yang berlaku.',
+            'Tarif dan syarat khusus mengikuti informasi fasilitas serta keputusan kampus.',
+        ]);
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="panduan-sifora.pdf"',
+        ]);
+    }
+
 
     public function mahasiswaDashboard(): View
     {
@@ -82,6 +118,7 @@ class SiforaController
             $day = Carbon::createFromFormat('Y-m-d', (string) $request->query('tanggal'), config('app.timezone'));
         }
         $day ??= Carbon::now();
+        $busy = FacilityAvailability::busyRanges($model, $day);
 
         return view('public.facility-show', [
             'facility' => $model,
@@ -89,7 +126,8 @@ class SiforaController
             'windowErrors' => $errors,
             'reason' => $window ? FacilityAvailability::reason($model, $window['start'], $window['end']) : null,
             'day' => $day,
-            'busy' => FacilityAvailability::busyRanges($model, $day),
+            'busy' => $busy,
+            'dailySlots' => FacilityAvailability::dailySlots($model, $day, $busy),
         ]);
     }
 

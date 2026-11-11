@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Services\Booking;
+
+use App\Models\Payment;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+class MidtransSnapService
+{
+    public function initiate(Payment $payment): Payment
+    {
+        $serverKey = config('services.midtrans.server_key');
+        if (! $serverKey) {
+            throw new \RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
+        }
+
+        return DB::transaction(function () use ($payment, $serverKey): Payment {
+            $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            if ($payment->redirect_url || $payment->status !== 'pending') {
+                return $payment;
+            }
+            $booking = $payment->booking->loadMissing('guestApplicant');
+            if ($booking->status !== 'awaiting_payment' || ! $booking->payment_due_at?->isFuture()) {
+                throw new \RuntimeException('Batas pembayaran sudah berakhir.');
+            }
+
+            $base = config('services.midtrans.production')
+                ? 'https://app.midtrans.com' : 'https://app.sandbox.midtrans.com';
+            $response = Http::timeout(15)->withBasicAuth($serverKey, '')
+                ->acceptJson()->post($base.'/snap/v1/transactions', [
+                    'transaction_details' => [
+                        'order_id' => $payment->order_id,
+                        'gross_amount' => (int) $payment->amount,
+                    ],
+                    'customer_details' => [
+                        'first_name' => $booking->guestApplicant?->name,
+                        'email' => $booking->guestApplicant?->email,
+                    ],
+                    'expiry' => ['unit' => 'minute', 'duration' => max(1, (int) floor(now()->diffInMinutes($booking->payment_due_at)))],
+                ]);
+            $response->throw();
+            $url = (string) $response->json('redirect_url');
+            $host = parse_url($url, PHP_URL_HOST);
+            if (! in_array($host, ['app.midtrans.com', 'app.sandbox.midtrans.com'], true)
+                || parse_url($url, PHP_URL_SCHEME) !== 'https') {
+                throw new \RuntimeException('URL pembayaran Midtrans tidak valid.');
+            }
+            $payment->update([
+                'snap_token' => $response->json('token'),
+                'redirect_url' => $url,
+            ]);
+
+            return $payment;
+        });
+    }
+}

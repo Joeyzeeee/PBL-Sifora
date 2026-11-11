@@ -15,7 +15,8 @@ Artisan::command('sarana:maintenance', function () {
         foreach ($bookings as $booking) DB::transaction(function () use ($booking) {
             $locked = Booking::whereKey($booking->id)->lockForUpdate()->first();
             if (!$locked || $locked->status !== 'awaiting_payment' || $locked->payment_due_at?->isFuture()) return;
-            app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus($locked, 'expired', null, 'Tenggat pembayaran berakhir; slot dilepas');
+            $guest = $locked->applicant_type === 'external' && $locked->user_id === null;
+            app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus($locked, $guest ? 'payment_expired' : 'expired', null, 'Tenggat pembayaran berakhir; slot dilepas');
             $locked->payments()->where('status', 'pending')->update(['status' => 'expired']);
         });
     });

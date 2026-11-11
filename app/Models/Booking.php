@@ -18,6 +18,7 @@ class Booking extends Model
         'booking_code',
         'user_id',
         'organization_id',
+        'partner_organization_id',
         'facility_id',
         'applicant_type',
         'event_name',
@@ -60,9 +61,24 @@ class Booking extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function guestApplicant(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(GuestApplicant::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);
+    }
+
+    public function partnerOrganization(): BelongsTo
+    {
+        return $this->belongsTo(Organization::class, 'partner_organization_id');
     }
 
     public function facility(): BelongsTo

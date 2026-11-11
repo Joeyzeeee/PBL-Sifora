@@ -113,6 +113,7 @@
                             <th class="py-2.5 px-3">Pemohon</th>
                             <th class="py-2.5 px-3">Jadwal Acara</th>
                             <th class="py-2.5 px-3">Status</th>
+                            <th class="py-2.5 px-3">Berkas</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-surface-container-high/40">
@@ -142,6 +143,7 @@
                                         Tahap Pimpinan
                                     </span>
                                 </td>
+                                <td class="py-3 px-3">@if($item instanceof \App\Models\BookingApproval)<a href="{{ route('approval.review', $item) }}" class="font-bold text-secondary">Tinjau berkas</a>@endif</td>
                             </tr>
                         @endforeach
                     </tbody>

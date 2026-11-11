@@ -34,7 +34,7 @@
             <span class="sr-only">Status</span>
             <select name="status" class="h-11 w-full rounded-xl border-0 bg-surface-container px-3 text-sm ring-1 ring-inset ring-outline-variant focus:ring-2 focus:ring-secondary">
                 <option value="">Semua status</option>
-                @foreach(['submitted' => 'Diajukan', 'under_review' => 'Ditinjau', 'revision_required' => 'Perlu Revisi', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'cancelled' => 'Dibatalkan', 'completed' => 'Selesai'] as $value => $label)
+                @foreach(['submitted' => 'Menunggu Review', 'under_review' => 'Sedang Direview', 'revision_required' => 'Perlu Revisi', 'awaiting_payment' => 'Menunggu Pembayaran', 'payment_expired' => 'Pembayaran Kedaluwarsa', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'cancelled' => 'Dibatalkan', 'completed' => 'Selesai'] as $value => $label)
                     <option value="{{ $value }}" @selected(request('status') === $value)>{{ $label }}</option>
                 @endforeach
             </select>
@@ -89,12 +89,15 @@
                                 <p class="mt-1 text-xs text-outline">{{ optional($booking->submitted_at ?? $booking->created_at)->format('d M Y · H.i') }} WIB</p>
                             </td>
                             <td class="px-5 py-4">
-                                <p class="font-semibold text-on-surface">{{ $booking->organization?->name ?? $booking->user?->name ?? '—' }}</p>
-                                <p class="mt-1 text-xs text-on-surface-variant">{{ $booking->user?->name ?? 'Pemohon tidak tersedia' }}</p>
+                                <p class="font-semibold text-on-surface">{{ $booking->guestApplicant?->institution_name ?? $booking->organization?->name ?? $booking->user?->name ?? '—' }}</p>
+                                <p class="mt-1 text-xs text-on-surface-variant">{{ $booking->guestApplicant?->name ?? $booking->user?->name ?? 'Pemohon tidak tersedia' }}</p>
                             </td>
                             <td class="px-5 py-4">
                                 <p class="font-semibold text-on-surface">{{ $booking->facility?->name ?? '—' }}</p>
                                 <p class="mt-1 text-xs text-on-surface-variant">{{ $booking->start_at?->format('d M Y · H.i') }}–{{ $booking->end_at?->format('H.i') }}</p>
+                                @if($booking->schedule_conflicts && array_sum($booking->schedule_conflicts) > 0)
+                                    <p class="mt-1 text-xs font-bold text-amber-700">⚠ {{ array_sum($booking->schedule_conflicts) }} konflik jadwal</p>
+                                @endif
                             </td>
                             <td class="max-w-xs px-5 py-4">
                                 <p class="truncate font-medium text-on-surface">{{ $booking->event_name }}</p>

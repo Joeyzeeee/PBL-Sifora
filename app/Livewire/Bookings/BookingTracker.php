@@ -9,10 +9,13 @@ use App\Models\BookingStatusHistory;
 use App\Models\OrganizationMember;
 use App\Services\Booking\BookingDocumentService;
 use App\Services\Booking\BookingWorkflowService;
+use App\Services\Booking\ApprovalNotificationService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -112,37 +115,62 @@ class BookingTracker extends Component
 
         $user = Auth::user();
 
-        $booking->update([
-            'event_name' => $this->revision_event_name,
-            'purpose' => $this->revision_purpose,
-            'event_description' => $this->revision_description,
-            'status' => 'submitted',
-        ]);
+        $newPdfPath = null;
+        try {
+            DB::transaction(function () use ($booking, $documentService, $user, &$newPdfPath) {
+                $booking->update([
+                    'event_name' => $this->revision_event_name,
+                    'purpose' => $this->revision_purpose,
+                    'event_description' => $this->revision_description,
+                    'status' => 'submitted',
+                ]);
 
-        if ($this->revision_document) {
-            $documentService->storeDocument($booking, $this->revision_document, 'proposal_revision', $user);
+                if ($this->revision_document) {
+                    $documentService->storeDocument($booking, $this->revision_document, 'proposal_revision', $user);
+                }
+
+                if ($booking->applicant_type === 'external') {
+                    $newPdfPath = "private/booking_documents/{$booking->id}/permohonan-revisi-".Str::random(10).'.pdf';
+                    $documentService->storeApplicationForm($booking, $user, $newPdfPath);
+                }
+
+                $revisionStep = $booking->approvals()->where('status', 'revision')->orderByDesc('step_order')->first();
+                if ($revisionStep) {
+                    $revisionStep->update([
+                        'status' => 'pending', 'approver_id' => null, 'decided_at' => null,
+                        'note' => null, 'assigned_at' => now(),
+                        'deadline_at' => $revisionStep->deadline_hours ? now()->addHours($revisionStep->deadline_hours) : null,
+                    ]);
+                    app(ApprovalNotificationService::class)->afterCommit($revisionStep);
+                }
+
+                BookingStatusHistory::create([
+                    'booking_id' => $booking->id,
+                    'old_status' => 'revision_required',
+                    'new_status' => 'submitted',
+                    'changed_by' => $user->id,
+                    'note' => 'Pemohon telah memperbarui data dan mengunggah dokumen revisi.',
+                    'created_at' => Carbon::now(),
+                ]);
+
+                ActivityLog::create([
+                    'user_id' => $user->id,
+                    'action' => 'booking.revised',
+                    'subject_type' => Booking::class,
+                    'subject_id' => $booking->id,
+                    'description' => "Pengajuan {$booking->booking_code} telah diperbaiki oleh pemohon.",
+                    'ip_address' => request()?->ip(),
+                    'created_at' => Carbon::now(),
+                ]);
+            });
+        } catch (\Throwable $exception) {
+            if ($newPdfPath) {
+                Storage::disk('local')->delete($newPdfPath);
+            }
+            report($exception);
+            $this->addError('revision_document', 'Revisi belum tersimpan. Silakan coba lagi.');
+            return;
         }
-
-        // Catat riwayat status
-        BookingStatusHistory::create([
-            'booking_id' => $booking->id,
-            'old_status' => 'revision_required',
-            'new_status' => 'submitted',
-            'changed_by' => $user->id,
-            'note' => 'Pemohon telah memperbarui data dan mengunggah dokumen revisi.',
-            'created_at' => Carbon::now(),
-        ]);
-
-        // Catat activity log
-        ActivityLog::create([
-            'user_id' => $user->id,
-            'action' => 'booking.revised',
-            'subject_type' => Booking::class,
-            'subject_id' => $booking->id,
-            'description' => "Pengajuan {$booking->booking_code} telah diperbaiki oleh pemohon.",
-            'ip_address' => request()?->ip(),
-            'created_at' => Carbon::now(),
-        ]);
 
         $this->showRevisionModal = false;
         session()->flash('success', 'Revisi berhasil disimpan dan pengajuan telah dikirim ulang untuk verifikasi!');

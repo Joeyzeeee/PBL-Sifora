@@ -17,6 +17,10 @@ abstract class BookingTestCase extends AuthTestCase
 
     protected function setUpBookingSchema(): void
     {
+        if (Schema::hasTable('bookings') && ! Schema::hasColumn('bookings', 'partner_organization_id')) {
+            Schema::table('bookings', fn (Blueprint $table) => $table->uuid('partner_organization_id')->nullable());
+        }
+
         // 1. facility_images
         if (! Schema::hasTable('facility_images')) {
             Schema::create('facility_images', function (Blueprint $table) {
