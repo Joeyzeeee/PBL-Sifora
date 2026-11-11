@@ -171,9 +171,9 @@ class SiforaController
         return view('sifora.admin-fasilitas');
     }
 
-    public function adminMaintenance(): View
+    public function adminMaintenance(Request $request): View|Response
     {
-        return view('sifora.admin-maintenance');
+        return app(\App\Http\Controllers\Admin\MaintenanceController::class)->calendar($request);
     }
 
     public function adminPengajuan(): View

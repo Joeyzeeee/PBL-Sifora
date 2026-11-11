@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Admin\BookingQueueController;
+use App\Http\Controllers\Admin\MaintenanceController as AdminMaintenanceController;
 use App\Http\Controllers\SiforaController;
 use Illuminate\Support\Facades\Route;
 
@@ -36,6 +37,36 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
         Route::get('/disposisi', [BookingQueueController::class, 'dispositions'])->name('admin.disposisi');
         Route::get('/laporan', [SiforaController::class, 'adminLaporan'])->name('admin.laporan');
         Route::get('/approval', [BookingQueueController::class, 'approvals'])->name('admin.approval');
+
+        // Modul Operasional & Maintenance
+        Route::prefix('operasional-maintenance')->name('admin.maintenance.')->group(function () {
+            Route::get('/kalender', [AdminMaintenanceController::class, 'calendar'])->name('calendar');
+            Route::post('/blokir', [AdminMaintenanceController::class, 'storeBlock'])->name('blocks.store');
+            Route::post('/blokir/{block}/lepas', [AdminMaintenanceController::class, 'releaseBlock'])->name('blocks.release');
+            Route::patch('/fasilitas/{facility}/konfigurasi', [AdminMaintenanceController::class, 'updateFacilityConfig'])->name('facilities.config');
+
+            Route::get('/jadwal-piket', [AdminMaintenanceController::class, 'shifts'])->name('shifts');
+            Route::post('/petugas', [AdminMaintenanceController::class, 'storeStaff'])->name('staff.store');
+            Route::patch('/petugas/{staff}', [AdminMaintenanceController::class, 'updateStaff'])->name('staff.update');
+            Route::post('/jadwal-piket', [AdminMaintenanceController::class, 'storeShift'])->name('shifts.store');
+            Route::patch('/jadwal-piket/{shift}', [AdminMaintenanceController::class, 'updateShift'])->name('shifts.update');
+            Route::post('/jadwal-piket/{shift}/batal', [AdminMaintenanceController::class, 'cancelShift'])->name('shifts.cancel');
+
+            Route::get('/penugasan', [AdminMaintenanceController::class, 'tasks'])->name('tasks');
+            Route::get('/penugasan/{task}', [AdminMaintenanceController::class, 'showTask'])->name('tasks.show');
+            Route::post('/penugasan/{task}/tetapkan', [AdminMaintenanceController::class, 'assignTask'])->name('tasks.assign');
+            Route::post('/penugasan/{task}/ganti-petugas', [AdminMaintenanceController::class, 'reassignTask'])->name('tasks.reassign');
+            Route::patch('/penugasan/{task}/durasi', [AdminMaintenanceController::class, 'adjustDuration'])->name('tasks.duration');
+            Route::post('/penugasan-slot/{assignment}/token-ulang', [AdminMaintenanceController::class, 'regenerateToken'])->name('assignments.token_regenerate');
+            Route::post('/penugasan-slot/{assignment}/cabut-token', [AdminMaintenanceController::class, 'revokeToken'])->name('assignments.token_revoke');
+
+            Route::get('/laporan-verifikasi', [AdminMaintenanceController::class, 'reports'])->name('reports');
+            Route::get('/laporan-verifikasi/{task}', [AdminMaintenanceController::class, 'showReport'])->name('reports.show');
+            Route::post('/laporan-verifikasi/{task}/verifikasi', [AdminMaintenanceController::class, 'verifyTask'])->name('reports.verify');
+            Route::post('/laporan-verifikasi/{task}/revisi', [AdminMaintenanceController::class, 'requestRevision'])->name('reports.revision');
+            Route::post('/laporan-verifikasi/{task}/perbaikan', [AdminMaintenanceController::class, 'markRepairRequired'])->name('reports.repair');
+            Route::post('/laporan-verifikasi/{task}/perpanjang-blokir', [AdminMaintenanceController::class, 'extendBlock'])->name('reports.extend_block');
+        });
     });
 
     // Pimpinan (Direktur / Wadir)

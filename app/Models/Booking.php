@@ -106,6 +106,16 @@ class Booking extends Model
         return $this->hasMany(BookingStatusHistory::class)->orderBy('created_at', 'desc');
     }
 
+    public function sessions(): HasMany
+    {
+        return $this->hasMany(BookingSession::class)->orderBy('session_number');
+    }
+
+    public function maintenanceTasks(): HasMany
+    {
+        return $this->hasMany(MaintenanceTask::class)->orderBy('scheduled_start_at');
+    }
+
     public function isModifiable(): bool
     {
         return in_array($this->status, ['draft', 'revision_required'], true);

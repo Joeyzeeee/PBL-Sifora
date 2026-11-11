@@ -107,28 +107,33 @@ class BookingValidationService
         $endFormatted = $driver === 'pgsql' ? $end->toIso8601String() : $end->format('Y-m-d H:i:s');
         $nowFormatted = $driver === 'pgsql' ? Carbon::now()->toIso8601String() : Carbon::now()->format('Y-m-d H:i:s');
 
-        $blockConflict = DB::table('facility_blocks')
+        $blockQuery = DB::table('facility_blocks')
             ->where('facility_id', $facility->id)
             ->where('start_at', '<', $endFormatted)
-            ->where('end_at', '>', $startFormatted)
-            ->first(['reason']);
+            ->where('end_at', '>', $startFormatted);
+        FacilityAvailability::applyActiveBlockFilter($blockQuery);
+        $blockConflict = $blockQuery->first(['reason']);
 
         if ($blockConflict) {
             $errors['schedule'] = 'Fasilitas sedang diblokir/dipesan untuk pemeliharaan pada rentang waktu ini (Alasan: '.$blockConflict->reason.').';
             return $errors;
         }
 
+        if ($blockingMaint = FacilityAvailability::blockingMaintenanceTask($facility, $end)) {
+            $errors['schedule'] = 'Fasilitas belum siap digunakan karena maintenance '.$blockingMaint->task_code.' belum diverifikasi selesai atau sedang dalam penahanan perbaikan BAU.';
+            return $errors;
+        }
+
         // 5. Cek bentrok dengan booking lain yang menahan slot
         $bookingQuery = DB::table('bookings')
             ->where('facility_id', $facility->id)
-            ->where('start_at', '<', $endFormatted)
-            ->where('end_at', '>', $startFormatted)
             ->whereNotIn('status', FacilityAvailability::RELEASED_STATUSES)
             ->where(function ($w) use ($nowFormatted) {
                 $w->where('status', '!=', FacilityAvailability::AWAITING_PAYMENT)
                     ->orWhereNull('payment_due_at')
                     ->orWhere('payment_due_at', '>', $nowFormatted);
             });
+        FacilityAvailability::applyBookingWindowFilter($bookingQuery, $startFormatted, $endFormatted);
 
 
         if ($ignoreBookingId) {

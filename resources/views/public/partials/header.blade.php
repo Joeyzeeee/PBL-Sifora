@@ -14,6 +14,7 @@
         </details>
         <a @class(['is-active' => $active === 'panduan']) href="{{ route('panduan') }}" @if($active === 'panduan') aria-current="page" @endif>Panduan</a>
         <a @class(['is-active' => $active === 'lacak']) href="{{ $trackUrl }}" @if($active === 'lacak') aria-current="page" @endif>Lacak</a>
+        <a @class(['is-active' => $active === 'maintenance']) href="{{ route('maintenance.public.index') }}" @if($active === 'maintenance') aria-current="page" @endif>Laporan Maintenance</a>
     </nav>
     <div class="sf-nav-actions">
         @auth
@@ -31,5 +32,6 @@
         </details>
         <a @class(['is-active' => $active === 'panduan']) href="{{ route('panduan') }}" @if($active === 'panduan') aria-current="page" @endif>Panduan</a>
         <a @class(['is-active' => $active === 'lacak']) href="{{ $trackUrl }}" @if($active === 'lacak') aria-current="page" @endif>Lacak</a>
+        <a @class(['is-active' => $active === 'maintenance']) href="{{ route('maintenance.public.index') }}" @if($active === 'maintenance') aria-current="page" @endif>Laporan Maintenance</a>
     </nav>
 </header>

@@ -2,16 +2,18 @@
 
 namespace App\Livewire\Bookings;
 
+use App\Models\Booking;
+use App\Models\BookingSession;
 use App\Models\Facility;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
-use App\Models\Booking;
 use App\Services\Booking\BookingDocumentService;
 use App\Services\Booking\BookingValidationService;
 use App\Services\Booking\BookingWorkflowService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -37,6 +39,7 @@ class BookingCreate extends Component
     public string $event_description = '';
 
     public string $booking_date = '';
+    public string $additional_dates_input = '';
     public string $start_time = '';
     public string $end_time = '';
     public ?int $participant_count = null;
@@ -90,7 +93,7 @@ class BookingCreate extends Component
 
     public function updated($propertyName): void
     {
-        if (in_array($propertyName, ['booking_date', 'start_time', 'end_time', 'facility_id'], true)) {
+        if (in_array($propertyName, ['booking_date', 'additional_dates_input', 'start_time', 'end_time', 'facility_id'], true)) {
             $this->checkScheduleAvailability();
         }
 
@@ -160,20 +163,23 @@ class BookingCreate extends Component
         }
 
         try {
-            $tz = config('app.timezone', 'Asia/Jakarta');
-            $startAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->start_time}", $tz);
-            $endAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->end_time}", $tz);
-
+            $windows = $this->resolveSessionWindows();
             $validationService = app(BookingValidationService::class);
-            $scheduleErrors = $validationService->validateSchedule($facility, $startAt, $endAt);
 
-            if (! empty($scheduleErrors)) {
-                $this->scheduleStatus = 'conflict';
-                $this->scheduleMessage = reset($scheduleErrors);
-            } else {
-                $this->scheduleStatus = 'available';
-                $this->scheduleMessage = 'Jadwal dan slot fasilitas tersedia untuk dipinjam!';
+            foreach ($windows as $window) {
+                $scheduleErrors = $validationService->validateSchedule($facility, $window['start'], $window['end']);
+                if (! empty($scheduleErrors)) {
+                    $this->scheduleStatus = 'conflict';
+                    $prefix = count($windows) > 1 ? "Tanggal {$window['date']}: " : '';
+                    $this->scheduleMessage = $prefix.reset($scheduleErrors);
+                    return;
+                }
             }
+
+            $this->scheduleStatus = 'available';
+            $this->scheduleMessage = count($windows) > 1
+                ? 'Semua '.count($windows).' sesi jadwal tersedia untuk dipinjam!'
+                : 'Jadwal dan slot fasilitas tersedia untuk dipinjam!';
         } catch (\Throwable $e) {
             $this->scheduleStatus = 'error';
             $this->scheduleMessage = 'Format tanggal atau jam belum lengkap atau tidak valid.';
@@ -262,26 +268,36 @@ class BookingCreate extends Component
             return;
         }
 
-        // 3. Konversi waktu
-        $tz = config('app.timezone', 'Asia/Jakarta');
-        $startAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->start_time}", $tz);
-        $endAt = Carbon::createFromFormat('Y-m-d H:i', "{$this->booking_date} {$this->end_time}", $tz);
-
-        // Validasi ketersediaan jadwal sebelum transaksi
-        $scheduleErrors = $validationService->validateSchedule($facility, $startAt, $endAt);
-        if (! empty($scheduleErrors)) {
-            foreach ($scheduleErrors as $key => $msg) {
-                $this->addError('schedule', $msg);
-            }
+        // 3. Konversi & validasi seluruh sesi tanggal peminjaman
+        try {
+            $windows = $this->resolveSessionWindows();
+        } catch (\Throwable) {
+            $this->addError('schedule', 'Format tanggal atau jam tambahan tidak valid. Gunakan format YYYY-MM-DD.');
             return;
         }
+
+        foreach ($windows as $window) {
+            $scheduleErrors = $validationService->validateSchedule($facility, $window['start'], $window['end']);
+            if (! empty($scheduleErrors)) {
+                foreach ($scheduleErrors as $key => $msg) {
+                    $prefix = count($windows) > 1 ? "Tanggal {$window['date']}: " : '';
+                    $this->addError('schedule', $prefix.$msg);
+                }
+                return;
+            }
+        }
+
+        $startAt = $windows[0]['start'];
+        $endAt = $windows[count($windows) - 1]['end'];
 
         // 4. Transaksi database dengan Locking untuk mencegah race condition / bentrok
         $generatedPath = null;
         try {
-            $booking = DB::transaction(function () use ($facility, $startAt, $endAt, $user, $validationService, $workflowService, $documentService, &$generatedPath) {
-                // Kunci baris fasilitas dan verifikasi tidak ada bentrok secara real-time
-                $validationService->lockAndVerifyAvailability($facility, $startAt, $endAt);
+            $booking = DB::transaction(function () use ($facility, $windows, $startAt, $endAt, $user, $validationService, $workflowService, $documentService, &$generatedPath) {
+                // Kunci baris fasilitas dan verifikasi seluruh sesi tidak bentrok secara real-time
+                foreach ($windows as $window) {
+                    $validationService->lockAndVerifyAvailability($facility, $window['start'], $window['end']);
+                }
 
 
                 $bookingCode = 'BK-'.Carbon::now()->format('Ymd').'-'.Str::upper(Str::random(5));
@@ -307,6 +323,18 @@ class BookingCreate extends Component
                     'is_commercial' => (bool) $this->is_commercial,
                     'price_amount' => $facility->requires_payment ? $facility->rental_price : 0,
                 ]);
+
+                if (Schema::hasTable('booking_sessions')) {
+                    foreach ($windows as $index => $window) {
+                        BookingSession::create([
+                            'booking_id' => $newBooking->id,
+                            'session_number' => $index + 1,
+                            'start_at' => $window['start'],
+                            'end_at' => $window['end'],
+                            'status' => 'active',
+                        ]);
+                    }
+                }
 
                 // Simpan proposal jika diunggah
                 if ($this->proposal_file) {
@@ -347,6 +375,44 @@ class BookingCreate extends Component
             report($th);
             $this->addError('general', 'Terjadi kesalahan pada sistem saat memproses permohonan. Silakan coba kembali.');
         }
+    }
+
+    /** @return array<int, array{date: string, start: Carbon, end: Carbon}> */
+    private function resolveSessionWindows(): array
+    {
+        $tz = config('app.timezone', 'Asia/Jakarta');
+        $dates = [$this->booking_date];
+
+        if ($this->applicant_type !== 'external' && trim($this->additional_dates_input) !== '') {
+            $extra = preg_split('/[\s,;]+/', trim($this->additional_dates_input)) ?: [];
+            foreach ($extra as $item) {
+                if ($item !== '') {
+                    $dates[] = $item;
+                }
+            }
+        }
+
+        $dates = array_values(array_unique($dates));
+        sort($dates);
+
+        $windows = [];
+        foreach ($dates as $date) {
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+                throw new \InvalidArgumentException('Format tanggal tidak valid.');
+            }
+            $start = Carbon::createFromFormat('!Y-m-d H:i', "{$date} {$this->start_time}", $tz);
+            $end = Carbon::createFromFormat('!Y-m-d H:i', "{$date} {$this->end_time}", $tz);
+            if (! $start || ! $end || $start->format('Y-m-d') !== $date) {
+                throw new \InvalidArgumentException('Tanggal tidak valid.');
+            }
+            $windows[] = [
+                'date' => $date,
+                'start' => $start,
+                'end' => $end,
+            ];
+        }
+
+        return $windows;
     }
 
     public function getUserLeadOrganizations(): \Illuminate\Support\Collection

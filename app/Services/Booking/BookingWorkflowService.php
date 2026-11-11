@@ -9,7 +9,9 @@ use App\Models\Booking;
 use App\Models\BookingApproval;
 use App\Models\BookingStatusHistory;
 use App\Models\User;
+use App\Services\Maintenance\MaintenanceSchedulingService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class BookingWorkflowService
@@ -137,6 +139,28 @@ class BookingWorkflowService
             'ip_address' => request()?->ip(),
             'created_at' => Carbon::now(),
         ]);
+
+        $this->syncMaintenanceSchedule($booking->fresh(), $newStatus, $actor, $note);
+    }
+
+    /** Sinkronkan jadwal maintenance pasca-booking saat status booking dikonfirmasi atau dibatalkan/kedaluwarsa. */
+    public function syncMaintenanceSchedule(Booking $booking, string $status, ?User $actor = null, ?string $note = null): void
+    {
+        if (! Schema::hasTable('maintenance_tasks')) {
+            return;
+        }
+
+        $scheduler = app(MaintenanceSchedulingService::class);
+
+        if ($status === 'approved' || ($status === 'awaiting_payment' && config('maintenance.schedule_on_awaiting_payment', true))) {
+            $scheduler->scheduleForBooking($booking, $actor);
+
+            return;
+        }
+
+        if (in_array($status, ['rejected', 'cancelled', 'expired', 'payment_expired'], true)) {
+            $scheduler->handleBookingCancelled($booking, $actor, $note ?? "Status peminjaman berubah ke {$status}");
+        }
     }
 
     /**

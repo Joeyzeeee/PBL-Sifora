@@ -343,6 +343,24 @@ Perubahan tersebut tidak boleh dianggap selesai atau siap dibagikan sampai diper
 - Pengujian fitur: `GuestBookingFlowTest` dan `PublicGuideTest` lulus 7 test / 141 assertion. Suite lengkap `php artisan test` lulus 93 test: 61 passed, 32 skipped, 435 assertion. Cakupannya termasuk lookup kode, pembatasan data publik, email submit, dan email keputusan BAU.
 - Batasan: Mailpit menangkap email secara lokal, bukan mengirim ke inbox eksternal. Pada deployment, ganti konfigurasi mailer dengan layanan email nyata. Tidak ada perubahan database, commit, atau push pada langkah Mailpit ini.
 
+### 11 November 2026 - Modul Operasional & Maintenance SIFORA
+
+- Tujuan: mengintegrasikan penjadwalan maintenance pasca-peminjaman otomatis, manajemen petugas tanpa akun Laravel & jadwal piket rotasi bulanan/mingguan, pelaporan petugas tanpa login berbasis token ter-hash, serta menu **Operasional & Maintenance** di Dashboard Admin BAU.
+- Keputusan/alasan:
+  - Memperluas `facilities`, `facility_blocks`, `FacilityAvailability`, dan `BookingValidationService` secara additive & backward-compatible alih-alih menduplikasi tabel blokir fasilitas.
+  - Menggunakan `booking_sessions` opsional untuk peminjaman multi-tanggal/berulang agar setiap sesi memiliki maintenance tersendiri tanpa memblokir hari kosong di antaranya.
+  - Menyimpan konfigurasi durasi default (`MAINTENANCE_HANDOVER_MINUTES=60`, `MAINTENANCE_DURATION_MINUTES=120`, `MAINTENANCE_SCHEDULE_ON_HOLD=true`) di `config/maintenance.php` dengan override per fasilitas di `facilities` sementara kebijakan final kampus belum dikunci.
+  - Memproteksi pelaporan tanpa login menggunakan token acak ter-hash SHA-256 + verifikasi kode petugas & digit HP terdaftar + lockout percobaan gagal + penyimpanan foto privat pada disk `local`.
+- Branch: `feat-operational_and_maintenance`; belum commit/push. Tidak ada perubahan `.env`.
+- Pengujian dan hasil:
+  - `MaintenanceModuleTest` (8 test), `FacilityAdminTest` (3 test), dan `DashboardTest` (5 test): `OK (16 tests, 214 assertions)` (termasuk edit petugas & checklist custom per fasilitas).
+  - Verifikasi `php artisan test` di terminal Windows lokal (sebelum tambahan 5 assertion UI checklist/edit petugas): `101 tests, 69 passed, 32 skipped, 543 assertions, 0 failed` (32 *skipped* merupakan `CatalogTestCase` karena `phpunit.xml` memakai SQLite `:memory:` sedangkan test katalog mensyaratkan koneksi `pgsql` lokal).
+- File/area terdampak: `config/maintenance.php`, 4 migration `2026_11_11_*`, 10 model maintenance + pembaruan `Facility`, `FacilityBlock`, `Booking`, 5 service `app/Services/Maintenance/*`, `FacilityAvailability`, `BookingValidationService`, `BookingWorkflowService`, `ApprovalController`, `BookingCreate`, `BookingTracker`, `SiforaController`, `DashboardController`, `PublicMaintenanceController`, `Admin\MaintenanceController`, `MaintenanceSeeder`, `DatabaseSeeder`, `routes/public.php`, `routes/dashboard.php`, `dashboard/admin.blade.php`, `bau-navigation.blade.php`, `public/partials/header.blade.php`, `status-badge.blade.php`, view publik & admin maintenance, `MaintenanceModuleTest.php`, dan `docs/maintenance-module.md`.
+- Database/auth/otorisasi/workflow:
+  - Terdapat 4 migration baru di `database/migrations/2026_11_11_*.php` yang **wajib dijalankan** via `php artisan migrate` pada database lokal `sifora_dev` sebelum menguji fitur maintenance.
+  - Opsional untuk lokal/testing: jalankan `php artisan db:seed --class=MaintenanceSeeder` untuk mengisi contoh data petugas & rotasi jadwal piket.
+  - Role `bau` mengontrol penuh jadwal, penugasan, dan verifikasi; petugas tanpa login tidak dapat menyelesaikan tugas (`completed`) atau membuka blokir fasilitas.
+
 ## Template entri berikutnya
 
 ```md
