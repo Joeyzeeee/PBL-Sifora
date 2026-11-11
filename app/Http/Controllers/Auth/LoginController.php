@@ -26,7 +26,6 @@ class LoginController extends Controller
     public function login(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'login_type' => ['nullable', 'string', 'in:internal,external'],
             'identifier' => ['required', 'string'],
             'password' => ['required', 'string'],
             'remember' => ['nullable', 'boolean'],
@@ -40,62 +39,35 @@ class LoginController extends Controller
 
         if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
             $seconds = RateLimiter::availableIn($throttleKey);
+
             return back()
-                ->withInput($request->only('identifier', 'login_type', 'remember'))
+                ->withInput($request->only('identifier', 'remember'))
                 ->withErrors([
                     'identifier' => "Terlalu banyak percobaan masuk. Silakan coba lagi dalam {$seconds} detik.",
                 ]);
         }
 
-        $loginType = $validated['login_type'] ?? null;
-        if (! $loginType) {
-            $loginType = str_contains($rawIdentifier, '@') ? 'external' : 'internal';
-        }
-
-        $user = null;
-
-        if ($loginType === 'external') {
+        if (str_contains($rawIdentifier, '@')) {
             $user = User::where('email', Str::lower($rawIdentifier))->first();
 
-            if ($user && ! $user->hasRole('external')) {
+            if ($user && $user->hasRole('external') && ! $user->externalProfile()->exists()) {
                 RateLimiter::hit($throttleKey, 60);
-                return back()
-                    ->withInput($request->only('identifier', 'login_type', 'remember'))
-                    ->withErrors([
-                        'identifier' => 'Akun civitas kampus harus masuk melalui tab Civitas Polinema menggunakan NIM/NIP.',
-                    ]);
-            }
 
-            if ($user && ! $user->externalProfile()->exists()) {
-                RateLimiter::hit($throttleKey, 60);
                 return back()
-                    ->withInput($request->only('identifier', 'login_type', 'remember'))
+                    ->withInput($request->only('identifier', 'remember'))
                     ->withErrors([
-                        'identifier' => 'Profil akun mitra eksternal tidak lengkap. Silakan hubungi administrator.',
+                        'identifier' => 'Profil akun Anda tidak lengkap. Silakan hubungi administrator.',
                     ]);
             }
         } else {
-            $user = User::where('login_id', $rawIdentifier)->first();
-
-            if (! $user && ! str_contains($rawIdentifier, '@')) {
-                // If not found by login_id, check if someone typed their ID case-insensitively
-                $user = User::whereRaw('LOWER(login_id) = ?', [Str::lower($rawIdentifier)])->first();
-            }
-
-            if ($user && $user->hasRole('external')) {
-                RateLimiter::hit($throttleKey, 60);
-                return back()
-                    ->withInput($request->only('identifier', 'login_type', 'remember'))
-                    ->withErrors([
-                        'identifier' => 'Akun mitra eksternal harus masuk melalui tab Mitra Eksternal menggunakan email.',
-                    ]);
-            }
+            $user = User::whereRaw('LOWER(login_id) = ?', [Str::lower($rawIdentifier)])->first();
         }
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
             RateLimiter::hit($throttleKey, 60);
+
             return back()
-                ->withInput($request->only('identifier', 'login_type', 'remember'))
+                ->withInput($request->only('identifier', 'remember'))
                 ->withErrors([
                     'identifier' => 'Identitas login atau kata sandi tidak sesuai.',
                 ]);
@@ -103,8 +75,9 @@ class LoginController extends Controller
 
         if ($user->account_status !== 'active') {
             RateLimiter::hit($throttleKey, 60);
+
             return back()
-                ->withInput($request->only('identifier', 'login_type', 'remember'))
+                ->withInput($request->only('identifier', 'remember'))
                 ->withErrors([
                     'identifier' => 'Akun Anda dinonaktifkan atau diblokir. Silakan hubungi administrator kampus/BAU.',
                 ]);

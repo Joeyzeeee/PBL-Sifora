@@ -22,4 +22,24 @@
 @media(max-width:1050px){.sf-clay-nav{grid-template-columns:1fr auto;border-radius:28px}.sf-main-nav{display:none}.sf-mobile-nav{display:flex;grid-column:1/-1;gap:8px;overflow:auto;padding-top:10px;border-top:1px solid #dbe7f5}.sf-mobile-nav a{min-width:auto;flex:1;padding:8px 14px}.sf-hero{min-height:auto;grid-template-columns:1fr;padding:40px}.sf-hero-art{min-height:330px}.sf-facility-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:760px){.sf-landing-shell{width:min(100% - 24px,1440px);padding-top:12px}.sf-clay-nav{top:6px;padding:10px;border-radius:22px}.sf-brand-copy small{display:none}.sf-brand-mark{width:40px;height:40px;border-radius:13px}.sf-brand-mark span{left:11px}.sf-nav-actions{gap:7px}.sf-nav-actions .sf-button{min-height:38px;padding:8px 12px;font-size:12px}.sf-register-button .material-symbols-outlined{display:none}.sf-mobile-nav a{font-size:12px}.sf-landing-main{gap:14px;margin-top:14px}.sf-hero{padding:28px 22px;border-radius:26px}.sf-hero h1{font-size:38px}.sf-hero-copy>p{font-size:14px}.sf-hero-art{min-height:240px}.sf-hero-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:26px}.sf-hero-stats div{min-width:0;padding:10px}.sf-hero-stats span{font-size:9px}.sf-guide,.sf-facilities{padding:24px 18px;border-radius:25px}.sf-section-heading{align-items:flex-start;flex-direction:column}.sf-step-grid,.sf-facility-grid{grid-template-columns:1fr}.sf-search-bar{grid-template-columns:1fr}.sf-facility-image{height:210px}.sf-cta{align-items:flex-start;flex-direction:column;padding:28px 22px}.sf-cta-actions{justify-content:flex-start}.sf-landing-footer{grid-template-columns:1fr;padding:26px 20px}.sf-footer-bottom{align-items:flex-start;flex-direction:column;gap:8px}}
 @media(max-width:430px){.sf-brand-copy strong{font-size:14px}.sf-register-button span:last-child{display:none}.sf-hero h1{font-size:33px}.sf-hero-actions .sf-button{width:100%}.sf-hero-stats strong{font-size:17px}.sf-button-large{padding:11px 16px}.sf-cta-actions{width:100%}.sf-cta-actions .sf-button{width:100%}}
+.sf-nav-menu{position:relative}.sf-nav-submenu{position:absolute;top:100%;left:0;z-index:60;display:none;min-width:210px;padding:8px;border:1px solid #d9e7f7;border-radius:17px;background:#fff;box-shadow:0 14px 30px rgba(39,73,129,.18)}.sf-nav-menu[open] .sf-nav-submenu{display:grid;gap:3px}.sf-nav-submenu a{display:block;padding:11px 13px;border-radius:10px;color:#334155;font-size:13px;font-weight:700}.sf-nav-submenu a:hover,.sf-nav-submenu a:focus-visible{background:#edf5ff;color:#1d4ed8}
+/* Satu navigasi halaman publik: tautan sederhana, tanpa bar tab berbentuk pil. */
+.sf-main-nav{gap:18px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.sf-main-nav>a,.sf-main-nav>.sf-nav-menu>a,.sf-mobile-nav>a{min-width:0;padding:10px 7px;border:0;border-bottom:2px solid transparent;border-radius:0;color:#52627a;background:transparent;box-shadow:none;white-space:nowrap}
+.sf-main-nav>a:hover,.sf-main-nav>.sf-nav-menu>a:hover,.sf-mobile-nav>a:hover{color:#1d4ed8;transform:none}
+.sf-main-nav>a.is-active,.sf-main-nav>.sf-nav-menu>a.is-active,.sf-mobile-nav>a.is-active{border-color:#2563eb;color:#1d4ed8;background:transparent;box-shadow:none}
+.sf-main-nav .sf-nav-submenu a{min-width:0;border:0;border-radius:10px;padding:11px 13px;background:transparent;box-shadow:none;text-align:left}
+@media(max-width:1050px){.sf-mobile-nav{justify-content:space-between}.sf-mobile-nav>a{flex:1;padding:9px 6px;font-size:12px}}
+.sf-nav-menu>summary{display:block;min-width:0;padding:10px 7px;border-bottom:2px solid transparent;color:#52627a;font-size:14px;font-weight:600;text-align:center;white-space:nowrap;cursor:pointer;list-style:none}
+.sf-nav-menu>summary::-webkit-details-marker{display:none}
+.sf-nav-menu>summary::after{display:inline-block;margin-left:6px;content:'▾';font-size:11px;transition:transform .15s ease}
+.sf-nav-menu[open]>summary::after{transform:rotate(180deg)}
+.sf-nav-menu>summary:hover,.sf-nav-menu>summary.is-active,.sf-nav-menu[open]>summary{color:#1d4ed8}
+.sf-nav-menu>summary.is-active{border-color:#2563eb}
+.sf-nav-menu>summary:focus-visible,.sf-nav-submenu a:focus-visible{outline:2px solid #2563eb;outline-offset:3px}
+.sf-nav-menu:not([open]) .sf-nav-submenu{display:none}
+.sf-nav-menu[open] .sf-nav-submenu{display:grid;gap:3px;top:100%}
+.sf-mobile-nav .sf-nav-menu{flex:1;min-width:0}
+.sf-mobile-nav .sf-nav-submenu a{min-width:0;border:0;border-radius:10px;padding:11px 13px;background:transparent;box-shadow:none;text-align:left;white-space:nowrap}
+@media(max-width:1050px){.sf-mobile-nav{overflow:visible}.sf-mobile-nav .sf-nav-menu>summary{padding:9px 6px;font-size:12px}.sf-mobile-nav .sf-nav-submenu{left:0}}
 @media(prefers-reduced-motion:reduce){.sf-hero-art img{animation:none}.sf-landing-page *{scroll-behavior:auto!important;transition-duration:.01ms!important}}

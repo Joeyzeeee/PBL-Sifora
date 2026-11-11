@@ -57,6 +57,9 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
     Route::get('/booking-documents/{document}', [\App\Http\Controllers\BookingDocumentController::class, 'download'])
         ->name('booking.documents.download');
 
+    Route::get('/persetujuan/{approval}', [\App\Http\Controllers\ApprovalController::class, 'show'])
+        ->name('approval.review');
+
     Route::get('/surat-izin', [SiforaController::class, 'suratIzin'])->name('surat.izin');
     Route::get('/verifikasi', [SiforaController::class, 'verifikasi'])->name('verifikasi');
 });

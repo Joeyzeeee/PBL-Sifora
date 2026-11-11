@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -68,7 +67,7 @@ class GeneratedDocumentTest extends TestCase
     {
         $bookingId = $this->createValidBooking();
         $plainToken = 'secret-token-123';
-        $hashedToken = Hash::make($plainToken);
+        $hashedToken = hash('sha256', $plainToken);
         $documentId = Str::uuid()->toString();
 
         DB::table('generated_documents')->insert([
@@ -85,12 +84,12 @@ class GeneratedDocumentTest extends TestCase
 
         $document = DB::table('generated_documents')->find($documentId);
 
-        $this->assertTrue(Hash::check($plainToken, $document->verification_token_hash));
+        $this->assertSame(hash('sha256', $plainToken), $document->verification_token_hash);
     }
 
     public function test_public_verification_page_does_not_leak_private_data(): void
     {
-        $plainToken = 'valid-token';
+        $plainToken = Str::random(48);
         $bookingId = $this->createValidBooking();
         $documentId = Str::uuid()->toString();
         
@@ -101,14 +100,15 @@ class GeneratedDocumentTest extends TestCase
             'document_type' => 'surat_izin',
             'file_path' => 'documents/test-surat.pdf',
             'generated_at' => now(),
-            'verification_token_hash' => Hash::make($plainToken),
+            'verification_token_hash' => hash('sha256', $plainToken),
             'created_at' => now(),
             'updated_at' => now(),
         ]);
 
-        $response = $this->get(route('verifikasi', ['token' => $plainToken]));
+        $response = $this->get(route('document.verify', ['token' => $plainToken]));
 
         $response->assertStatus(200);
+        $response->assertJsonPath('status', 'valid');
         $response->assertDontSee('private_user_data_field');
     }
 

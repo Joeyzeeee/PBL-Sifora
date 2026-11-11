@@ -14,7 +14,7 @@ require __DIR__.'/auth.php';
 require __DIR__.'/dashboard.php';
 
 // Rute untuk memproses persetujuan approval
-Route::post('/approvals/{approval}/process', [ApprovalController::class, 'process'])->middleware('auth');
+Route::post('/approvals/{approval}/process', [ApprovalController::class, 'process'])->middleware(['auth', 'account.ready']);
 
 // Rute untuk webhook pembayaran Midtrans
 Route::post('/midtrans/webhook', [PaymentWebhookController::class, 'handle']);

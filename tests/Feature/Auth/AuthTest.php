@@ -15,8 +15,10 @@ class AuthTest extends AuthTestCase
 
         $response->assertStatus(200);
         $response->assertSee('Masuk ke Sistem Sarana Kampus');
-        $response->assertSee('Civitas Polinema');
-        $response->assertSee('Mitra Eksternal');
+        $response->assertSee('NIM / NIP / Email');
+        $response->assertDontSee('Civitas Polinema');
+        $response->assertDontSee('Mitra Eksternal');
+        $response->assertDontSee('login_type');
     }
 
     public function test_internal_login_successful_with_login_id(): void
@@ -32,7 +34,6 @@ class AuthTest extends AuthTestCase
         $user->assignRole('student');
 
         $response = $this->post('/login', [
-            'login_type' => 'internal',
             'identifier' => '2341720002',
             'password' => 'password123',
         ]);
@@ -63,7 +64,6 @@ class AuthTest extends AuthTestCase
         ]);
 
         $response = $this->post('/login', [
-            'login_type' => 'external',
             'identifier' => 'mitra@mandiri.co.id',
             'password' => 'password123',
         ]);

@@ -16,8 +16,12 @@
         \App\Support\FacilityAvailability::REASON_CLOSED_HOURS => 'Di luar jam operasional fasilitas.',
         \App\Support\FacilityAvailability::REASON_BLOCKED => 'Fasilitas tidak dapat digunakan pada waktu tersebut.',
         \App\Support\FacilityAvailability::REASON_BOOKED => 'Sudah ada peminjaman lain pada waktu tersebut.',
+        \App\Support\FacilityAvailability::REASON_PENDING => 'Ada pengajuan lain yang masih direview. Anda tetap dapat mengajukan.',
+        \App\Support\FacilityAvailability::REASON_HELD => 'Slot ditahan sementara untuk pembayaran pengajuan lain.',
     ];
-    $apply = \App\Support\SafeRoute::to('peminjaman.create', array_filter(['fasilitas' => $facility->code, 'tanggal' => request('tanggal'), 'mulai' => request('mulai'), 'selesai' => request('selesai')]));
+    $apply = $facility->allow_external
+        ? route('guest.booking.create', array_filter(['fasilitas' => $facility->code, 'tanggal' => request('tanggal'), 'mulai' => request('mulai'), 'selesai' => request('selesai')]))
+        : \App\Support\SafeRoute::to('peminjaman.create', array_filter(['fasilitas' => $facility->code, 'tanggal' => request('tanggal'), 'mulai' => request('mulai'), 'selesai' => request('selesai')]));
 @endphp
 <a href="#main-content" class="sf-skip-link">Lewati ke konten utama</a>
 <div id="top" class="sf-public-shell">
@@ -68,17 +72,27 @@
                     </form>
                     @if ($window)
                         @if ($reason === null)<div class="sf-availability-result is-available" role="status"><strong>Tersedia pada</strong><span>{{ $window['start']->translatedFormat('d F Y') }}, {{ $window['start']->format('H.i') }}–{{ $window['end']->format('H.i') }} WIB.</span></div>
-                        @else<div class="sf-availability-result is-unavailable" role="status"><strong>Tidak tersedia</strong><span>{{ $reasonText[$reason] }}</span></div>@endif
+                        @elseif ($reason === \App\Support\FacilityAvailability::REASON_PENDING)<div class="sf-availability-result is-pending" role="status"><strong>Menunggu keputusan</strong><span>{{ $reasonText[$reason] }}</span></div>
+                        @else<div class="sf-availability-result is-unavailable" role="status"><strong>Tidak tersedia</strong><span>{{ $reasonText[$reason] ?? 'Jadwal tidak tersedia.' }}</span></div>@endif
                         <p class="sf-note">Ketersediaan bersifat informatif; keputusan akhir ditetapkan saat pengajuan diproses.</p>
                     @endif
                     <a href="{{ $apply }}" class="sf-button sf-button-primary sf-apply-button">Ajukan peminjaman <span aria-hidden="true">→</span></a>
-                    <p class="sf-signin-note">Pengajuan memerlukan akun. <a href="{{ \App\Support\SafeRoute::to('login') }}">Masuk</a> atau <a href="{{ \App\Support\SafeRoute::to('register') }}">daftar sebagai pihak eksternal</a>.</p>
+                    <p class="sf-signin-note">Pihak eksternal dapat mengajukan tanpa akun. Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
                 </section>
 
                 <section class="sf-detail-card sf-busy-card">
+                    <div class="sf-detail-section-heading"><span class="sf-section-label">Jadwal harian</span><h2>Slot penggunaan</h2><p>{{ $day->translatedFormat('d F Y') }}</p></div>
+                    <div class="sf-slot-legend"><span><i class="is-available"></i> Tersedia</span><span><i class="is-pending"></i> Pengajuan masuk</span><span><i class="is-held"></i> Menunggu pembayaran</span><span><i class="is-booked"></i> Disetujui</span><span><i class="is-blocked"></i> Diblokir</span></div>
+                    <div class="sf-slot-grid" aria-label="Jadwal fasilitas {{ $day->translatedFormat('d F Y') }}">
+                        @forelse($dailySlots as $slot)
+                            <div class="sf-slot is-{{ $slot['status'] }}"><strong>{{ $slot['start'] }} - {{ $slot['end'] }}</strong><small>{{ match($slot['status']) { 'pending' => 'Pengajuan masuk', 'held' => 'Ditahan sementara', 'booked' => 'Sudah dipinjam', 'blocked' => 'Diblokir', 'past' => 'Waktu berlalu', default => 'Tersedia' } }}</small></div>
+                        @empty
+                            <p>Jam operasional fasilitas belum dapat ditampilkan.</p>
+                        @endforelse
+                    </div>
                     <div class="sf-detail-section-heading"><span class="sf-section-label">Agenda fasilitas</span><h2>Jam terisi</h2><p>{{ $day->translatedFormat('d F Y') }}</p></div>
                     <div class="sf-busy-list">
-                        @forelse ($busy as $range)<div><span>{{ $range['start']->format('H.i') }}–{{ $range['end']->format('H.i') }}</span><b>{{ $range['type'] === \App\Support\FacilityAvailability::REASON_BLOCKED ? 'Tidak tersedia' : 'Terpakai' }}</b></div>
+                        @forelse ($busy as $range)<div><span>{{ $range['start']->format('H.i') }}–{{ $range['end']->format('H.i') }}</span><b>{{ match($range['type']) { 'pending' => 'Menunggu review', 'held' => 'Ditahan sementara', 'blocked' => 'Diblokir', default => 'Terpakai' } }}</b></div>
                         @empty<p>Belum ada jam yang terisi pada hari ini.</p>@endforelse
                     </div>
                 </section>

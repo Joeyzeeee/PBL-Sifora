@@ -1,0 +1,219 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Booking;
+use App\Models\Facility;
+use App\Models\User;
+use App\Notifications\GuestBookingStatusUpdated;
+use App\Notifications\GuestTrackingLink;
+use App\Support\FacilityAvailability;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class GuestBookingFlowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private string $trackingUrl;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('local');
+        Notification::fake();
+        Role::findOrCreate('bau', 'web');
+        config(['services.midtrans.server_key' => 'test_server_key']);
+        Http::fake(['app.sandbox.midtrans.com/*' => Http::response([
+            'token' => 'snap-test', 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-test',
+        ])]);
+    }
+
+    private function facility(): Facility
+    {
+        $category = (string) Str::uuid();
+        DB::table('facility_categories')->insert(['id' => $category, 'name' => 'Gedung']);
+
+        return Facility::create([
+            'facility_category_id' => $category,
+            'code' => 'GUEST-HALL', 'name' => 'Guest Hall', 'capacity' => 100,
+            'status' => Facility::STATUS_ACTIVE, 'allow_external' => true,
+            'requires_payment' => true, 'rental_price' => 125000,
+            'opening_time' => '07:00', 'closing_time' => '17:00',
+        ]);
+    }
+
+    private function submit(Facility $facility, string $event = 'Seminar Tamu'): Booking
+    {
+        $this->get(route('guest.booking.create'))->assertOk()
+            ->assertSee('Langkah 1 dari 4')
+            ->assertSee('Periksa dan kirim')
+            ->assertDontSee('type="file"', false);
+        $key = session('guest_submission_key');
+        $date = now()->addDays(5)->format('Y-m-d');
+        $response = $this->post(route('guest.booking.store'), [
+            'submission_key' => $key,
+            'name' => 'Tamu Pengaju', 'email' => 'tamu@example.test',
+            'phone' => '08123456789', 'identity_type' => 'ktp',
+            'identity_number' => '1234567890', 'institution_name' => 'Mitra Kampus',
+            'facility_id' => $facility->id, 'event_name' => $event,
+            'purpose' => 'Kegiatan akademik bersama', 'participant_count' => 40,
+            'booking_date' => $date, 'start_time' => '09:00', 'end_time' => '11:00',
+            'terms_accepted' => '1',
+        ]);
+        $response->assertRedirect();
+        $this->assertStringContainsString('/lacak/', $response->headers->get('Location'));
+        $this->trackingUrl = $response->headers->get('Location');
+
+        return Booking::where('event_name', $event)->firstOrFail();
+    }
+
+    public function test_pending_guest_requests_can_overlap_and_pdf_is_private(): void
+    {
+        $facility = $this->facility();
+        $first = $this->submit($facility, 'Seminar Pertama');
+        $firstTrackingUrl = $this->trackingUrl;
+        $second = $this->submit($facility, 'Seminar Kedua');
+
+        $this->assertNull($first->user_id);
+        Notification::assertSentOnDemand(GuestTrackingLink::class);
+        $this->assertSame('submitted', $second->status);
+        $this->assertSame(1, $first->approvals()->count());
+        $this->assertSame('bau', $first->approvals()->first()->role_name);
+        $this->assertSame(FacilityAvailability::REASON_PENDING,
+            FacilityAvailability::reason($facility, $first->start_at, $first->end_at));
+        $pdf = $first->documents()->where('document_type', 'application_form')->firstOrFail();
+        $this->assertSame(1, $first->documents()->count());
+        Storage::disk('local')->assertExists($pdf->file_path);
+        $pdfContent = Storage::disk('local')->get($pdf->file_path);
+        $this->assertStringStartsWith('%PDF-', $pdfContent);
+        $this->assertStringContainsString('Tamu Pengaju', $pdfContent);
+        $this->assertStringContainsString('Seminar Pertama', $pdfContent);
+        $this->assertStringNotContainsString('LAMPIRAN', $pdfContent);
+        $this->get($firstTrackingUrl)->assertOk()->assertSee('Seminar Pertama')->assertSee('Unduh PDF Form Permohonan');
+        $this->get(route('guest.track.index'))->assertOk()->assertSee('name="kode"', false);
+        $this->get(route('guest.track.index', ['kode' => strtolower($first->booking_code)]))
+            ->assertOk()->assertSee('Menunggu Review BAU')
+            ->assertDontSee('Seminar Pertama')->assertDontSee('tamu@example.test')
+            ->assertDontSee('Unduh PDF Form Permohonan');
+        $this->get(route('guest.track.index', ['kode' => 'EXT-20261108-AAAAAA']))
+            ->assertOk()->assertSee('Kode pengajuan tidak ditemukan');
+        $this->get(route('guest.track.index', ['kode' => 'tidak-valid']))
+            ->assertOk()->assertSee('Format kode belum sesuai');
+        $this->get(parse_url($firstTrackingUrl, PHP_URL_PATH).'/dokumen/'.$pdf->id)->assertOk();
+        $this->get('/lacak/'.Str::random(48))->assertNotFound();
+        $this->get('/lacak/'.Str::random(48).'/dokumen/'.$pdf->id)->assertNotFound();
+    }
+
+    public function test_bau_hold_blocks_second_approval_and_webhook_issues_permit(): void
+    {
+        $facility = $this->facility();
+        $first = $this->submit($facility, 'Seminar Pertama');
+        $second = $this->submit($facility, 'Seminar Kedua');
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $this->actingAs($bau);
+        $this->get(route('admin.pengajuan.show', $first))->assertOk()->assertSee('Seminar Pertama');
+        $this->get(route('approval.review', $first->approvals()->first()))->assertOk();
+
+        $this->postJson('/approvals/'.$first->approvals()->first()->id.'/process', ['status' => 'approved'])
+            ->assertOk();
+        $first->refresh();
+        $this->assertSame('awaiting_payment', $first->status);
+        Notification::assertSentOnDemand(GuestBookingStatusUpdated::class);
+        $this->get(route('guest.track.index', ['kode' => $first->booking_code]))
+            ->assertOk()->assertSee('Disetujui BAU')->assertDontSee('Bayar melalui Midtrans');
+        $this->assertSame(FacilityAvailability::REASON_HELD,
+            FacilityAvailability::reason($facility, $first->start_at, $first->end_at));
+        $this->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])
+            ->assertStatus(409);
+        $this->assertSame('submitted', $second->fresh()->status);
+
+        $payment = $first->payments()->firstOrFail();
+        $amount = '125000.00';
+        $payload = [
+            'order_id' => $payment->order_id, 'status_code' => '200',
+            'gross_amount' => $amount, 'transaction_status' => 'settlement',
+            'transaction_id' => 'guest-transaction-1',
+        ];
+        $payload['signature_key'] = hash('sha512', $payment->order_id.'200'.$amount.'test_server_key');
+        $this->postJson('/midtrans/webhook', array_replace($payload, ['gross_amount' => '1.00']))->assertStatus(403);
+        $wrongAmount = array_replace($payload, ['gross_amount' => '1.00']);
+        $wrongAmount['signature_key'] = hash('sha512', $payment->order_id.'200'.'1.00'.'test_server_key');
+        $this->postJson('/midtrans/webhook', $wrongAmount)->assertStatus(422);
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        $this->assertSame('approved', $first->fresh()->status);
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertDatabaseHas('booking_documents', ['booking_id' => $first->id, 'document_type' => 'surat_izin']);
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        $this->assertSame(1, $first->documents()->where('document_type', 'surat_izin')->count());
+    }
+
+    public function test_snap_uses_server_price_and_payment_deadline(): void
+    {
+        $facility = $this->facility();
+        $booking = $this->submit($facility);
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
+        $payment = $booking->payments()->firstOrFail();
+        $payment->update(['redirect_url' => null]);
+        app(\App\Services\Booking\MidtransSnapService::class)->initiate($payment);
+        Http::assertSent(fn ($request) => $request['transaction_details']['gross_amount'] === 125000);
+        $this->assertNotNull($payment->fresh()->redirect_url);
+    }
+
+    public function test_expired_hold_releases_slot_for_next_pending_guest(): void
+    {
+        $facility = $this->facility();
+        $first = $this->submit($facility, 'Seminar Pertama');
+        $second = $this->submit($facility, 'Seminar Kedua');
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $this->actingAs($bau);
+        $this->postJson('/approvals/'.$first->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
+        $first->update(['payment_due_at' => now()->subMinute()]);
+        $this->artisan('sarana:maintenance')->assertExitCode(0);
+        $this->assertSame('payment_expired', $first->fresh()->status);
+        $this->assertSame('expired', $first->payments()->firstOrFail()->status);
+        $this->assertSame(FacilityAvailability::REASON_PENDING,
+            FacilityAvailability::reason($facility, $second->start_at, $second->end_at));
+        $this->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->assertSame('awaiting_payment', $second->fresh()->status);
+
+        $payment = $first->payments()->firstOrFail();
+        $amount = '125000.00';
+        $payload = [
+            'order_id' => $payment->order_id, 'status_code' => '200',
+            'gross_amount' => $amount, 'transaction_status' => 'settlement',
+            'transaction_id' => 'late-guest-transaction',
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'test_server_key'),
+        ];
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('payment_expired', $first->fresh()->status);
+        $this->assertSame('awaiting_payment', $second->fresh()->status);
+    }
+
+    public function test_maintenance_block_prevents_guest_submission(): void
+    {
+        $facility = $this->facility();
+        $date = now()->addDays(5)->format('Y-m-d');
+        DB::table('facility_blocks')->insert([
+            'id' => (string) Str::uuid(), 'facility_id' => $facility->id,
+            'start_at' => $date.' 08:00:00', 'end_at' => $date.' 12:00:00',
+            'reason' => 'Perawatan',
+        ]);
+        $this->get(route('guest.booking.create'))->assertOk();
+        $this->getJson(route('guest.booking.availability', [
+            'facility_id' => $facility->id, 'booking_date' => $date,
+            'start_time' => '09:00', 'end_time' => '11:00',
+        ]))->assertOk()->assertJsonPath('status', 'blocked');
+    }
+}

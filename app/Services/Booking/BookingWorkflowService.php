@@ -26,7 +26,14 @@ class BookingWorkflowService
 
         // Jika belum ada workflow tersimpan di DB, bangun default dinamis sesuai tipe pemohon
         if ($steps->isEmpty()) {
-            $steps = $this->resolveFallbackSteps($booking->applicant_type);
+            $steps = $this->resolveFallbackSteps($booking->applicant_type, $booking->partner_organization_id !== null);
+        } elseif ($booking->applicant_type === 'external') {
+            $hasPartner = $booking->partner_organization_id !== null;
+            $expected = $hasPartner ? ['bau', 'advisor', 'leadership'] : ['bau', 'leadership'];
+            if ($steps->pluck('role_name')->values()->all() !== $expected) {
+                // Konfigurasi lama tidak boleh mengubah urutan eksternal yang telah disepakati.
+                $steps = $this->resolveFallbackSteps('external', $hasPartner);
+            }
         }
 
         // 2. Buat record booking_approvals sesuai urutan step
@@ -35,7 +42,7 @@ class BookingWorkflowService
             $deadlineHours = $step->deadline_hours ?? 48;
             $now = Carbon::now();
 
-            BookingApproval::create([
+            $createdApproval = BookingApproval::create([
                 'booking_id' => $booking->id,
                 'workflow_step_id' => $step instanceof ApprovalWorkflowStep ? $step->id : null,
                 'approver_id' => null,
@@ -43,10 +50,14 @@ class BookingWorkflowService
                 'role_name' => $step->role_name,
                 'step_name' => $step->step_name,
                 'deadline_hours' => $deadlineHours,
-                'status' => 'pending',
+                'status' => $isFirst ? 'pending' : 'waiting',
                 'assigned_at' => $isFirst ? $now : null,
                 'deadline_at' => $isFirst && $deadlineHours ? $now->copy()->addHours($deadlineHours) : null,
             ]);
+
+            if ($isFirst) {
+                app(ApprovalNotificationService::class)->afterCommit($createdApproval);
+            }
 
             $isFirst = false;
         }
@@ -148,7 +159,7 @@ class BookingWorkflowService
      * Skema default langkah persetujuan jika database workflow belum di-seed oleh admin.
      * Tidak di-hardcode di controller/booking, melainkan disediakan sebagai fallback collection objek.
      */
-    protected function resolveFallbackSteps(string $applicantType): \Illuminate\Support\Collection
+    protected function resolveFallbackSteps(string $applicantType, bool $hasPartner = false): \Illuminate\Support\Collection
     {
         $steps = match ($applicantType) {
             'organization' => [
@@ -158,7 +169,8 @@ class BookingWorkflowService
             ],
             'external' => [
                 (object) ['step_order' => 1, 'role_name' => 'bau', 'step_name' => 'Verifikasi Administrasi & Tarif (BAU)', 'deadline_hours' => 48],
-                (object) ['step_order' => 2, 'role_name' => 'leadership', 'step_name' => 'Persetujuan Pimpinan Kampus', 'deadline_hours' => 72],
+                ...($hasPartner ? [(object) ['step_order' => 2, 'role_name' => 'advisor', 'step_name' => 'Persetujuan Dosen Pembimbing Pendamping', 'deadline_hours' => 48]] : []),
+                (object) ['step_order' => $hasPartner ? 3 : 2, 'role_name' => 'leadership', 'step_name' => 'Persetujuan Wadir', 'deadline_hours' => 72],
             ],
             default => [ // student personal
                 (object) ['step_order' => 1, 'role_name' => 'bau', 'step_name' => 'Verifikasi Sarpras (BAU)', 'deadline_hours' => 48],

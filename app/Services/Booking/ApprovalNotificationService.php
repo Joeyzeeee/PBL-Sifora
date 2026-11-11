@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Services\Booking;
+
+use App\Models\BookingApproval;
+use App\Models\User;
+use App\Notifications\ApprovalActionRequired;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+class ApprovalNotificationService
+{
+    /** Menjadwalkan email hanya setelah perubahan approval berhasil commit. */
+    public function afterCommit(BookingApproval $approval): void
+    {
+        $id = $approval->id;
+        DB::afterCommit(function () use ($id): void {
+            try {
+                $this->notifyActive($id);
+            } catch (\Throwable $exception) {
+                // Gagal mengirim email tidak boleh membatalkan booking yang sudah commit.
+                report($exception);
+            }
+        });
+    }
+
+    public function notifyActive(string $approvalId): void
+    {
+        $approval = BookingApproval::with(['booking.organization', 'booking.partnerOrganization'])->find($approvalId);
+        if (! $approval || $approval->status !== 'pending' || ! $approval->assigned_at) {
+            return;
+        }
+
+        $recipients = match ($approval->role_name) {
+            'bau' => User::role('bau')->where('account_status', 'active')->whereNotNull('email')->get(),
+            'leadership' => User::role('leadership')->where('account_status', 'active')->whereNotNull('email')->get(),
+            'advisor' => $this->advisorRecipient($approval),
+            default => collect(),
+        };
+
+        if ($recipients->isEmpty()) {
+            Log::warning('Tidak ada penerima email untuk tahap persetujuan SIFORA.', [
+                'approval_id' => $approval->id,
+                'role' => $approval->role_name,
+            ]);
+        }
+
+        foreach ($recipients as $recipient) {
+            try {
+                $recipient->notify(new ApprovalActionRequired(
+                    $approval->id, $approval->booking->booking_code, $approval->step_name
+                ));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+    }
+
+    private function advisorRecipient(BookingApproval $approval): \Illuminate\Support\Collection
+    {
+        $advisorId = $approval->booking->partnerOrganization?->advisor_user_id
+            ?? $approval->booking->organization?->advisor_user_id;
+
+        if (! $advisorId) {
+            return collect();
+        }
+
+        return User::role('advisor')->whereKey($advisorId)
+            ->where('account_status', 'active')->whereNotNull('email')->get();
+    }
+}

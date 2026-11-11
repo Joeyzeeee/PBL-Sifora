@@ -2,9 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\BookingApproval;
 use App\Models\User;
+use App\Notifications\ApprovalActionRequired;
+use App\Services\Booking\ApprovalNotificationService;
+use App\Services\Booking\PermitService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -29,7 +35,7 @@ class ApprovalTest extends TestCase
     private function createDummyData($roleName = 'advisor', $status = 'pending')
     {
         // 1. Buat User Dosen Pembina
-        $dosenPembina = User::factory()->create();
+        $dosenPembina = User::factory()->create(['account_status' => 'active']);
         $dosenPembina->assignRole('advisor');
 
         // 2. Insert Kategori & Fasilitas
@@ -62,7 +68,7 @@ class ApprovalTest extends TestCase
             'facility_id' => $facId,
             'organization_id' => $orgId, 
             'booking_code' => 'BK-TEST', 
-            'status' => 'pending',
+            'status' => 'submitted',
             'applicant_type' => 'organization',
             'event_name' => 'Seminar Test',
             'start_at' => now()->addDay(),
@@ -77,7 +83,8 @@ class ApprovalTest extends TestCase
             'role_name' => $roleName,
             'step_name' => 'Tahap 1', 
             'step_order' => 1, 
-            'status' => $status
+            'status' => $status,
+            'assigned_at' => $status === 'pending' ? now() : null,
         ]);
 
         return [
@@ -90,7 +97,7 @@ class ApprovalTest extends TestCase
     {
         $data = $this->createDummyData('advisor', 'pending');
         
-        $dosenLain = User::factory()->create();
+        $dosenLain = User::factory()->create(['account_status' => 'active']);
         $dosenLain->assignRole('advisor');
 
         // Ambil ke variabel lokal biar linter nggak protes
@@ -111,7 +118,7 @@ class ApprovalTest extends TestCase
 
     public function test_keputusan_ganda_ditolak_dan_harus_tahap_aktif()
     {
-        $bau = User::factory()->create();
+        $bau = User::factory()->create(['account_status' => 'active']);
         $bau->assignRole('bau');
 
         $data = $this->createDummyData('bau', 'approved'); 
@@ -127,7 +134,7 @@ class ApprovalTest extends TestCase
 
     public function test_revisi_atau_tolak_wajib_menyertakan_catatan()
     {
-        $bau = User::factory()->create();
+        $bau = User::factory()->create(['account_status' => 'active']);
         $bau->assignRole('bau');
 
         $data = $this->createDummyData('bau', 'pending');
@@ -139,5 +146,144 @@ class ApprovalTest extends TestCase
             'notes' => '' 
         ])->assertStatus(422)
           ->assertJsonValidationErrors(['notes']);
+    }
+
+    public function test_only_active_stage_moves_to_the_next_reviewer(): void
+    {
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $data = $this->createDummyData('bau');
+        $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
+        $nextId = (string) Str::uuid();
+
+        DB::table('booking_approvals')->insert([
+            'id' => $nextId,
+            'booking_id' => $bookingId,
+            'role_name' => 'leadership',
+            'step_name' => 'Persetujuan Wadir',
+            'step_order' => 2,
+            'deadline_hours' => 72,
+            'status' => 'waiting',
+        ]);
+
+        $this->actingAs($leader)->postJson("/approvals/{$nextId}/process", ['status' => 'approved'])->assertForbidden();
+
+        $this->actingAs($bau)->postJson("/approvals/{$data['approvalId']}/process", [
+            'status' => 'approved', 'notes' => 'Berkas lengkap.',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('booking_approvals', [
+            'id' => $data['approvalId'], 'status' => 'approved', 'note' => 'Berkas lengkap.', 'approver_id' => $bau->id,
+        ]);
+        $this->assertDatabaseHas('booking_approvals', ['id' => $nextId, 'status' => 'pending']);
+        $this->assertDatabaseHas('bookings', ['id' => $bookingId, 'status' => 'under_review']);
+
+        $this->actingAs($leader)->postJson("/approvals/{$nextId}/process", ['status' => 'approved'])->assertOk();
+        $this->assertDatabaseHas('bookings', ['id' => $bookingId, 'status' => 'approved']);
+    }
+
+    public function test_email_goes_only_to_the_active_reviewer_role(): void
+    {
+        Notification::fake();
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $data = $this->createDummyData('bau');
+        $approval = BookingApproval::findOrFail($data['approvalId']);
+
+        app(ApprovalNotificationService::class)->notifyActive($approval->id);
+        Notification::assertSentTo($bau, ApprovalActionRequired::class);
+        Notification::assertNotSentTo($leader, ApprovalActionRequired::class);
+
+        $approval->update(['status' => 'waiting', 'assigned_at' => null]);
+        app(ApprovalNotificationService::class)->notifyActive($approval->id);
+        Notification::assertCount(1);
+    }
+
+    public function test_advisor_email_is_scoped_to_the_partner_advisor(): void
+    {
+        Notification::fake();
+        $data = $this->createDummyData('advisor');
+        $advisor = $data['dosenPembina'];
+        $advisor->update(['account_status' => 'active']);
+        $other = User::factory()->create(['account_status' => 'active']);
+        $other->assignRole('advisor');
+
+        app(ApprovalNotificationService::class)->notifyActive($data['approvalId']);
+
+        Notification::assertSentTo($advisor, ApprovalActionRequired::class);
+        Notification::assertNotSentTo($other, ApprovalActionRequired::class);
+    }
+
+    public function test_wadir_email_reaches_all_active_leadership_accounts(): void
+    {
+        Notification::fake();
+        $first = User::factory()->create(['account_status' => 'active']);
+        $second = User::factory()->create(['account_status' => 'active']);
+        $inactive = User::factory()->create(['account_status' => 'blocked']);
+        foreach ([$first, $second, $inactive] as $user) {
+            $user->assignRole('leadership');
+        }
+        $data = $this->createDummyData('leadership');
+
+        app(ApprovalNotificationService::class)->notifyActive($data['approvalId']);
+
+        Notification::assertSentTo($first, ApprovalActionRequired::class);
+        Notification::assertSentTo($second, ApprovalActionRequired::class);
+        Notification::assertNotSentTo($inactive, ApprovalActionRequired::class);
+        Notification::assertCount(2);
+    }
+
+    public function test_cancelled_booking_cannot_be_approved(): void
+    {
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $data = $this->createDummyData('bau');
+        $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
+        DB::table('bookings')->where('id', $bookingId)->update(['status' => 'cancelled']);
+
+        $this->actingAs($bau)->postJson("/approvals/{$data['approvalId']}/process", ['status' => 'approved'])
+            ->assertForbidden();
+    }
+
+    public function test_permit_is_generated_once_after_final_approval_and_can_be_downloaded(): void
+    {
+        Storage::fake('local');
+        $data = $this->createDummyData('advisor');
+        $data['dosenPembina']->update(['account_status' => 'active']);
+        $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
+        $booking = \App\Models\Booking::findOrFail($bookingId);
+        $this->assertNull(app(PermitService::class)->issueIfReady($booking));
+
+        DB::table('booking_approvals')->where('id', $data['approvalId'])->update([
+            'status' => 'approved', 'approver_id' => $data['dosenPembina']->id,
+        ]);
+        $booking->update(['status' => 'approved']);
+        $issued = app(PermitService::class)->issueIfReady($booking);
+
+        $this->assertNotNull($issued);
+        $this->assertSame($issued->id, app(PermitService::class)->issueIfReady($booking)->id);
+        $this->assertDatabaseCount('generated_documents', 1);
+        $document = \App\Models\BookingDocument::where('booking_id', $bookingId)
+            ->where('document_type', 'surat_izin')->firstOrFail();
+        Storage::disk('local')->assertExists($document->file_path);
+        $this->assertStringStartsWith('%PDF-1.4', Storage::disk('local')->get($document->file_path));
+        $this->actingAs($data['dosenPembina'])->get(route('booking.documents.download', $document))->assertOk();
+    }
+
+    public function test_paid_booking_waits_for_confirmed_payment_before_permit(): void
+    {
+        Storage::fake('local');
+        $data = $this->createDummyData('advisor');
+        $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
+        DB::table('booking_approvals')->where('id', $data['approvalId'])->update(['status' => 'approved']);
+        $booking = \App\Models\Booking::findOrFail($bookingId);
+        $booking->update(['status' => 'approved', 'price_amount' => 100000]);
+
+        $this->assertNull(app(PermitService::class)->issueIfReady($booking));
+        $this->assertDatabaseCount('generated_documents', 0);
     }
 }
