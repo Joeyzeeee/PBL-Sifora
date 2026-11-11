@@ -114,6 +114,59 @@
         </div>
     </div>
 
+    <!-- Operasional & Maintenance Summary -->
+    <div class="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-surface-container-high/60 pb-3">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-[20px] text-secondary">engineering</span>
+                <h2 class="text-base font-bold text-on-surface">Ringkasan Operasional &amp; Maintenance</h2>
+            </div>
+            <a href="{{ route('admin.maintenance.calendar') }}" class="text-xs font-semibold text-secondary hover:underline">Buka Kalender Maintenance →</a>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <a href="{{ route('admin.maintenance.tasks') }}" class="p-4 rounded-xl bg-surface-container-low/70 hover:bg-surface-container transition-colors border border-outline-variant/30 flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant font-mono">Tugas Aktif</div>
+                    <div class="text-2xl font-extrabold text-on-surface mt-1">{{ $maintenanceOpenCount ?? 0 }}</div>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-secondary-fixed/60 text-secondary flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">assignment</span>
+                </span>
+            </a>
+
+            <a href="{{ route('admin.maintenance.tasks', ['filter' => 'unassigned']) }}" class="p-4 rounded-xl bg-surface-container-low/70 hover:bg-surface-container transition-colors border border-outline-variant/30 flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant font-mono">Belum Ada Petugas</div>
+                    <div class="text-2xl font-extrabold text-amber-600 mt-1">{{ $maintenanceUnassignedCount ?? 0 }}</div>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">person_off</span>
+                </span>
+            </a>
+
+            <a href="{{ route('admin.maintenance.reports', ['status' => 'pending_verification']) }}" class="p-4 rounded-xl bg-surface-container-low/70 hover:bg-surface-container transition-colors border border-outline-variant/30 flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant font-mono">Menunggu Verifikasi</div>
+                    <div class="text-2xl font-extrabold text-rose-600 mt-1">{{ $maintenancePendingVerificationCount ?? 0 }}</div>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-rose-500/10 text-rose-600 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">verified</span>
+                </span>
+            </a>
+
+            <a href="{{ route('admin.maintenance.shifts') }}" class="p-4 rounded-xl bg-surface-container-low/70 hover:bg-surface-container transition-colors border border-outline-variant/30 flex items-center justify-between gap-3">
+                <div>
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant font-mono">Jadwal Piket</div>
+                    <div class="text-xs font-semibold text-secondary mt-2">Kelola Rotasi Petugas →</div>
+                </div>
+                <span class="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                    <span class="material-symbols-outlined text-[18px]">calendar_month</span>
+                </span>
+            </a>
+        </div>
+    </div>
+
     <!-- Incoming Bookings Table -->
     <div class="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-surface-container-high/60 pb-3">

@@ -10,6 +10,7 @@ use App\Models\OrganizationMember;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
@@ -167,6 +168,10 @@ class DatabaseSeeder extends Seeder
                     ]);
                 }
             }
+        }
+
+        if (Schema::hasTable('maintenance_staff')) {
+            $this->call(MaintenanceSeeder::class);
         }
     }
 }

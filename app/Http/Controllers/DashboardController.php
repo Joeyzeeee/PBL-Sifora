@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\BookingApproval;
 use App\Models\Facility;
+use App\Models\MaintenanceTask;
 use App\Models\Organization;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -174,6 +176,9 @@ class DashboardController extends Controller
             'totalBookings' => 0,
             'pendingBauQueue' => 0,
             'approvedBookings' => 0,
+            'maintenanceOpenCount' => 0,
+            'maintenanceUnassignedCount' => 0,
+            'maintenancePendingVerificationCount' => 0,
             'recentQueue' => collect(),
             'dbError' => false,
         ];
@@ -185,6 +190,17 @@ class DashboardController extends Controller
             $data['totalBookings'] = Booking::count();
             $data['pendingBauQueue'] = Booking::whereIn('status', ['submitted', 'under_review', 'awaiting_payment'])->count();
             $data['approvedBookings'] = Booking::where('status', 'approved')->count();
+
+            if (Schema::hasTable('maintenance_tasks')) {
+                $data['maintenanceOpenCount'] = MaintenanceTask::query()->open()->count();
+                $data['maintenanceUnassignedCount'] = MaintenanceTask::query()
+                    ->open()
+                    ->where('assignment_status', 'unassigned')
+                    ->count();
+                $data['maintenancePendingVerificationCount'] = MaintenanceTask::query()
+                    ->where('status', 'pending_verification')
+                    ->count();
+            }
 
             $data['recentQueue'] = Booking::with([
                 'user:id,name,login_id,email',

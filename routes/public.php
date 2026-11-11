@@ -1,7 +1,8 @@
 <?php
 
-use App\Http\Controllers\SiforaController;
 use App\Http\Controllers\GuestBookingController;
+use App\Http\Controllers\PublicMaintenanceController;
+use App\Http\Controllers\SiforaController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -32,5 +33,25 @@ Route::get('/fasilitas/{facility?}', [SiforaController::class, 'fasilitasShow'])
     ->name('fasilitas.show');
 
 // routes/public.php
-// routes/public.php
 Route::view('/verifikasi', 'sifora.verifikasi')->name('verifikasi');
+
+Route::prefix('/laporan-maintenance')->name('maintenance.public.')->group(function () {
+    Route::get('/', [PublicMaintenanceController::class, 'index'])->name('index');
+    Route::post('/verifikasi', [PublicMaintenanceController::class, 'lookup'])
+        ->middleware('throttle:15,1')
+        ->name('lookup');
+    Route::get('/tugas/{token}', [PublicMaintenanceController::class, 'show'])
+        ->where('token', '[A-Za-z0-9_-]{24,120}')
+        ->middleware('throttle:30,1')
+        ->name('show');
+    Route::post('/tugas/{token}/verifikasi', [PublicMaintenanceController::class, 'verifyToken'])
+        ->where('token', '[A-Za-z0-9_-]{24,120}')
+        ->middleware('throttle:15,1')
+        ->name('verify');
+    Route::post('/tugas/{token}/kirim', [PublicMaintenanceController::class, 'submit'])
+        ->where('token', '[A-Za-z0-9_-]{24,120}')
+        ->middleware('throttle:15,1')
+        ->name('submit');
+    Route::get('/foto/{photo}', [PublicMaintenanceController::class, 'photo'])
+        ->name('photo');
+});

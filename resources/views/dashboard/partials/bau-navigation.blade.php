@@ -3,6 +3,7 @@
     $active = 'is-active';
     $workflowActive = request()->routeIs('admin.pengajuan*', 'admin.disposisi*', 'admin.approval*');
     $facilityActive = request()->routeIs('admin.fasilitas', 'admin.maintenance');
+    $maintenanceActive = request()->routeIs('admin.maintenance.*');
 @endphp
 
 <a href="{{ route('admin.dashboard') }}" class="{{ $base }} {{ request()->routeIs('admin.dashboard') ? $active : '' }}" @if(request()->routeIs('admin.dashboard')) aria-current="page" @endif>
@@ -42,6 +43,27 @@
         </a>
         <a href="{{ route('admin.maintenance') }}" class="{{ request()->routeIs('admin.maintenance') ? $active : '' }}" @if(request()->routeIs('admin.maintenance')) aria-current="page" @endif>
             <span class="material-symbols-outlined">calendar_month</span><span><strong>Jadwal &amp; Pemeliharaan</strong><small>Perawatan dan blokir jadwal</small></span>
+        </a>
+    </div>
+</details>
+
+<details class="sf-bau-nav-group" @if($maintenanceActive) open @endif>
+    <summary class="{{ $maintenanceActive ? 'has-active-child' : '' }}">
+        <span class="sf-bau-nav-summary-label"><span class="material-symbols-outlined">engineering</span><span>Operasional &amp; Maintenance</span></span>
+        <span class="material-symbols-outlined sf-bau-nav-chevron">expand_more</span>
+    </summary>
+    <div class="sf-bau-submenu">
+        <a href="{{ route('admin.maintenance.calendar') }}" class="{{ request()->routeIs('admin.maintenance.calendar') ? $active : '' }}" @if(request()->routeIs('admin.maintenance.calendar')) aria-current="page" @endif>
+            <span class="material-symbols-outlined">event_note</span><span><strong>Kalender Maintenance</strong><small>Jadwal, blokir, dan kesiapan</small></span>
+        </a>
+        <a href="{{ route('admin.maintenance.shifts') }}" class="{{ request()->routeIs('admin.maintenance.shifts*') ? $active : '' }}" @if(request()->routeIs('admin.maintenance.shifts*')) aria-current="page" @endif>
+            <span class="material-symbols-outlined">badge</span><span><strong>Jadwal Piket</strong><small>Rotasi petugas dan shift</small></span>
+        </a>
+        <a href="{{ route('admin.maintenance.tasks') }}" class="{{ request()->routeIs('admin.maintenance.tasks*') ? $active : '' }}" @if(request()->routeIs('admin.maintenance.tasks*')) aria-current="page" @endif>
+            <span class="material-symbols-outlined">assignment_ind</span><span><strong>Penugasan Maintenance</strong><small>Distribusi tugas &amp; tautan</small></span>
+        </a>
+        <a href="{{ route('admin.maintenance.reports') }}" class="{{ request()->routeIs('admin.maintenance.reports*') ? $active : '' }}" @if(request()->routeIs('admin.maintenance.reports*')) aria-current="page" @endif>
+            <span class="material-symbols-outlined">fact_check</span><span><strong>Laporan &amp; Verifikasi</strong><small>Verifikasi akhir &amp; temuan</small></span>
         </a>
     </div>
 </details>

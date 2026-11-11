@@ -221,6 +221,13 @@ class BookingTracker extends Component
             'created_at' => Carbon::now(),
         ]);
 
+        app(\App\Services\Booking\BookingWorkflowService::class)->syncMaintenanceSchedule(
+            $booking->fresh(),
+            'cancelled',
+            $user,
+            'Dibatalkan oleh pemohon: '.$this->cancel_reason,
+        );
+
         // Catat activity log
         ActivityLog::create([
             'user_id' => $user->id,

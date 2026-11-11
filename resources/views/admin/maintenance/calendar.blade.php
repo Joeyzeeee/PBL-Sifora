@@ -1,0 +1,211 @@
+@extends('layouts.dashboard')
+
+@section('title', 'Kalender Maintenance - SIFORA')
+@section('breadcrumb', 'Kalender Maintenance')
+
+@section('content')
+<x-admin.page-header
+    eyebrow="Operasional & Maintenance"
+    title="Kalender Maintenance & Kesiapan Fasilitas"
+    description="Pantau jadwal peminjaman, maintenance pasca acara, blokir pembersihan/perbaikan, dan status kesiapan fasilitas secara real-time."
+>
+    <x-slot:actions>
+        <a href="{{ route('admin.maintenance.tasks', ['filter' => 'unassigned']) }}" class="inline-flex h-10 items-center gap-2 rounded-xl border border-outline-variant bg-surface px-4 text-sm font-semibold text-on-surface hover:bg-surface-container">
+            <span class="material-symbols-outlined text-lg">assignment_ind</span>
+            Tugas Belum Ada Petugas
+        </a>
+    </x-slot:actions>
+</x-admin.page-header>
+
+@include('admin.maintenance.partials.alerts')
+
+<div class="grid gap-3 sm:grid-cols-4">
+    <x-admin.stat-card label="Kegiatan Fasilitas" :value="$bookings->count()" icon="event_available" />
+    <x-admin.stat-card label="Maintenance Terjadwal" :value="$tasks->count()" icon="engineering" tone="info" />
+    <x-admin.stat-card label="Blokir Jadwal Aktif" :value="$blocks->count()" icon="block" tone="warning" />
+    <x-admin.stat-card label="Fasilitas Tertahan Verifikasi" :value="$heldFacilities->count()" icon="gpp_maybe" tone="danger" />
+</div>
+
+<x-admin.filter-bar>
+    <form method="GET" action="{{ route('admin.maintenance.calendar') }}" class="contents">
+        <label class="lg:col-span-3">
+            <span class="sr-only">Bulan</span>
+            <input type="month" name="month" value="{{ $monthParam }}" class="h-11 w-full rounded-xl border-0 bg-surface-container px-3 text-sm ring-1 ring-inset ring-outline-variant">
+        </label>
+        <label class="lg:col-span-2">
+            <span class="sr-only">Tampilan</span>
+            <select name="view" class="h-11 w-full rounded-xl border-0 bg-surface-container px-3 text-sm ring-1 ring-inset ring-outline-variant">
+                <option value="month" @selected($viewMode === 'month')>Bulanan</option>
+                <option value="week" @selected($viewMode === 'week')>Mingguan</option>
+            </select>
+        </label>
+        <label class="lg:col-span-4">
+            <span class="sr-only">Fasilitas</span>
+            <select name="facility" class="h-11 w-full rounded-xl border-0 bg-surface-container px-3 text-sm ring-1 ring-inset ring-outline-variant">
+                <option value="">Semua Fasilitas</option>
+                @foreach ($facilities as $facility)
+                    <option value="{{ $facility->id }}" @selected($selectedFacilityId === $facility->id)>{{ $facility->name }}</option>
+                @endforeach
+            </select>
+        </label>
+        <button type="submit" class="lg:col-span-2 inline-flex h-11 items-center justify-center rounded-xl bg-secondary px-4 text-sm font-semibold text-on-secondary">Terapkan</button>
+    </form>
+</x-admin.filter-bar>
+
+@if ($heldFacilities->isNotEmpty())
+    <x-admin.panel title="Fasilitas Belum Dibuka Kembali (Menunggu Verifikasi / Perbaikan)" description="Sesuai aturan operasional, fasilitas tetap terblokir sampai Admin BAU menyelesaikan verifikasi.">
+        <div class="divide-y divide-outline-variant/40">
+            @foreach ($heldFacilities as $held)
+                <div class="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <p class="text-sm font-bold text-on-surface">{{ $held->facility?->name }} — {{ $held->task_code }}</p>
+                        <p class="text-xs text-on-surface-variant">Jadwal selesai: {{ $held->scheduled_end_at?->format('d M Y H:i') }} WIB @if($held->safety_hold) · <span class="font-semibold text-red-700">Safety Hold</span> @endif</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <x-admin.status-badge :status="$held->status" />
+                        <a href="{{ route('admin.maintenance.reports.show', $held) }}" class="rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-on-secondary">Verifikasi</a>
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    </x-admin.panel>
+@endif
+
+<div class="grid gap-5 lg:grid-cols-3">
+    <x-admin.panel class="lg:col-span-2" title="Timeline Jadwal & Blokir ({{ $rangeStart->format('d M') }} – {{ $rangeEnd->format('d M Y') }})" description="Gabungan jadwal booking aktif, tugas maintenance, blokir pembersihan, dan perbaikan.">
+        <div class="divide-y divide-outline-variant/40">
+            @forelse ($tasks as $task)
+                <div class="flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-mono text-xs font-bold text-secondary">{{ $task->task_code }}</span>
+                            <x-admin.status-badge :status="$task->status" />
+                            <x-admin.status-badge :status="$task->assignment_status" />
+                        </div>
+                        <p class="mt-1 text-sm font-semibold text-on-surface">{{ $task->facility?->name }} — {{ $task->title }}</p>
+                        <p class="text-xs text-on-surface-variant">
+                            Maintenance: {{ $task->scheduled_start_at?->format('d M Y H:i') }} – {{ $task->scheduled_end_at?->format('H:i') }} WIB
+                            @if ($task->handover_minutes > 0)
+                                · Pengosongan: {{ $task->handover_minutes }} menit
+                            @endif
+                            · Petugas: {{ $task->activeAssignments->pluck('staff.name')->filter()->join(', ') ?: 'Belum ditetapkan' }}
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <a href="{{ route('admin.maintenance.tasks.show', $task) }}" class="rounded-lg border border-outline-variant px-3 py-1.5 text-xs font-semibold text-on-surface hover:bg-surface-container">Kelola Tugas</a>
+                        @if (in_array($task->status, ['pending_verification', 'repair_required', 'revision_required'], true))
+                            <a href="{{ route('admin.maintenance.reports.show', $task) }}" class="rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-on-secondary">Lihat Laporan</a>
+                        @endif
+                    </div>
+                </div>
+            @empty
+                <div class="p-5">
+                    <x-admin.empty-state icon="event_busy" title="Belum ada jadwal maintenance pada periode ini" description="Maintenance otomatis akan muncul ketika pengajuan peminjaman dikonfirmasi, atau tambahkan blokir manual di panel kanan." />
+                </div>
+            @endforelse
+        </div>
+
+        @if ($blocks->isNotEmpty())
+            <div class="border-t border-outline-variant/40 bg-surface-container/40 px-5 py-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-on-surface-variant">Blokir Aktif ({{ $blocks->count() }})</h3>
+                <div class="mt-2 space-y-2">
+                    @foreach ($blocks as $block)
+                        <div class="flex flex-col gap-2 rounded-xl bg-surface p-3 text-xs ring-1 ring-outline-variant/40 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <span class="font-bold">{{ $block->facility?->name }}</span>
+                                <span class="rounded bg-slate-100 px-1.5 py-0.5 font-semibold">{{ $blockTypes[$block->block_type] ?? $block->block_type }}</span>
+                                <p class="mt-0.5 text-on-surface-variant">{{ $block->start_at?->format('d M Y H:i') }} – {{ $block->end_at?->format('d M Y H:i') }} WIB · {{ $block->reason }}</p>
+                            </div>
+                            @if (! $block->maintenanceTask || ! $block->maintenanceTask->isOpen())
+                                <form method="POST" action="{{ route('admin.maintenance.blocks.release', $block) }}">
+                                    @csrf
+                                    <button type="submit" class="rounded-lg border border-outline-variant px-2.5 py-1 font-semibold hover:bg-surface-container">Lepas Blokir</button>
+                                </form>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+    </x-admin.panel>
+
+    <div class="space-y-5">
+        <x-admin.panel title="Tambah Blokir / Pemeliharaan" description="Blokir pembersihan, perbaikan, atau maintenance preventif oleh BAU.">
+            <form method="POST" action="{{ route('admin.maintenance.blocks.store') }}" class="space-y-3 p-5 text-sm">
+                @csrf
+                <div>
+                    <label class="block text-xs font-bold">Fasilitas *</label>
+                    <select name="facility_id" required class="mt-1 h-10 w-full rounded-xl border-0 bg-surface-container px-3 ring-1 ring-inset ring-outline-variant">
+                        @foreach ($facilities as $facility)
+                            <option value="{{ $facility->id }}">{{ $facility->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold">Jenis Blokir *</label>
+                    <select name="block_type" required class="mt-1 h-10 w-full rounded-xl border-0 bg-surface-container px-3 ring-1 ring-inset ring-outline-variant">
+                        @foreach ($blockTypes as $key => $label)
+                            <option value="{{ $key }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="grid gap-2 sm:grid-cols-2">
+                    <div>
+                        <label class="block text-xs font-bold">Mulai *</label>
+                        <input type="datetime-local" name="start_at" required class="mt-1 h-10 w-full rounded-xl border-0 bg-surface-container px-2.5 text-xs ring-1 ring-inset ring-outline-variant">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold">Selesai *</label>
+                        <input type="datetime-local" name="end_at" required class="mt-1 h-10 w-full rounded-xl border-0 bg-surface-container px-2.5 text-xs ring-1 ring-inset ring-outline-variant">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold">Alasan / Kebutuhan *</label>
+                    <textarea name="reason" rows="2" required placeholder="Alasan pemeliharaan atau perbaikan..." class="mt-1 w-full rounded-xl border-0 bg-surface-container p-2.5 text-sm ring-1 ring-inset ring-outline-variant"></textarea>
+                </div>
+                <label class="flex items-center gap-2 text-xs text-on-surface-variant">
+                    <input type="hidden" name="create_task" value="0">
+                    <input type="checkbox" name="create_task" value="1" checked>
+                    <span>Sekaligus buat tugas penugasan petugas maintenance</span>
+                </label>
+                <button type="submit" class="h-10 w-full rounded-xl bg-secondary font-semibold text-on-secondary">Simpan Blokir Jadwal</button>
+            </form>
+        </x-admin.panel>
+
+        <x-admin.panel title="Status Kesiapan Fasilitas Saat Ini" description="Status real-time memperhitungkan booking, blokir, dan tugas maintenance aktif.">
+            <div class="divide-y divide-outline-variant/40 text-xs">
+                @foreach ($facilities as $facility)
+                    @php($st = $statusMap[$facility->id] ?? 'open')
+                    <div class="px-4 py-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="font-bold text-on-surface">{{ $facility->name }}</span>
+                            <span class="rounded-full px-2 py-0.5 font-semibold {{ match($st) { 'open' => 'bg-emerald-50 text-emerald-800', 'in_use' => 'bg-blue-50 text-blue-800', 'blocked' => 'bg-rose-50 text-rose-800', default => 'bg-slate-100 text-slate-700' } }}">
+                                {{ match($st) { 'open' => 'Siap / Terbuka', 'in_use' => 'Sedang Dipakai', 'blocked' => 'Terblokir / Maintenance', default => 'Di Luar Jam Operasional' } }}
+                            </span>
+                        </div>
+                        <form method="POST" action="{{ route('admin.maintenance.facilities.config', $facility) }}" class="mt-2 flex flex-wrap items-center gap-1.5">
+                            @csrf
+                            @method('PATCH')
+                            <span class="text-[11px] text-on-surface-variant">Serah terima:</span>
+                            <input type="number" name="handover_minutes" min="0" max="240" value="{{ $facility->effectiveHandoverMinutes() }}" class="h-7 w-14 rounded-lg bg-surface-container px-1.5 text-xs ring-1 ring-outline-variant" title="Menit handover">
+                            <span class="text-[11px] text-on-surface-variant">Maint:</span>
+                            <input type="number" name="maintenance_duration_minutes" min="15" max="1440" value="{{ $facility->effectiveMaintenanceDurationMinutes() }}" class="h-7 w-16 rounded-lg bg-surface-container px-1.5 text-xs ring-1 ring-outline-variant" title="Menit maintenance">
+                            <label class="flex items-center gap-1 text-[11px]">
+                                <input type="hidden" name="requires_technical_clearance" value="0">
+                                <input type="checkbox" name="requires_technical_clearance" value="1" @checked($facility->requires_technical_clearance)>
+                                Kelayakan Teknis
+                            </label>
+                            <button type="submit" class="rounded-lg bg-surface-container px-2 py-1 font-semibold hover:bg-secondary hover:text-on-secondary">Simpan</button>
+                            <details class="w-full pt-1">
+                                <summary class="cursor-pointer text-[11px] font-semibold text-secondary">Item checklist khusus ({{ is_array($facility->checklist_template) ? count($facility->checklist_template) : 'Standar' }})</summary>
+                                <textarea name="checklist_lines" rows="3" placeholder="Kosongkan untuk checklist standar. Tulis 1 item per baris untuk custom fasilitas ini." class="mt-1.5 w-full rounded-lg bg-surface-container p-2 text-[11px] ring-1 ring-outline-variant">{{ is_array($facility->checklist_template) ? collect($facility->checklist_template)->pluck('label')->join("\n") : '' }}</textarea>
+                            </details>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+        </x-admin.panel>
+    </div>
+</div>
+@endsection
+

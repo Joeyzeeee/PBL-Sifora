@@ -23,6 +23,8 @@ class Facility extends Model
         'facility_category_id', 'code', 'name', 'description', 'location', 'capacity',
         'rental_price', 'allow_external', 'requires_payment', 'status',
         'opening_time', 'closing_time', 'terms',
+        'handover_minutes', 'maintenance_duration_minutes', 'checklist_template',
+        'requires_technical_clearance',
     ];
 
     protected function casts(): array
@@ -32,6 +34,10 @@ class Facility extends Model
             'rental_price' => 'decimal:2',
             'allow_external' => 'boolean',
             'requires_payment' => 'boolean',
+            'handover_minutes' => 'integer',
+            'maintenance_duration_minutes' => 'integer',
+            'checklist_template' => 'array',
+            'requires_technical_clearance' => 'boolean',
         ];
     }
 
@@ -56,6 +62,37 @@ class Facility extends Model
     public function blocks(): HasMany
     {
         return $this->hasMany(FacilityBlock::class);
+    }
+
+    public function maintenanceTasks(): HasMany
+    {
+        return $this->hasMany(MaintenanceTask::class);
+    }
+
+    public function maintenanceShifts(): HasMany
+    {
+        return $this->hasMany(MaintenanceShift::class);
+    }
+
+    public function effectiveHandoverMinutes(): int
+    {
+        return $this->handover_minutes ?? (int) config('maintenance.default_handover_minutes', 60);
+    }
+
+    public function effectiveMaintenanceDurationMinutes(): int
+    {
+        return $this->maintenance_duration_minutes ?? (int) config('maintenance.default_duration_minutes', 120);
+    }
+
+    /** @return array<int, array<string, string>> */
+    public function effectiveChecklistItems(): array
+    {
+        $template = $this->checklist_template;
+        if (is_array($template) && count($template) > 0) {
+            return $template;
+        }
+
+        return config('maintenance.default_checklist_items', []);
     }
 
     public function scopeActive(Builder $query): Builder

@@ -269,6 +269,22 @@
                 </div>
             </div>
 
+            @if(!$isExternal)
+                <div class="space-y-1.5">
+                    <label for="additional_dates_input" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
+                        Tanggal Tambahan / Kegiatan Berulang (Opsional)
+                    </label>
+                    <input
+                        type="text"
+                        id="additional_dates_input"
+                        wire:model.live.debounce.400ms="additional_dates_input"
+                        placeholder="Contoh: 2026-12-08, 2026-12-15 (pisahkan koma jika lebih dari 1 sesi)"
+                        class="w-full h-11 px-3.5 rounded-xl border border-outline-variant/60 bg-surface text-on-surface text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all"
+                    />
+                    <p class="text-[11px] text-on-surface-variant">Setiap sesi tanggal yang ditambahkan akan diperiksa ketersediaannya secara terpisah dan dijadwalkan pemeliharaan pasca-acara.</p>
+                </div>
+            @endif
+
             <!-- Banner Validasi Real-Time Status Slot -->
             @if($scheduleStatus === 'available')
                 <div class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2.5">

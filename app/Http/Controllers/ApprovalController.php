@@ -197,6 +197,13 @@ class ApprovalController extends Controller
                     'note' => $request->notes ?: "Status diubah setelah keputusan tahap {$approval->step_name}.",
                     'created_at' => $now,
                 ]);
+
+                app(\App\Services\Booking\BookingWorkflowService::class)->syncMaintenanceSchedule(
+                    $booking->fresh(),
+                    $newBookingStatus,
+                    $user,
+                    $request->notes ?: "Keputusan tahap {$approval->step_name}: {$newBookingStatus}"
+                );
             }
 
             // Catat ke activity_logs
