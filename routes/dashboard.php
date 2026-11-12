@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Admin\BookingQueueController;
+use App\Http\Controllers\Admin\FacilityCatalogController;
 use App\Http\Controllers\Admin\MaintenanceController as AdminMaintenanceController;
 use App\Http\Controllers\SiforaController;
 use Illuminate\Support\Facades\Route;
@@ -29,7 +30,14 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
     // BAU / Admin Sarpras
     Route::prefix('admin')->middleware('role:bau')->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'bau'])->name('admin.dashboard');
-        Route::get('/fasilitas', [SiforaController::class, 'adminFasilitas'])->name('admin.fasilitas');
+        Route::get('/fasilitas', [FacilityCatalogController::class, 'index'])->name('admin.fasilitas');
+        Route::get('/fasilitas/ekspor', [FacilityCatalogController::class, 'export'])->name('admin.fasilitas.export');
+        Route::post('/fasilitas/kategori', [FacilityCatalogController::class, 'storeCategory'])->name('admin.fasilitas.categories.store');
+        Route::post('/fasilitas', [FacilityCatalogController::class, 'store'])->name('admin.fasilitas.store');
+        Route::patch('/fasilitas/{facility}', [FacilityCatalogController::class, 'update'])->name('admin.fasilitas.update');
+        Route::post('/fasilitas/{facility}/gambar', [FacilityCatalogController::class, 'uploadImage'])->name('admin.fasilitas.images.store');
+        Route::post('/fasilitas/{facility}/blokir', [FacilityCatalogController::class, 'storeBlock'])->name('admin.fasilitas.blocks.store');
+        Route::post('/fasilitas/{facility}/blokir/{block}/lepas', [FacilityCatalogController::class, 'releaseBlock'])->name('admin.fasilitas.blocks.release');
         Route::get('/maintenance', [SiforaController::class, 'adminMaintenance'])->name('admin.maintenance');
         Route::get('/pengajuan', [BookingQueueController::class, 'index'])->name('admin.pengajuan');
         Route::get('/pengajuan/perlu-verifikasi', [BookingQueueController::class, 'verification'])->name('admin.pengajuan.verification');
