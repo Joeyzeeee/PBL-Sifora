@@ -19,9 +19,13 @@ class PermitService
         try {
             return DB::transaction(function () use ($booking, &$path): ?GeneratedDocument {
                 $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+                $guestApprovalsComplete = $booking->applicant_type === 'external' && $booking->user_id === null
+                    ? $booking->approvals()->where('role_name', 'bau')->reorder()->orderByDesc('step_order')->value('status') === 'approved'
+                        && $booking->approvals()->where('role_name', 'leadership')->reorder()->orderByDesc('step_order')->value('status') === 'approved'
+                    : ! $booking->approvals()->where('status', '!=', 'approved')->exists();
                 if ($booking->status !== 'approved'
                     || ! $booking->approvals()->exists()
-                    || $booking->approvals()->where('status', '!=', 'approved')->exists()
+                    || ! $guestApprovalsComplete
                     || ((float) $booking->price_amount > 0 && ! DB::table('payments')
                         ->where('booking_id', $booking->id)->where('status', 'paid')->exists())) {
                     return null;

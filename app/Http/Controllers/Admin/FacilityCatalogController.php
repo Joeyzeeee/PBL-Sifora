@@ -58,7 +58,7 @@ class FacilityCatalogController extends Controller
         $counts = Facility::query()->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
         $total = (int) $counts->sum();
         $editFacility = $request->filled('edit')
-            ? Facility::with(['category', 'images', 'blocks' => fn ($query) => $query
+            ? Facility::with(['category', 'images', 'dailyRates' => fn ($query) => $query->orderByDesc('effective_date'), 'blocks' => fn ($query) => $query
                 ->where('block_type', 'manual')->where('is_active', true)->whereNull('released_at')])
                 ->where('code', $request->query('edit'))->firstOrFail()
             : null;

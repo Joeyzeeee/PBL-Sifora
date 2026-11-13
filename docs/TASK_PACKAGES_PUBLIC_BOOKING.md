@@ -1,5 +1,9 @@
 # Paket Implementasi Publik dan Peminjaman SIFORA
 
+> **Pembaruan 12 November 2026 (invoice):** kontrak terbaru adalah pengajuan tamu Graha, BAU → Wadir II, tarif harian resmi berversi, invoice dan email setelah persetujuan akhir, lalu pembayaran Midtrans terverifikasi. Form mendukung beberapa hari dan revisi BAU. Baca entri terbaru `docs/TEAM_HANDOFF.md`; bagian paket historis di bawah bukan acuan tarif atau invoice.
+
+> **Pembaruan 12 November 2026:** untuk implementasi baru, pengajuan tamu eksternal mengikuti **BAU → Wadir II → tagihan/pembayaran → Surat Izin**. Tahap Wadir II harus aktif hanya setelah BAU menyetujui; PDF permohonan tetap dibuat saat submit. Deskripsi BAU-saja dari 7 November di bawah adalah catatan historis. Lihat `docs/GUEST_EXTERNAL_DESIGN.md` dan entri terbaru `docs/TEAM_HANDOFF.md`.
+
 Dokumen ini membagi prototipe `wip/prototype` kepada empat rekan. Setiap branch anggota dimulai dari base commit `5228b5c` atau `main` terbaru yang telah disepakati bersama. Prototipe adalah referensi perilaku dan tampilan; perubahan lokal lain pada branch WIP bukan bagian dari paket ini.
 
 > **Keputusan terbaru, 7 November 2026:** alur eksternal publik sekarang **guest tanpa akun**, memakai form empat tahap (Identitas, Kegiatan, Jadwal, Konfirmasi), tanpa unggah PDF/berkas. PDF permohonan dibuat langsung saat submit, lalu **BAU saja → pembayaran → Surat Izin**. Alur akun eksternal lama dengan BAU/dosen/Wadir dipertahankan untuk kompatibilitas, tetapi bukan acuan UI publik. Gunakan `docs/GUEST_EXTERNAL_DESIGN.md` dan entri terbaru `docs/TEAM_HANDOFF.md` sebagai kontrak utama. Paket di bawah adalah rencana historis; rebase ke branch prototipe yang sudah memuat implementasi guest sebelum membagi pekerjaan.

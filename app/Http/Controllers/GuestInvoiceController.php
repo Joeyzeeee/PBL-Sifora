@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\SendGuestInvoiceEmail;
+use App\Models\ActivityLog;
+use App\Models\RentalInvoice;
+use App\Services\Booking\BookingWorkflowService;
+use App\Services\Booking\MidtransSnapService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+
+class GuestInvoiceController extends Controller
+{
+    public function show(RentalInvoice $invoice): \Illuminate\Http\Response
+    {
+        $this->guestInvoice($invoice);
+        $invoice->load(['booking.facility', 'booking.guestApplicant', 'payment']);
+        $downloadUrl = URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]);
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]);
+        return response()->view('public.guest-invoice', compact('invoice', 'downloadUrl', 'payUrl'))
+            ->header('Cache-Control', 'private, no-store')
+            ->header('Referrer-Policy', 'no-referrer');
+    }
+
+    public function download(RentalInvoice $invoice): BinaryFileResponse
+    {
+        $this->guestInvoice($invoice);
+        abort_unless(Storage::disk('local')->exists($invoice->pdf_path), 404);
+        return response()->download(Storage::disk('local')->path($invoice->pdf_path), $invoice->invoice_number.'.pdf', [
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
+
+    public function pay(RentalInvoice $invoice, MidtransSnapService $gateway): RedirectResponse
+    {
+        $this->guestInvoice($invoice);
+        abort_unless($invoice->status === 'issued' && $invoice->due_at->isFuture()
+            && $invoice->booking->status === 'awaiting_payment'
+            && $invoice->payment?->status === 'pending'
+            && (int) $invoice->payment->amount === (int) $invoice->total, 409);
+        abort_unless($invoice->booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()
+            && $invoice->booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists(), 409);
+        try {
+            $gateway->initiate($invoice->payment);
+        } catch (\Throwable $exception) {
+            report($exception);
+            return back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia. Coba lagi atau hubungi BAU.']);
+        }
+        $url = $invoice->payment->fresh()->redirect_url;
+        return $url ? redirect()->away($url) : back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia.']);
+    }
+
+    public function resend(RentalInvoice $invoice): RedirectResponse
+    {
+        abort_unless($invoice->booking->user_id === null && $invoice->booking->applicant_type === 'external', 404);
+        abort_unless($invoice->status === 'issued' && $invoice->email_status === 'failed', 409);
+        $invoice->update(['email_status' => 'pending', 'email_error' => null]);
+        try {
+            SendGuestInvoiceEmail::dispatch($invoice->id);
+        } catch (\Throwable $exception) {
+            report($exception);
+            return back()->withErrors(['email' => 'Pengiriman ulang belum berhasil. Invoice tetap tersimpan.']);
+        }
+        return back()->with('status', 'Pengiriman ulang email invoice dijadwalkan.');
+    }
+
+    public function void(Request $request, RentalInvoice $invoice): RedirectResponse
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:10', 'max:1000']]);
+        DB::transaction(function () use ($invoice, $request, $data): void {
+            $invoice = RentalInvoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            abort_unless($invoice->status === 'issued', 409);
+            $payment = $invoice->payment()->lockForUpdate()->first();
+            abort_if(in_array($payment?->status, ['paid', 'paid_late'], true), 409);
+            $booking = $invoice->booking()->lockForUpdate()->firstOrFail();
+            $invoice->update(['status' => 'void', 'void_reason' => $data['reason'], 'voided_by' => $request->user()->id, 'voided_at' => now()]);
+            if ($payment?->status === 'pending') $payment->update(['status' => 'cancelled']);
+            if ($booking->status === 'awaiting_payment') {
+                app(BookingWorkflowService::class)->changeStatus($booking, 'payment_expired', $request->user(), 'Invoice dibatalkan BAU: '.$data['reason']);
+            }
+            ActivityLog::create([
+                'user_id' => $request->user()->id, 'action' => 'invoice.void',
+                'subject_type' => RentalInvoice::class, 'subject_id' => $invoice->id,
+                'description' => $data['reason'], 'ip_address' => $request->ip(),
+            ]);
+        });
+        return back()->with('status', 'Invoice dibatalkan. Riwayat tetap tersimpan.');
+    }
+
+    private function guestInvoice(RentalInvoice $invoice): void
+    {
+        abort_unless($invoice->booking->user_id === null && $invoice->booking->applicant_type === 'external', 404);
+    }
+}

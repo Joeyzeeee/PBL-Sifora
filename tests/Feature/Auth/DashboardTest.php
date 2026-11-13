@@ -114,7 +114,7 @@ class DashboardTest extends AuthTestCase
         ]);
         $student->assignRole('student');
 
-        Booking::create([
+        $booking = Booking::create([
             'id' => (string) Str::uuid(),
             'booking_code' => 'BK-ROBOT-01',
             'user_id' => $student->id,
@@ -126,6 +126,14 @@ class DashboardTest extends AuthTestCase
             'end_at' => now()->addDays(2)->addHours(3),
             'status' => 'under_review',
         ]);
+        \App\Models\BookingApproval::create([
+            'booking_id' => $booking->id,
+            'step_order' => 1,
+            'role_name' => 'advisor',
+            'step_name' => 'Otorisasi Dosen Pembina',
+            'status' => 'pending',
+            'assigned_at' => now(),
+        ]);
 
         $response = $this->actingAs($advisor)->get('/pembina/dashboard');
 
@@ -135,6 +143,7 @@ class DashboardTest extends AuthTestCase
         $response->assertSee('ROBOTIKA');
         $response->assertSee('BK-ROBOT-01');
         $response->assertSee('Latihan Kontes Robot');
+        $response->assertSee('Tinjau berkas');
     }
 
     public function test_bau_admin_dashboard_renders_campus_facilities_and_queue(): void

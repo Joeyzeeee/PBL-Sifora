@@ -7,7 +7,7 @@ use Illuminate\Notifications\Notification;
 
 class GuestTrackingLink extends Notification
 {
-    public function __construct(private string $code, private string $url) {}
+    public function __construct(private string $code, private string $url, private string $verificationUrl) {}
 
     public function via(object $notifiable): array
     {
@@ -21,7 +21,9 @@ class GuestTrackingLink extends Notification
             ->line('Pengajuan fasilitas '.$this->code.' diterima dan menunggu review BAU.')
             ->line('Kode lacak Anda: '.$this->code)
             ->line('Masukkan kode tersebut di '.route('guest.track.index').' untuk melihat status umum pengajuan.')
-            ->line('Simpan tautan pribadi di bawah ini untuk mengunduh PDF permohonan dan melakukan pembayaran setelah BAU menyetujui. Jangan bagikan tautan pribadi ini.')
-            ->action('Buka pengajuan pribadi', $this->url);
+            ->line('Verifikasi alamat email ini untuk menerima invoice otomatis setelah Wadir II menyetujui. Tautan verifikasi berlaku dua hari.')
+            ->action('Verifikasi email', $this->verificationUrl)
+            ->line('Tautan pribadi untuk PDF permohonan dan tagihan: '.$this->url)
+            ->line('Jangan bagikan tautan pribadi tersebut.');
     }
 }

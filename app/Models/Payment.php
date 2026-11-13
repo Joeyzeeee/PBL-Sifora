@@ -24,4 +24,9 @@ class Payment extends Model
     {
         return $this->belongsTo(Booking::class);
     }
+
+    public function invoice()
+    {
+        return $this->hasOne(RentalInvoice::class);
+    }
 }

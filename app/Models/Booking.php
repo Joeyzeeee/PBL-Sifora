@@ -71,6 +71,11 @@ class Booking extends Model
         return $this->hasMany(Payment::class);
     }
 
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(RentalInvoice::class)->orderByDesc('revision');
+    }
+
     public function organization(): BelongsTo
     {
         return $this->belongsTo(Organization::class);

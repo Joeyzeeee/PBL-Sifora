@@ -1,4 +1,8 @@
-# Desain Pengajuan Eksternal Tanpa Akun
+﻿# Desain Pengajuan Eksternal Tanpa Akun
+
+> **Pembaruan 12 November 2026 (invoice):** formulir tamu hanya menerima fasilitas dengan kode `SIFORA_GRAHA_FACILITY_CODE` (default `GRH-01`). Jadwal boleh 1–30 hari berturut-turut dengan jam sama per hari dan dicatat sebagai `booking_sessions`. BAU dapat meminta revisi melalui tautan lacak pribadi. BAU mengusulkan tarif harian, Pimpinan mengesahkan versi tarif dengan tanggal berlaku. Setelah persetujuan Wadir II, `rental_invoices` menyimpan snapshot tarif × jumlah tanggal penggunaan unik, payment Midtrans, PDF privat, dan status email. Email invoice menunggu verifikasi alamat melalui tautan sekali pakai; invoice tetap tersimpan. Rincian invoice hanya tersedia melalui token lacak pribadi (token baru berlaku 90 hari dan dapat diganti melalui email terdaftar) atau URL bertanda tangan dengan masa berlaku. Token lama dicabut saat tautan baru diterbitkan. Dokumen historis di bawah memuat keputusan lama yang telah digantikan.
+
+> **Pembaruan 12 November 2026:** kontrak aktif pengajuan tamu adalah **BAU → Wadir II → tagihan/pembayaran Midtrans → Surat Izin**. BAU memverifikasi administrasi; Wadir II memutuskan persetujuan akhir. `submitted` menunggu BAU, `under_review` menunggu Wadir II, `awaiting_payment` baru sesudah Wadir II menyetujui. Penolakan tidak membuat tagihan. Pernyataan BAU-saja di bagian historis di bawah sudah tidak berlaku. Akun eksternal lama dan alur internal tetap mengikuti workflow masing-masing.
 
 ## Analisis codebase (7 November 2026)
 

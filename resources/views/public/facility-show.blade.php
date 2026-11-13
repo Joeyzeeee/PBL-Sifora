@@ -19,7 +19,8 @@
         \App\Support\FacilityAvailability::REASON_PENDING => 'Ada pengajuan lain yang masih direview. Anda tetap dapat mengajukan.',
         \App\Support\FacilityAvailability::REASON_HELD => 'Slot ditahan sementara untuk pembayaran pengajuan lain.',
     ];
-    $apply = $facility->allow_external
+    $guestAvailable = $facility->allow_external && $facility->code === config('sifora.graha_facility_code');
+    $apply = $guestAvailable
         ? route('guest.booking.create', array_filter(['fasilitas' => $facility->code, 'tanggal' => request('tanggal'), 'mulai' => request('mulai'), 'selesai' => request('selesai')]))
         : \App\Support\SafeRoute::to('peminjaman.create', array_filter(['fasilitas' => $facility->code, 'tanggal' => request('tanggal'), 'mulai' => request('mulai'), 'selesai' => request('selesai')]));
 @endphp
@@ -38,7 +39,7 @@
                     </div>
                     @if ($images->count() > 1)<div class="sf-detail-thumbs">@foreach ($images->skip(1)->take(4) as $img)<img src="{{ $img->url() }}" alt="Foto {{ $facility->name }}" loading="lazy" onerror="this.remove()">@endforeach</div>@endif
                     <div class="sf-detail-intro">
-                        <div class="sf-detail-badges"><span>{{ $facility->category?->name ?? 'Fasilitas' }}</span><span>{{ $facility->allow_external ? 'Terbuka untuk eksternal' : 'Internal Polinema' }}</span></div>
+                        <div class="sf-detail-badges"><span>{{ $facility->category?->name ?? 'Fasilitas' }}</span><span>{{ $guestAvailable ? 'Peminjaman eksternal tanpa akun' : 'Peminjaman melalui akun kampus' }}</span></div>
                         <h1 id="facility-heading">{{ $facility->name }}</h1>
                         @if ($facility->description)<p>{{ $facility->description }}</p>@else<p>Informasi fasilitas dan jadwal penggunaan dapat diperiksa melalui panel ketersediaan.</p>@endif
                     </div>
@@ -77,7 +78,7 @@
                         <p class="sf-note">Ketersediaan bersifat informatif; keputusan akhir ditetapkan saat pengajuan diproses.</p>
                     @endif
                     <a href="{{ $apply }}" class="sf-button sf-button-primary sf-apply-button">Ajukan peminjaman <span aria-hidden="true">→</span></a>
-                    <p class="sf-signin-note">Pihak eksternal dapat mengajukan tanpa akun. Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
+                    <p class="sf-signin-note">{{ $guestAvailable ? 'Pihak eksternal dapat mengajukan Graha tanpa akun.' : 'Form tamu eksternal tersedia khusus Graha.' }} Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
                 </section>
 
                 <section class="sf-detail-card sf-busy-card">

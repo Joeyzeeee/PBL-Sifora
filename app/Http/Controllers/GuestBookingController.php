@@ -7,9 +7,12 @@ use App\Models\Booking;
 use App\Models\Facility;
 use App\Models\GuestApplicant;
 use App\Notifications\GuestTrackingLink;
+use App\Notifications\GuestTrackingLinkRenewed;
 use App\Services\Booking\GuestBookingService;
+use App\Services\Booking\GuestBookingRevisionService;
 use App\Services\Booking\MidtransSnapService;
 use App\Support\FacilityAvailability;
+use App\Support\GuestBookingWindows;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
@@ -22,7 +25,8 @@ class GuestBookingController extends Controller
     public function create(Request $request): View
     {
         $request->session()->put('guest_submission_key', (string) Str::uuid());
-        $facilities = Facility::query()->active()->where('allow_external', true)->orderBy('name')->get();
+        $facilities = Facility::query()->active()->where('allow_external', true)
+            ->where('code', config('sifora.graha_facility_code'))->get();
 
         return view('public.guest-booking', [
             'facilities' => $facilities,
@@ -35,15 +39,26 @@ class GuestBookingController extends Controller
         $data = $request->validate([
             'facility_id' => ['required', 'uuid', 'exists:facilities,id'],
             'booking_date' => ['required', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:booking_date'],
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
         ]);
-        $facility = Facility::query()->active()->where('allow_external', true)->findOrFail($data['facility_id']);
-        [$window, $errors] = FacilityAvailability::parseWindow($data['booking_date'], $data['start_time'], $data['end_time']);
-        if ($errors) {
-            return response()->json(['status' => 'invalid', 'message' => reset($errors)], 422);
+        $facility = Facility::query()->active()->where('allow_external', true)
+            ->where('code', config('sifora.graha_facility_code'))->findOrFail($data['facility_id']);
+        try {
+            $windows = GuestBookingWindows::fromInput($data);
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            return response()->json(['status' => 'invalid', 'message' => collect($exception->errors())->flatten()->first()], 422);
         }
-        $reason = FacilityAvailability::reason($facility, $window['start'], $window['end']);
+        $reason = null;
+        foreach ($windows as $window) {
+            $dailyReason = FacilityAvailability::reason($facility, $window['start'], $window['end']);
+            if ($dailyReason === FacilityAvailability::REASON_PENDING) $reason = $dailyReason;
+            if ($dailyReason && $dailyReason !== FacilityAvailability::REASON_PENDING) {
+                $reason = $dailyReason;
+                break;
+            }
+        }
         return response()->json([
             'status' => $reason ?? 'available',
             'message' => match ($reason) {
@@ -74,6 +89,7 @@ class GuestBookingController extends Controller
             'purpose' => ['required', 'string', 'min:5', 'max:1000'],
             'participant_count' => ['required', 'integer', 'min:1'],
             'booking_date' => ['required', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:booking_date'],
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
             'terms_accepted' => ['accepted'],
@@ -89,7 +105,8 @@ class GuestBookingController extends Controller
 
         try {
             Notification::route('mail', $data['email'])
-                ->notify(new GuestTrackingLink($result['booking']->booking_code, $url));
+                ->notify(new GuestTrackingLink($result['booking']->booking_code, $url,
+                    route('guest.email.verify', $result['verificationToken'])));
         } catch (\Throwable $exception) {
             report($exception);
         }
@@ -112,12 +129,114 @@ class GuestBookingController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
+    public function renewTracking(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'code' => ['required', 'string', 'regex:/^EXT-\\d{8}-[A-Z0-9]{6}$/D'],
+            'email' => ['required', 'email', 'max:255'],
+        ]);
+        $guest = GuestApplicant::whereHas('booking', fn ($query) => $query->where('booking_code', $data['code'])
+            ->where('applicant_type', 'external')->whereNull('user_id'))
+            ->whereRaw('LOWER(email) = ?', [mb_strtolower($data['email'])])->first();
+        if ($guest) {
+            $token = Str::random(48);
+            try {
+                Notification::route('mail', $guest->email)->notify(new GuestTrackingLinkRenewed(
+                    $guest->booking->booking_code, route('guest.track', $token)
+                ));
+                GuestApplicant::whereKey($guest->id)->where('tracking_token_hash', $guest->tracking_token_hash)
+                    ->update(['tracking_token_hash' => hash('sha256', $token), 'tracking_expires_at' => now()->addDays(90)]);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+        return back()->with('status', 'Jika kode dan email cocok, tautan lacak pribadi yang baru telah dikirim.');
+    }
+
+    public function verifyEmail(string $token): RedirectResponse
+    {
+        $guest = GuestApplicant::where('email_verification_token_hash', hash('sha256', $token))->firstOrFail();
+        abort_unless($guest->email_verification_expires_at?->isFuture(), 410);
+        $guest->update([
+            'email_verified_at' => now(),
+            'email_verification_token_hash' => null,
+            'email_verification_expires_at' => null,
+        ]);
+        foreach ($guest->booking->invoices()->where('email_status', 'waiting_verification')->get() as $invoice) {
+            try {
+                \App\Jobs\SendGuestInvoiceEmail::dispatch($invoice->id);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+        return redirect()->route('guest.track.index', ['kode' => $guest->booking->booking_code])
+            ->with('status', 'Alamat email berhasil diverifikasi. Simpan tautan pribadi dari email untuk melihat dokumen dan tagihan.');
+    }
+
+    public function revisionForm(Request $request, string $token): View
+    {
+        $guest = $this->findGuest($token);
+        abort_unless($guest->booking->status === 'revision_required', 409);
+        $request->session()->put('guest_revision_key', (string) Str::uuid());
+        return view('public.guest-booking', [
+            'facilities' => Facility::query()->active()->whereKey($guest->booking->facility_id)->get(),
+            'submissionKey' => $request->session()->get('guest_revision_key'),
+            'revisionBooking' => $guest->booking->load('guestApplicant'),
+            'revisionToken' => $token,
+        ]);
+    }
+
+    public function updateRevision(Request $request, string $token, GuestBookingRevisionService $service): RedirectResponse
+    {
+        $guest = $this->findGuest($token);
+        $data = $request->validate([
+            'submission_key' => ['required', 'uuid'],
+            'name' => ['required', 'string', 'min:3', 'max:150'],
+            'email' => ['required', 'email', 'max:255'],
+            'phone' => ['required', 'string', 'max:30'],
+            'identity_type' => ['required', 'in:ktp,passport,sim,lainnya'],
+            'identity_number' => ['required', 'string', 'min:3', 'max:80'],
+            'institution_name' => ['required', 'string', 'max:255'],
+            'address' => ['nullable', 'string', 'max:1000'],
+            'facility_id' => ['required', 'uuid', 'exists:facilities,id'],
+            'event_name' => ['required', 'string', 'min:3', 'max:255'],
+            'event_description' => ['nullable', 'string', 'max:2000'],
+            'purpose' => ['required', 'string', 'min:5', 'max:1000'],
+            'participant_count' => ['required', 'integer', 'min:1'],
+            'booking_date' => ['required', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:booking_date'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i'],
+            'terms_accepted' => ['accepted'],
+        ]);
+        if (! hash_equals((string) $request->session()->get('guest_revision_key'), $data['submission_key'])) {
+            abort(419, 'Form revisi telah digunakan. Buka kembali tautan pribadi pengajuan.');
+        }
+        $result = $service->revise($guest, $data);
+        $request->session()->forget('guest_revision_key');
+        $activeToken = $result['trackingToken'] ?? $token;
+        if ($result['verificationToken']) {
+            try {
+                Notification::route('mail', $data['email'])->notify(new GuestTrackingLink(
+                    $guest->booking->booking_code, route('guest.track', $activeToken),
+                    route('guest.email.verify', $result['verificationToken'])
+                ));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+        return redirect()->route('guest.track', ['token' => $activeToken, 'revised' => 1]);
+    }
+
     public function track(string $token): \Illuminate\Http\Response
     {
         $guest = $this->findGuest($token);
-        $booking = $guest->booking->load(['facility', 'documents', 'statusHistories', 'payments']);
+        $booking = $guest->booking->load(['facility', 'documents', 'statusHistories', 'payments', 'invoices.payment']);
+        $invoice = $booking->invoices->first();
+        $downloadUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
+        $payUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
 
-        return response()->view('public.guest-track', compact('booking', 'guest', 'token'))
+        return response()->view('public.guest-track', compact('booking', 'guest', 'token', 'invoice', 'downloadUrl', 'payUrl'))
             ->header('Cache-Control', 'private, no-store')
             ->header('Referrer-Policy', 'no-referrer');
     }
@@ -139,7 +258,12 @@ class GuestBookingController extends Controller
         $guest = $this->findGuest($token);
         $booking = $guest->booking;
         abort_unless($booking->status === 'awaiting_payment' && $booking->payment_due_at?->isFuture(), 409);
-        $payment = $booking->payments()->where('status', 'pending')->latest()->firstOrFail();
+        $invoice = $booking->invoices()->where('status', 'issued')->first();
+        abort_unless($invoice && $invoice->due_at->isFuture(), 409);
+        abort_unless($booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()
+            && $booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists(), 409);
+        $payment = $booking->payments()->whereKey($invoice->payment_id)->where('status', 'pending')->firstOrFail();
+        abort_unless((int) $payment->amount === (int) $invoice->total, 409);
         try {
             $gateway->initiate($payment);
         } catch (\Throwable $exception) {
@@ -152,6 +276,8 @@ class GuestBookingController extends Controller
 
     private function findGuest(string $token): GuestApplicant
     {
-        return GuestApplicant::with('booking')->where('tracking_token_hash', hash('sha256', $token))->firstOrFail();
+        $guest = GuestApplicant::with('booking')->where('tracking_token_hash', hash('sha256', $token))->firstOrFail();
+        abort_if($guest->tracking_expires_at?->isPast(), 410, 'Tautan lacak pribadi telah kedaluwarsa. Minta tautan baru melalui email terdaftar.');
+        return $guest;
     }
 }

@@ -26,19 +26,21 @@ class BookingPolicy
 
         // 3. Pimpinan kampus (Hanya melihat jika booking sudah mencapai tahap pimpinan ATAU sudah pernah diproses olehnya)
         if ($user->hasRole('leadership')) {
-            return $booking->approvals()->where(function ($query) use ($user) {
-                // Booking sedang menunggu approval pimpinan
-                $query->where('role_name', 'leadership')->where('status', 'pending');
-            })->orWhere(function ($query) use ($user) {
-                // Atau pimpinan ini sudah pernah memprosesnya (riwayat)
-                $query->where('approver_id', $user->id);
-            })->exists();
+            return $booking->approvals()->where('role_name', 'leadership')
+                ->where(function ($query) use ($user, $booking) {
+                    $query->where(function ($active) use ($user, $booking) {
+                        $active->where('status', 'pending')->whereNotNull('assigned_at');
+                        if ($booking->applicant_type === 'external' && $booking->user_id === null) {
+                            $active->whereHas('booking.approvals', fn ($bau) => $bau->where('role_name', 'bau')->where('status', 'approved'));
+                        }
+                    })->orWhere('approver_id', $user->id);
+                })->exists();
         }
 
         // 4. Dosen pembina organisasi terkait
         if ($user->hasRole('advisor')) {
-            return $booking->organization?->advisor_user_id === $user->id
-                || $booking->partnerOrganization?->advisor_user_id === $user->id;
+            return $booking->user_id !== null && ($booking->organization?->advisor_user_id === $user->id
+                || $booking->partnerOrganization?->advisor_user_id === $user->id);
         }
 
         // 5. Mahasiswa pengurus/ketua organisasi yang bersangkutan

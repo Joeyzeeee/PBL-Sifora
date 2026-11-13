@@ -24,6 +24,13 @@ class MidtransSnapService
             if ($booking->status !== 'awaiting_payment' || ! $booking->payment_due_at?->isFuture()) {
                 throw new \RuntimeException('Batas pembayaran sudah berakhir.');
             }
+            if ($booking->user_id === null && $booking->applicant_type === 'external') {
+                $invoice = $payment->invoice;
+                if (! $invoice || $invoice->status !== 'issued' || ! $invoice->due_at->isFuture()
+                    || (int) $invoice->total !== (int) $payment->amount) {
+                    throw new \RuntimeException('Invoice belum sah atau telah kedaluwarsa.');
+                }
+            }
 
             $base = config('services.midtrans.production')
                 ? 'https://app.midtrans.com' : 'https://app.sandbox.midtrans.com';

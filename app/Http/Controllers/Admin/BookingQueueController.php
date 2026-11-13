@@ -51,6 +51,7 @@ class BookingQueueController extends Controller
             'statusHistories.changer',
             'dispositions',
             'payments',
+            'invoices.payment',
         ]);
 
         return view('admin.bookings.show', [
