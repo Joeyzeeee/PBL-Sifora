@@ -10,6 +10,7 @@ use App\Notifications\GuestBookingStatusUpdated;
 use App\Services\Booking\ApprovalNotificationService;
 use App\Services\Booking\PermitService;
 use App\Services\Booking\MidtransSnapService;
+use App\Services\Booking\GrahaInvoiceService;
 use App\Support\FacilityAvailability;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +32,7 @@ class ApprovalController extends Controller
             abort(403);
         }
 
-        $booking->load(['user', 'guestApplicant', 'facility', 'organization', 'partnerOrganization', 'documents', 'approvals']);
+        $booking->load(['user', 'guestApplicant', 'facility', 'organization', 'partnerOrganization', 'documents', 'approvals.approver', 'statusHistories']);
         $conflicts = $booking->guestApplicant ? FacilityAvailability::conflictCounts($booking) : null;
 
         return view('dashboard.approval-review', compact('approval', 'booking', 'conflicts'));
@@ -50,6 +51,7 @@ class ApprovalController extends Controller
         /** @var \App\Models\User $user */
         $user = Auth::user();
         $booking = $approval->booking;
+        Gate::authorize('view', $booking);
 
         // 1. Validasi Urutan (Pastikan tahap ini adalah tahap yang sedang aktif/pending)
         if ($approval->status !== 'pending') {
@@ -61,7 +63,7 @@ class ApprovalController extends Controller
         
         // Cek spesifik untuk Dosen Pembina
         if ($roleName === 'advisor') {
-            if (!$user->hasRole('advisor') || ! in_array($user->id, [
+            if ($booking->user_id === null || !$user->hasRole('advisor') || ! in_array($user->id, [
                 $booking->organization?->advisor_user_id,
                 $booking->partnerOrganization?->advisor_user_id,
             ], true)) {
@@ -93,23 +95,35 @@ class ApprovalController extends Controller
             if (! in_array($booking->status, ['submitted', 'under_review'], true)) {
                 return response()->json(['message' => 'Pengajuan ini tidak sedang menunggu persetujuan.'], 403);
             }
+            if ($booking->applicant_type === 'external' && $booking->user_id === null
+                && $approval->role_name === 'leadership'
+                && ! $booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()) {
+                return response()->json(['message' => 'Verifikasi BAU belum selesai.'], 403);
+            }
             $now = now();
             $status = $request->status;
 
-            if ($status === 'revision' && $booking->applicant_type === 'external' && $booking->user_id === null) {
+            if ($status === 'revision' && $booking->applicant_type === 'external' && $booking->user_id === null
+                && $approval->role_name !== 'bau') {
                 return $request->expectsJson()
-                    ? response()->json(['message' => 'Pengajuan tamu belum mendukung revisi berkas. Tolak dengan alasan agar pemohon dapat mengajukan ulang.'], 422)
-                    : back()->withErrors(['status' => 'Pengajuan tamu belum mendukung revisi berkas. Tolak dengan alasan agar pemohon dapat mengajukan ulang.']);
+                    ? response()->json(['message' => 'Revisi administratif hanya dapat diminta BAU.'], 422)
+                    : back()->withErrors(['status' => 'Revisi administratif hanya dapat diminta BAU.']);
             }
 
             if ($status === 'approved' && $booking->applicant_type === 'external' && $booking->user_id === null) {
                 $facility = Facility::whereKey($booking->facility_id)->lockForUpdate()->firstOrFail();
-                $reason = FacilityAvailability::reason($facility, $booking->start_at, $booking->end_at);
-                if ($reason !== null && $reason !== FacilityAvailability::REASON_PENDING) {
-                    $message = 'Pengajuan tidak dapat dilanjutkan karena jadwal fasilitas sedang ditahan atau sudah terisi.';
-                    return $request->expectsJson()
-                        ? response()->json(['message' => $message], 409)
-                        : back()->withErrors(['schedule' => $message]);
+                $windows = $booking->sessions()->where('status', '!=', 'cancelled')->get();
+                if ($windows->isEmpty()) {
+                    $windows = collect([(object) ['start_at' => $booking->start_at, 'end_at' => $booking->end_at]]);
+                }
+                foreach ($windows as $window) {
+                    $reason = FacilityAvailability::reason($facility, $window->start_at, $window->end_at);
+                    if ($reason !== null && $reason !== FacilityAvailability::REASON_PENDING) {
+                        $message = 'Pengajuan tidak dapat dilanjutkan karena jadwal fasilitas sedang ditahan atau sudah terisi.';
+                        return $request->expectsJson()
+                            ? response()->json(['message' => $message], 409)
+                            : back()->withErrors(['schedule' => $message]);
+                    }
                 }
             }
 
@@ -129,6 +143,20 @@ class ApprovalController extends Controller
             } elseif ($status === 'revision') {
                 $newBookingStatus = 'revision_required';
             } elseif ($status === 'approved') {
+                // Pengajuan tamu lama bisa masih memiliki satu tahap BAU saja.
+                // Lengkapi tahap pimpinan saat BAU memverifikasi tanpa memigrasi data historis.
+                if ($booking->applicant_type === 'external' && $booking->user_id === null
+                    && $approval->role_name === 'bau'
+                    && ! $booking->approvals()->where('role_name', 'leadership')->exists()) {
+                    BookingApproval::create([
+                        'booking_id' => $booking->id,
+                        'step_order' => $approval->step_order + 1,
+                        'role_name' => 'leadership',
+                        'step_name' => 'Persetujuan Wadir II',
+                        'deadline_hours' => 48,
+                        'status' => 'waiting',
+                    ]);
+                }
                 // Cek apakah ini tahap terakhir
                 $nextStep = BookingApproval::where('booking_id', $booking->id)
                     ->where('step_order', '>', $approval->step_order)
@@ -146,27 +174,21 @@ class ApprovalController extends Controller
                     $newBookingStatus = 'under_review';
                 } else {
                     // Tahap terakhir, cek apakah berbayar
-                    $newBookingStatus = (float) $booking->price_amount > 0 ? 'awaiting_payment' : 'approved';
-                    if ($newBookingStatus === 'awaiting_payment' && $booking->user_id === null) {
-                        $booking->payment_due_at = $now->copy()->addDay();
-                        $payment = Payment::create([
-                            'id' => (string) Str::uuid(),
-                            'booking_id' => $booking->id,
-                            'order_id' => 'PAY-'.$booking->booking_code.'-'.Str::upper(Str::random(6)),
-                            'payment_phase' => 'rental',
-                            'amount' => $booking->price_amount,
-                            'currency' => 'IDR',
-                            'gateway' => 'midtrans',
-                            'status' => 'pending',
-                            'expires_at' => $booking->payment_due_at,
-                        ]);
-                        DB::afterCommit(function () use ($payment): void {
+                    if ($booking->applicant_type === 'external' && $booking->user_id === null) {
+                        $invoice = app(GrahaInvoiceService::class)->issue($booking, $approval);
+                        $booking->price_amount = $invoice->total;
+                        $booking->payment_due_at = $invoice->due_at;
+                        $newBookingStatus = 'awaiting_payment';
+                        $paymentId = $invoice->payment_id;
+                        DB::afterCommit(function () use ($paymentId): void {
                             try {
-                                app(MidtransSnapService::class)->initiate($payment);
+                                app(MidtransSnapService::class)->initiate(Payment::findOrFail($paymentId));
                             } catch (\Throwable $exception) {
                                 report($exception);
                             }
                         });
+                    } else {
+                        $newBookingStatus = (float) $booking->price_amount > 0 ? 'awaiting_payment' : 'approved';
                     }
                     if ($newBookingStatus === 'approved') {
                         $booking->approved_at = $now;
@@ -219,7 +241,7 @@ class ApprovalController extends Controller
             ]);
 
             if ($booking->applicant_type === 'external' && $booking->user_id === null
-                && in_array($newBookingStatus, ['awaiting_payment', 'approved', 'rejected'], true)) {
+                && in_array($newBookingStatus, ['under_review', 'awaiting_payment', 'approved', 'rejected', 'revision_required'], true)) {
                 $bookingId = $booking->id;
                 DB::afterCommit(function () use ($bookingId): void {
                     try {

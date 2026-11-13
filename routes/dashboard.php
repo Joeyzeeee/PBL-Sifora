@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\GrahaRateController;
 use App\Http\Controllers\Admin\BookingQueueController;
 use App\Http\Controllers\Admin\FacilityCatalogController;
 use App\Http\Controllers\Admin\MaintenanceController as AdminMaintenanceController;
@@ -35,6 +36,9 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
         Route::post('/fasilitas/kategori', [FacilityCatalogController::class, 'storeCategory'])->name('admin.fasilitas.categories.store');
         Route::post('/fasilitas', [FacilityCatalogController::class, 'store'])->name('admin.fasilitas.store');
         Route::patch('/fasilitas/{facility}', [FacilityCatalogController::class, 'update'])->name('admin.fasilitas.update');
+        Route::post('/fasilitas/{facility}/tarif-harian', [GrahaRateController::class, 'store'])->name('admin.graha.rates.store');
+        Route::post('/tagihan/{invoice}/kirim-ulang', [\App\Http\Controllers\GuestInvoiceController::class, 'resend'])->name('admin.invoices.resend');
+        Route::post('/tagihan/{invoice}/void', [\App\Http\Controllers\GuestInvoiceController::class, 'void'])->name('admin.invoices.void');
         Route::post('/fasilitas/{facility}/gambar', [FacilityCatalogController::class, 'uploadImage'])->name('admin.fasilitas.images.store');
         Route::post('/fasilitas/{facility}/blokir', [FacilityCatalogController::class, 'storeBlock'])->name('admin.fasilitas.blocks.store');
         Route::post('/fasilitas/{facility}/blokir/{block}/lepas', [FacilityCatalogController::class, 'releaseBlock'])->name('admin.fasilitas.blocks.release');
@@ -81,6 +85,8 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
     Route::get('/pimpinan/dashboard', [DashboardController::class, 'leadership'])
         ->middleware('role:leadership')
         ->name('leadership.dashboard');
+    Route::post('/pimpinan/tarif-harian/{rate}/keputusan', [GrahaRateController::class, 'decide'])
+        ->middleware('role:leadership')->name('leadership.graha.rates.decide');
 
     // Mitra Eksternal
     Route::prefix('mitra')->middleware('role:external')->group(function () {

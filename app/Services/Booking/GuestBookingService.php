@@ -8,8 +8,9 @@ use App\Models\BookingApproval;
 use App\Models\BookingStatusHistory;
 use App\Models\Facility;
 use App\Models\GuestApplicant;
+use App\Models\BookingSession;
 use App\Support\FacilityAvailability;
-use Carbon\Carbon;
+use App\Support\GuestBookingWindows;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -18,34 +19,33 @@ use Illuminate\Database\QueryException;
 
 class GuestBookingService
 {
-    /** @return array{booking: Booking, token: string} */
+    /** @return array{booking: Booking, token: string, verificationToken: string} */
     public function submit(array $data, string $submissionKey): array
     {
-        $start = Carbon::createFromFormat('Y-m-d H:i', $data['booking_date'].' '.$data['start_time'], config('app.timezone'));
-        $end = Carbon::createFromFormat('Y-m-d H:i', $data['booking_date'].' '.$data['end_time'], config('app.timezone'));
+        $windows = GuestBookingWindows::fromInput($data);
+        $start = $windows[0]['start'];
+        $end = $windows[array_key_last($windows)]['end'];
         $token = Str::random(48);
+        $verificationToken = Str::random(48);
         $savedPaths = [];
 
         try {
-            $booking = DB::transaction(function () use ($data, $submissionKey, $start, $end, $token, &$savedPaths): Booking {
+            $booking = DB::transaction(function () use ($data, $submissionKey, $start, $end, $windows, $token, $verificationToken, &$savedPaths): Booking {
                 // Lock baris fasilitas juga dipakai saat BAU membuat hold, sehingga submit
                 // dan keputusan reviewer melihat kondisi jadwal yang konsisten.
                 $facility = Facility::whereKey($data['facility_id'])->lockForUpdate()->firstOrFail();
-                if ($facility->status !== Facility::STATUS_ACTIVE || ! $facility->allow_external) {
+                if ($facility->status !== Facility::STATUS_ACTIVE || ! $facility->allow_external
+                    || $facility->code !== config('sifora.graha_facility_code')) {
                     throw ValidationException::withMessages(['facility_id' => 'Fasilitas tidak tersedia untuk pihak eksternal.']);
                 }
                 if ($data['participant_count'] > $facility->capacity) {
                     throw ValidationException::withMessages(['participant_count' => 'Jumlah peserta melebihi kapasitas fasilitas.']);
                 }
-                if ($facility->requires_payment && (float) $facility->rental_price <= 0) {
-                    throw ValidationException::withMessages(['facility_id' => 'Tarif fasilitas belum tersedia. Hubungi admin BAU.']);
-                }
-                if ($start->isPast() || $end->lessThanOrEqualTo($start)) {
-                    throw ValidationException::withMessages(['booking_date' => 'Tanggal atau jam penggunaan tidak valid.']);
-                }
-                $reason = FacilityAvailability::reason($facility, $start, $end);
-                if ($reason !== null && $reason !== FacilityAvailability::REASON_PENDING) {
-                    throw ValidationException::withMessages(['booking_date' => 'Jadwal tidak tersedia. Pilih waktu lain.']);
+                foreach ($windows as $window) {
+                    $reason = FacilityAvailability::reason($facility, $window['start'], $window['end']);
+                    if ($reason !== null && $reason !== FacilityAvailability::REASON_PENDING) {
+                        throw ValidationException::withMessages(['booking_date' => 'Jadwal tidak tersedia. Pilih waktu lain.']);
+                    }
                 }
 
                 $code = 'EXT-'.now()->format('Ymd').'-'.Str::upper(Str::random(6));
@@ -63,8 +63,22 @@ class GuestBookingService
                     'status' => 'submitted',
                     'submitted_at' => now(),
                     'activity_context' => 'external',
-                    'price_amount' => $facility->requires_payment ? (int) round((float) $facility->rental_price) : 0,
+                    'price_amount' => (int) round((float) $facility->rental_price) * count($windows),
+                    'pricing_snapshot' => [
+                        'estimated_daily_rate' => (int) round((float) $facility->rental_price),
+                        'estimated_total' => (int) round((float) $facility->rental_price) * count($windows),
+                        'estimated_days' => count($windows),
+                    ],
                 ]);
+
+                foreach ($windows as $index => $window) {
+                    BookingSession::create([
+                        'booking_id' => $booking->id,
+                        'session_number' => $index + 1,
+                        'start_at' => $window['start'],
+                        'end_at' => $window['end'],
+                    ]);
+                }
 
                 GuestApplicant::create([
                     'booking_id' => $booking->id,
@@ -76,6 +90,9 @@ class GuestBookingService
                     'institution_name' => $data['institution_name'],
                     'address' => $data['address'] ?? null,
                     'tracking_token_hash' => hash('sha256', $token),
+                    'tracking_expires_at' => now()->addDays(90),
+                    'email_verification_token_hash' => hash('sha256', $verificationToken),
+                    'email_verification_expires_at' => now()->addDays(2),
                     'submission_key' => $submissionKey,
                 ]);
 
@@ -94,6 +111,15 @@ class GuestBookingService
                     'deadline_at' => now()->addHours(48),
                 ]);
                 app(ApprovalNotificationService::class)->afterCommit($approval);
+
+                BookingApproval::create([
+                    'booking_id' => $booking->id,
+                    'step_order' => 2,
+                    'role_name' => 'leadership',
+                    'step_name' => 'Persetujuan Wadir II',
+                    'deadline_hours' => 48,
+                    'status' => 'waiting',
+                ]);
 
                 BookingStatusHistory::create([
                     'booking_id' => $booking->id,
@@ -116,7 +142,7 @@ class GuestBookingService
                 return $booking;
             });
 
-            return compact('booking', 'token');
+            return compact('booking', 'token', 'verificationToken');
         } catch (\Throwable $exception) {
             Storage::disk('local')->delete($savedPaths);
             if ($exception instanceof QueryException && in_array((string) $exception->getCode(), ['23000', '23505'], true)

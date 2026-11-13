@@ -91,4 +91,27 @@ Menu utama **Operasional & Maintenance** (`middleware(['auth', 'account.ready', 
 | **Integrasi workflow booking** | Konfirmasi (`approved` / `awaiting_payment` sesuai konfigurasi) memicu `MaintenanceSchedulingService::scheduleForBooking()` secara idempoten; penolakan/pembatalan/kedaluwarsa memanggil `cancelScheduledForBooking()`; antrean BAU (`/admin/maintenance` dan `/admin/dashboard`) membaca data database live. |
 | **Risiko kompatibilitas & mitigasi** | Seluruh pengecekan di `FacilityAvailability`, `Booking`, dan `DashboardController` memakai `Schema::hasTable` / `Schema::hasColumn` serta default kolom yang aman agar test legacy dengan migrasi parsial (`AuthTestCase`), booking non-maintenance lama, dan navigasi BAU existing tetap lulus tanpa regresi. |
 
+## 8. Data demo terpisah untuk PostgreSQL lokal
+
+`MaintenanceDemoSeeder` menyediakan lima petugas fiktif tanpa akun login, email, nomor HP, token, atau OTP. Seeder menggunakan dua fasilitas aktif existing, satu akun BAU aktif existing, dan satu pemohon mahasiswa aktif existing. Jika prasyarat tidak ada, proses berhenti tanpa membuat fasilitas atau akun. Seeder membuat piket setiap hari selama bulan berjalan, dengan rotasi fasilitas harian, lalu empat booking/sesi/tugas contoh: normal selesai, kerusakan ringan selesai, perlu perbaikan, dan menunggu verifikasi BAU. Penugasan terhubung ke shift yang mencakup waktu tugas; laporan, temuan, dan reviewer terhubung melalui foreign key asli.
+
+Sebelum menjalankan, periksa konfigurasi aktif tanpa mengubah database:
+
+```powershell
+php artisan config:show app.env
+php artisan config:show database.default
+php artisan config:show database.connections.pgsql.host
+php artisan config:show database.connections.pgsql.database
+```
+
+Nilai yang diizinkan: `local`, `pgsql`, `127.0.0.1`, `sifora_dev`. Seeder memeriksa lagi koneksi yang benar-benar dipakai serta keberadaan tabel; jika migration maintenance belum diterapkan, seeder berhenti dengan pesan tabel yang kurang. Jalankan secara terpisah hanya setelah prasyarat skema tersedia:
+
+```powershell
+php artisan db:seed --class=MaintenanceDemoSeeder
+```
+
+Kode petugas dan kode booking/tugas demo stabil per bulan sehingga pemanggilan ulang pada bulan yang sama tidak menambah data ganda. Bulan berikutnya menghasilkan paket data demo baru. Seeder tidak dipanggil oleh `DatabaseSeeder` dan menolak environment production. Pada `testing`, hanya SQLite `:memory:` yang diizinkan untuk test terisolasi. Untuk menguji alur token/identitas, gunakan test fixture sementara di SQLite `:memory:`; token akses tidak dibuat oleh seeder dan tidak disimpan di repository.
+
+Contoh tugas `repair_required` membuat satu blokir perbaikan aktif pada fasilitas pilihannya. Data demo ini dapat memengaruhi kalender dan ketersediaan fasilitas di `sifora_dev`; jalankan hanya saat ingin menguji alur tersebut.
+
 

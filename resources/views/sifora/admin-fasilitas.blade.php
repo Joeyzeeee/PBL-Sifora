@@ -57,6 +57,20 @@
             <div class="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-lg font-bold">{{ $editFacility ? 'Edit fasilitas: '.$editFacility->name : 'Tambah fasilitas baru' }}</h2><p class="text-sm text-on-surface-variant">Kode fasilitas dipakai sebagai alamat detail publik. Pilih kategori dan lengkapi data utama.</p></div><a href="{{ route('admin.fasilitas') }}" class="text-sm font-semibold text-secondary">Tutup</a></div>
             @include('sifora.partials.facility-form', ['facility' => $editFacility])
 
+            @if($editFacility?->code === config('sifora.graha_facility_code'))
+                <section class="mt-6 rounded-xl border border-outline-variant/50 bg-surface-container-low p-5" aria-labelledby="graha-rate-title">
+                    <h3 id="graha-rate-title" class="font-bold">Tarif harian resmi Graha</h3>
+                    <p class="mt-1 text-sm text-on-surface-variant">BAU mengusulkan tarif dan tanggal berlaku; Pimpinan mengesahkannya. Tarif pada formulir fasilitas hanya estimasi awal. Invoice memakai versi tarif resmi yang berlaku saat diterbitkan.</p>
+                    <form method="POST" action="{{ route('admin.graha.rates.store', $editFacility) }}" class="mt-4 grid gap-3 md:grid-cols-3">@csrf
+                        <label class="text-sm font-semibold">Tarif per hari (Rp)<input name="daily_amount" inputmode="numeric" required placeholder="1.000.000" class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3"></label>
+                        <label class="text-sm font-semibold">Berlaku mulai<input type="date" name="effective_date" value="{{ now()->format('Y-m-d') }}" required class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3"></label>
+                        <label class="text-sm font-semibold">Dasar penetapan<input name="note" required maxlength="1000" class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3"></label>
+                        <button type="submit" class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary md:col-span-3">Ajukan Tarif kepada Pimpinan</button>
+                    </form>
+                    <div class="mt-4 space-y-2">@forelse($editFacility->dailyRates as $rate)<p class="rounded-lg bg-white p-3 text-sm">{{ $rate->effective_date->format('d M Y') }} · Rp {{ number_format((float)$rate->daily_amount, 0, ',', '.') }}/hari · {{ $rate->status }} @if($rate->approved_at) · disahkan {{ $rate->approved_at->format('d M Y H:i') }} @endif</p>@empty<p class="text-sm text-amber-800">Belum ada tarif harian resmi yang disahkan. Invoice tidak dapat diterbitkan.</p>@endforelse</div>
+                </section>
+            @endif
+
             @if($editFacility)
                 <div class="mt-6 grid gap-5 border-t border-outline-variant/50 pt-5 lg:grid-cols-2">
                     <div>

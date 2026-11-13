@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Booking;
 use App\Models\Facility;
+use App\Models\FacilityDailyRate;
 use App\Models\User;
 use App\Notifications\GuestBookingStatusUpdated;
 use App\Notifications\GuestTrackingLink;
@@ -12,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
@@ -28,7 +30,10 @@ class GuestBookingFlowTest extends TestCase
         parent::setUp();
         Storage::fake('local');
         Notification::fake();
+        Mail::fake();
         Role::findOrCreate('bau', 'web');
+        Role::findOrCreate('leadership', 'web');
+        config(['sifora.graha_facility_code' => 'GUEST-HALL']);
         config(['services.midtrans.server_key' => 'test_server_key']);
         Http::fake(['app.sandbox.midtrans.com/*' => Http::response([
             'token' => 'snap-test', 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-test',
@@ -40,13 +45,21 @@ class GuestBookingFlowTest extends TestCase
         $category = (string) Str::uuid();
         DB::table('facility_categories')->insert(['id' => $category, 'name' => 'Gedung']);
 
-        return Facility::create([
+        $facility = Facility::create([
             'facility_category_id' => $category,
             'code' => 'GUEST-HALL', 'name' => 'Guest Hall', 'capacity' => 100,
             'status' => Facility::STATUS_ACTIVE, 'allow_external' => true,
             'requires_payment' => true, 'rental_price' => 125000,
             'opening_time' => '07:00', 'closing_time' => '17:00',
         ]);
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $leader = User::factory()->create(['account_status' => 'active']);
+        FacilityDailyRate::create([
+            'facility_id' => $facility->id, 'daily_amount' => 125000,
+            'effective_date' => now()->subDay()->toDateString(), 'status' => 'approved',
+            'proposed_by' => $bau->id, 'approved_by' => $leader->id, 'approved_at' => now(),
+        ]);
+        return $facility;
     }
 
     private function submit(Facility $facility, string $event = 'Seminar Tamu'): Booking
@@ -84,8 +97,9 @@ class GuestBookingFlowTest extends TestCase
         $this->assertNull($first->user_id);
         Notification::assertSentOnDemand(GuestTrackingLink::class);
         $this->assertSame('submitted', $second->status);
-        $this->assertSame(1, $first->approvals()->count());
+        $this->assertSame(2, $first->approvals()->count());
         $this->assertSame('bau', $first->approvals()->first()->role_name);
+        $this->assertDatabaseHas('booking_approvals', ['booking_id' => $first->id, 'role_name' => 'leadership', 'status' => 'waiting']);
         $this->assertSame(FacilityAvailability::REASON_PENDING,
             FacilityAvailability::reason($facility, $first->start_at, $first->end_at));
         $pdf = $first->documents()->where('document_type', 'application_form')->firstOrFail();
@@ -125,13 +139,18 @@ class GuestBookingFlowTest extends TestCase
         $this->postJson('/approvals/'.$first->approvals()->first()->id.'/process', ['status' => 'approved'])
             ->assertOk();
         $first->refresh();
-        $this->assertSame('awaiting_payment', $first->status);
+        $this->assertSame('under_review', $first->status);
+        $this->assertSame(0, $first->payments()->count());
         Notification::assertSentOnDemand(GuestBookingStatusUpdated::class);
         $this->get(route('guest.track.index', ['kode' => $first->booking_code]))
-            ->assertOk()->assertSee('Disetujui BAU')->assertDontSee('Bayar melalui Midtrans');
+            ->assertOk()->assertSee('Menunggu Wadir II')->assertDontSee('Bayar melalui Midtrans');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($leader)->postJson('/approvals/'.$first->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->assertSame('awaiting_payment', $first->fresh()->status);
         $this->assertSame(FacilityAvailability::REASON_HELD,
             FacilityAvailability::reason($facility, $first->start_at, $first->end_at));
-        $this->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])
+        $this->actingAs($bau)->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])
             ->assertStatus(409);
         $this->assertSame('submitted', $second->fresh()->status);
 
@@ -150,6 +169,7 @@ class GuestBookingFlowTest extends TestCase
         $this->postJson('/midtrans/webhook', $payload)->assertOk();
         $this->assertSame('approved', $first->fresh()->status);
         $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $first->invoices()->firstOrFail()->fresh()->status);
         $this->assertDatabaseHas('booking_documents', ['booking_id' => $first->id, 'document_type' => 'surat_izin']);
         $this->postJson('/midtrans/webhook', $payload)->assertOk();
         $this->assertSame(1, $first->documents()->where('document_type', 'surat_izin')->count());
@@ -162,11 +182,54 @@ class GuestBookingFlowTest extends TestCase
         $bau = User::factory()->create(['account_status' => 'active']);
         $bau->assignRole('bau');
         $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $payment = $booking->payments()->firstOrFail();
         $payment->update(['redirect_url' => null]);
         app(\App\Services\Booking\MidtransSnapService::class)->initiate($payment);
         Http::assertSent(fn ($request) => $request['transaction_details']['gross_amount'] === 125000);
         $this->assertNotNull($payment->fresh()->redirect_url);
+    }
+
+    public function test_wadir_cannot_review_before_bau_and_rejection_never_creates_invoice(): void
+    {
+        $booking = $this->submit($this->facility());
+        $bauApproval = $booking->approvals()->where('role_name', 'bau')->firstOrFail();
+        $wadApproval = $booking->approvals()->where('role_name', 'leadership')->firstOrFail();
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($leader)->get(route('leadership.dashboard'))->assertOk()->assertDontSee($booking->booking_code);
+        $this->actingAs($leader)->get(route('approval.review', $wadApproval))->assertForbidden();
+        $this->postJson('/approvals/'.$wadApproval->id.'/process', ['status' => 'approved'])->assertForbidden();
+        $this->assertSame(0, $booking->payments()->count());
+
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $this->actingAs($bau)->postJson('/approvals/'.$bauApproval->id.'/process', ['status' => 'approved', 'notes' => 'Berkas lengkap.'])->assertOk();
+        $this->assertSame('under_review', $booking->fresh()->status);
+        $this->assertSame(0, $booking->payments()->count());
+        $this->assertDatabaseHas('booking_approvals', ['id' => $wadApproval->id, 'status' => 'pending']);
+
+        $this->actingAs($leader)->get(route('leadership.dashboard'))->assertOk()->assertSee($booking->booking_code);
+        $this->actingAs($leader)->get(route('approval.review', $wadApproval))->assertOk()->assertSee('Berkas lengkap.');
+        $this->postJson('/approvals/'.$wadApproval->id.'/process', ['status' => 'rejected', 'notes' => 'Jadwal belum sesuai.'])->assertOk();
+        $this->assertSame('rejected', $booking->fresh()->status);
+        $this->assertSame(0, $booking->payments()->count());
+        $this->assertDatabaseHas('booking_approvals', ['id' => $wadApproval->id, 'approver_id' => $leader->id, 'status' => 'rejected']);
+        $this->actingAs($leader)->get(route('leadership.dashboard'))->assertOk()->assertSee($booking->booking_code);
+    }
+
+    public function test_old_pending_guest_with_only_bau_step_is_forwarded_to_wadir(): void
+    {
+        $booking = $this->submit($this->facility());
+        $booking->approvals()->where('role_name', 'leadership')->delete();
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->assertSame('under_review', $booking->fresh()->status);
+        $this->assertSame(0, $booking->payments()->count());
+        $this->assertDatabaseHas('booking_approvals', ['booking_id' => $booking->id, 'role_name' => 'leadership', 'status' => 'pending']);
     }
 
     public function test_expired_hold_releases_slot_for_next_pending_guest(): void
@@ -178,13 +241,17 @@ class GuestBookingFlowTest extends TestCase
         $bau->assignRole('bau');
         $this->actingAs($bau);
         $this->postJson('/approvals/'.$first->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($leader)->postJson('/approvals/'.$first->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $first->update(['payment_due_at' => now()->subMinute()]);
         $this->artisan('sarana:maintenance')->assertExitCode(0);
         $this->assertSame('payment_expired', $first->fresh()->status);
         $this->assertSame('expired', $first->payments()->firstOrFail()->status);
         $this->assertSame(FacilityAvailability::REASON_PENDING,
             FacilityAvailability::reason($facility, $second->start_at, $second->end_at));
-        $this->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->actingAs($bau)->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->actingAs($leader)->postJson('/approvals/'.$second->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $this->assertSame('awaiting_payment', $second->fresh()->status);
 
         $payment = $first->payments()->firstOrFail();

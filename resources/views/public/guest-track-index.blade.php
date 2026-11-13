@@ -25,6 +25,19 @@
                 </div>
                 <p id="tracking-help">Contoh: EXT-20261108-ABC123. Gunakan kode dari halaman berhasil atau email pengajuan.</p>
             </form>
+            <form method="POST" action="{{ route('guest.track.renew') }}" class="sf-track-form">
+                @csrf
+                <h2>Minta tautan lacak pribadi</h2>
+                <p>Jika tautan pribadi hilang atau kedaluwarsa, masukkan kode pengajuan dan email PIC yang terdaftar. Tautan sebelumnya akan diganti.</p>
+                <label for="renew-code">Kode pengajuan</label>
+                <input id="renew-code" name="code" value="{{ old('code', $code) }}" placeholder="EXT-20261108-ABC123" maxlength="19" required>
+                <label for="renew-email">Email PIC</label>
+                <input id="renew-email" name="email" type="email" value="{{ old('email') }}" required>
+                <button class="sf-button sf-button-light" type="submit">Kirim tautan baru</button>
+                @error('code')<p role="alert">{{ $message }}</p>@enderror
+                @error('email')<p role="alert">{{ $message }}</p>@enderror
+                @if(session('status'))<p role="status">{{ session('status') }}</p>@endif
+            </form>
 
             @if($searched)
                 @if($booking)
@@ -32,7 +45,7 @@
                         <span class="sf-section-label">Hasil pelacakan</span>
                         <h2 id="tracking-result-title">{{ $booking->booking_code }}</h2>
                         <dl class="sf-guest-review">
-                            <div><dt>Status</dt><dd>{{ match($booking->status) { 'submitted' => 'Menunggu Review BAU', 'under_review' => 'Sedang Direview', 'awaiting_payment' => 'Disetujui BAU · Menunggu Pembayaran', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'payment_expired', 'expired' => 'Pembayaran Kedaluwarsa', 'cancelled' => 'Dibatalkan', default => 'Dalam Proses' } }}</dd></div>
+                            <div><dt>Status</dt><dd>{{ match($booking->status) { 'submitted' => 'Menunggu Review BAU', 'under_review' => 'Diverifikasi BAU · Menunggu Wadir II', 'awaiting_payment' => 'Disetujui Wadir II · Menunggu Pembayaran', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'payment_expired', 'expired' => 'Pembayaran Kedaluwarsa', 'cancelled' => 'Dibatalkan', default => 'Dalam Proses' } }}</dd></div>
                             <div><dt>Fasilitas</dt><dd>{{ $booking->facility?->name ?? 'Fasilitas kampus' }}</dd></div>
                             <div><dt>Jadwal</dt><dd>{{ $booking->start_at?->format('d M Y H:i') }}–{{ $booking->end_at?->format('H:i') }} WIB</dd></div>
                             <div><dt>Diajukan</dt><dd>{{ $booking->submitted_at?->format('d M Y H:i') }} WIB</dd></div>

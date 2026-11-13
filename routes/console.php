@@ -18,6 +18,7 @@ Artisan::command('sarana:maintenance', function () {
             $guest = $locked->applicant_type === 'external' && $locked->user_id === null;
             app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus($locked, $guest ? 'payment_expired' : 'expired', null, 'Tenggat pembayaran berakhir; slot dilepas');
             $locked->payments()->where('status', 'pending')->update(['status' => 'expired']);
+            $locked->invoices()->where('status', 'issued')->update(['status' => 'expired']);
         });
     });
     BookingApproval::with('booking.organization')->where('status', 'pending')->where('deadline_at', '<', now())->where('reminder_count', '<', 3)->where(fn($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<', now()->subHours(24)))->chunkById(100, function ($approvals) {

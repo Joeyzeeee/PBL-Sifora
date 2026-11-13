@@ -40,6 +40,9 @@
             <span>Koneksi data operasional sedang lambat. Silakan muat ulang halaman.</span>
         </div>
     @endif
+    @if($grahaRateIssue)
+        <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert">Tarif harian resmi Graha belum disahkan. Pengajuan dapat ditinjau, tetapi Wadir II tidak dapat menerbitkan invoice sampai tarif berlaku. <a href="{{ route('admin.fasilitas', ['edit' => config('sifora.graha_facility_code')]) }}" class="font-bold underline">Ajukan tarif Graha</a>.</div>
+    @endif
 
     <!-- 5 Real KPI Cards -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

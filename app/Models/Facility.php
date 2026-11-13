@@ -64,6 +64,11 @@ class Facility extends Model
         return $this->hasMany(FacilityBlock::class);
     }
 
+    public function dailyRates(): HasMany
+    {
+        return $this->hasMany(FacilityDailyRate::class);
+    }
+
     public function maintenanceTasks(): HasMany
     {
         return $this->hasMany(MaintenanceTask::class);

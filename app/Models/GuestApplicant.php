@@ -13,12 +13,13 @@ class GuestApplicant extends Model
     protected $fillable = [
         'booking_id', 'name', 'email', 'phone', 'identity_type',
         'identity_number', 'institution_name', 'address',
-        'tracking_token_hash', 'submission_key',
+        'tracking_token_hash', 'tracking_expires_at', 'submission_key', 'email_verified_at',
+        'email_verification_token_hash', 'email_verification_expires_at',
     ];
 
     protected function casts(): array
     {
-        return ['identity_number' => 'encrypted'];
+        return ['identity_number' => 'encrypted', 'tracking_expires_at' => 'datetime', 'email_verified_at' => 'datetime', 'email_verification_expires_at' => 'datetime'];
     }
 
     public function booking(): BelongsTo

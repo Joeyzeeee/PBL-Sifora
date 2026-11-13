@@ -505,7 +505,7 @@ final class FacilityAvailability
     private static function applyHolding(QueryBuilder $query, string $nowIso): void
     {
         $query->whereNotIn('bookings.status', self::RELEASED_STATUSES)
-            ->where(fn (QueryBuilder $w) => $w->whereNotIn('bookings.status', ['submitted', 'under_review'])
+            ->where(fn (QueryBuilder $w) => $w->whereNotIn('bookings.status', ['submitted', 'under_review', 'revision_required'])
                 ->orWhere('bookings.applicant_type', '!=', 'external')
                 ->orWhereNotNull('bookings.user_id'))
             ->where(function (QueryBuilder $w) use ($nowIso) {
@@ -525,7 +525,7 @@ final class FacilityAvailability
                 ? self::REASON_HELD : null;
         }
         if ($booking->applicant_type === 'external' && $booking->user_id === null
-            && in_array($booking->status, ['submitted', 'under_review'], true)) {
+            && in_array($booking->status, ['submitted', 'under_review', 'revision_required'], true)) {
             return self::REASON_PENDING;
         }
 

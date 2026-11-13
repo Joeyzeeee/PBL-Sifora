@@ -61,8 +61,21 @@ class PaymentWebhookController extends Controller
                     || $this->normalizedAmount((string) $grossAmount) !== $this->normalizedAmount((string) $payment->amount)) {
                     return response()->json(['message' => 'Payment amount mismatch'], 422);
                 }
+                if ($payment->status === 'paid' && in_array($transactionStatus, ['settlement', 'capture'], true)) {
+                    return response()->json(['message' => 'Payment already settled'], 200);
+                }
                 $booking = Booking::whereKey($payment->booking_id)->lockForUpdate()->first();
                 $guest = $booking && $booking->applicant_type === 'external' && $booking->user_id === null;
+                $invoice = $guest ? $payment->invoice : null;
+                if ($guest && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)
+                    && (! $invoice || $invoice->status !== 'issued' || (int) $invoice->total !== (int) $payment->amount)) {
+                    return response()->json(['message' => 'Valid invoice required'], 409);
+                }
+                if ($guest && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)
+                    && (! $booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()
+                        || ! $booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists())) {
+                    return response()->json(['message' => 'Approval required before payment'], 409);
+                }
                 $settled = $transactionStatus === 'settlement'
                     || ($transactionStatus === 'capture' && ($payload['fraud_status'] ?? 'accept') === 'accept');
                 $lateSettlement = $settled && $guest
@@ -91,6 +104,7 @@ class PaymentWebhookController extends Controller
                         'fraud_status' => $payload['fraud_status'] ?? null,
                         'paid_at' => now(),
                     ]);
+                    if ($invoice && $invoice->status === 'issued') $invoice->update(['status' => 'expired']);
                     Log::warning('Pembayaran guest diterima setelah hold berakhir; perlu rekonsiliasi manual.', [
                         'order_id' => $orderId, 'booking_id' => $booking->id,
                     ]);
@@ -106,6 +120,7 @@ class PaymentWebhookController extends Controller
                         'fraud_status' => $payload['fraud_status'] ?? null,
                         'paid_at' => now(),
                     ]);
+                    if ($invoice) $invoice->update(['status' => 'paid', 'paid_at' => now()]);
 
                     // Jika pembayaran lunas, update status booking menjadi approved
                     if ($booking && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
@@ -137,6 +152,7 @@ class PaymentWebhookController extends Controller
                         'status' => $transactionStatus === 'expire' ? 'expired' : 'failed',
                         'transaction_id' => $payload['transaction_id'] ?? null,
                     ]);
+                    if ($invoice && $invoice->status === 'issued') $invoice->update(['status' => 'expired']);
                     if ($guest && $booking->status === 'awaiting_payment') {
                         app(BookingWorkflowService::class)->changeStatus($booking, 'payment_expired', null, 'Pembayaran gagal atau kedaluwarsa; slot dilepas.');
                     }

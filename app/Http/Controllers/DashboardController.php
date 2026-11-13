@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\BookingApproval;
 use App\Models\Facility;
+use App\Models\FacilityDailyRate;
 use App\Models\MaintenanceTask;
 use App\Models\Organization;
 use Illuminate\Database\QueryException;
@@ -110,6 +111,7 @@ class DashboardController extends Controller
             'totalBookingsCount' => 0,
             'pendingBookings' => collect(),
             'recentBookings' => collect(),
+            'recentDecisions' => collect(),
             'dbError' => false,
         ];
 
@@ -122,40 +124,42 @@ class DashboardController extends Controller
             $orgIds = $organizations->pluck('id');
 
             if ($orgIds->isNotEmpty()) {
-                $data['pendingReviewsCount'] = Booking::where(function ($query) use ($orgIds) {
-                        $query->whereIn('organization_id', $orgIds)
-                            ->orWhere(function ($partner) use ($orgIds) {
-                                $partner->whereIn('partner_organization_id', $orgIds)
-                                    ->whereHas('approvals', fn ($approval) => $approval->where('role_name', 'advisor')->where('status', 'pending')->whereNotNull('assigned_at'));
-                            });
+                $advisorQueue = Booking::whereNotNull('user_id')
+                    ->where(function ($query) use ($orgIds) {
+                        $query->whereIn('organization_id', $orgIds)->orWhereIn('partner_organization_id', $orgIds);
                     })
                     ->whereIn('status', ['submitted', 'under_review'])
-                    ->count();
+                    ->whereHas('approvals', fn ($approval) => $approval->where('role_name', 'advisor')
+                        ->where('status', 'pending')->whereNotNull('assigned_at'));
+                $data['pendingReviewsCount'] = (clone $advisorQueue)->count();
 
                 $data['approvedBookingsCount'] = Booking::whereIn('organization_id', $orgIds)
+                    ->whereNotNull('user_id')
                     ->where('status', 'approved')
                     ->count();
 
-                $data['totalBookingsCount'] = Booking::whereIn('organization_id', $orgIds)->count();
+                $data['totalBookingsCount'] = Booking::whereIn('organization_id', $orgIds)->whereNotNull('user_id')->count();
 
-                $data['pendingBookings'] = Booking::where(function ($query) use ($orgIds) {
-                        $query->whereIn('organization_id', $orgIds)
-                            ->orWhere(function ($partner) use ($orgIds) {
-                                $partner->whereIn('partner_organization_id', $orgIds)
-                                    ->whereHas('approvals', fn ($approval) => $approval->where('role_name', 'advisor')->where('status', 'pending')->whereNotNull('assigned_at'));
-                            });
-                    })
-                    ->whereIn('status', ['submitted', 'under_review'])
+                $data['pendingBookings'] = (clone $advisorQueue)
                     ->with(['organization:id,name,abbreviation', 'partnerOrganization:id,name,abbreviation', 'facility:id,code,name,location', 'user:id,name,login_id', 'approvals'])
                     ->latest()
                     ->limit(8)
                     ->get();
 
                 $data['recentBookings'] = Booking::whereIn('organization_id', $orgIds)
+                    ->whereNotNull('user_id')
                     ->with(['organization:id,name,abbreviation', 'facility:id,code,name,location', 'user:id,name'])
                     ->latest()
                     ->limit(6)
                     ->get();
+                $data['recentDecisions'] = BookingApproval::where('role_name', 'advisor')
+                    ->where('approver_id', $user->id)->whereIn('status', ['approved', 'rejected', 'revision'])
+                    ->whereHas('booking', fn ($booking) => $booking->whereNotNull('user_id')
+                        ->where(function ($query) use ($orgIds) {
+                            $query->whereIn('organization_id', $orgIds)->orWhereIn('partner_organization_id', $orgIds);
+                        }))
+                    ->with(['booking.facility', 'booking.organization'])
+                    ->latest('decided_at')->limit(6)->get();
             }
         } catch (QueryException $e) {
             report($e);
@@ -180,6 +184,7 @@ class DashboardController extends Controller
             'maintenanceUnassignedCount' => 0,
             'maintenancePendingVerificationCount' => 0,
             'recentQueue' => collect(),
+            'grahaRateIssue' => false,
             'dbError' => false,
         ];
 
@@ -188,8 +193,12 @@ class DashboardController extends Controller
             $data['availableFacilities'] = Facility::where('status', 'available')->count();
             $data['maintenanceFacilities'] = Facility::where('status', '!=', 'available')->count();
             $data['totalBookings'] = Booking::count();
-            $data['pendingBauQueue'] = Booking::whereIn('status', ['submitted', 'under_review', 'awaiting_payment'])->count();
+            $data['pendingBauQueue'] = BookingApproval::where('role_name', 'bau')
+                ->where('status', 'pending')->whereNotNull('assigned_at')->count();
             $data['approvedBookings'] = Booking::where('status', 'approved')->count();
+            $graha = Facility::where('code', config('sifora.graha_facility_code'))->first();
+            $data['grahaRateIssue'] = $graha && ! FacilityDailyRate::where('facility_id', $graha->id)
+                ->where('status', 'approved')->whereDate('effective_date', '<=', now()->toDateString())->exists();
 
             if (Schema::hasTable('maintenance_tasks')) {
                 $data['maintenanceOpenCount'] = MaintenanceTask::query()->open()->count();
@@ -225,42 +234,41 @@ class DashboardController extends Controller
             'totalCampusBookings' => 0,
             'pendingApprovals' => collect(),
             'recentDecisions' => collect(),
+            'pendingGrahaRates' => collect(),
             'dbError' => false,
         ];
 
         try {
             $data['totalCampusBookings'] = Booking::count();
 
-            // Approvals explicitly routed to leadership
             $leadershipApprovals = BookingApproval::where('role_name', 'leadership')
                 ->where('status', 'pending')
-                ->with(['booking.facility', 'booking.organization', 'booking.user'])
+                ->whereNotNull('assigned_at')
+                ->whereHas('booking', fn ($booking) => $booking->whereIn('status', ['submitted', 'under_review'])
+                    ->where(function ($query) {
+                        $query->whereNotNull('user_id')->orWhereHas('approvals', fn ($bau) => $bau
+                            ->where('role_name', 'bau')->where('status', 'approved'));
+                    }))
+                ->with(['booking.facility', 'booking.organization', 'booking.user', 'booking.guestApplicant'])
                 ->latest()
                 ->get();
 
             $data['pendingLeadershipCount'] = $leadershipApprovals->count();
             $data['pendingApprovals'] = $leadershipApprovals;
 
-            // If no specific workflow approvals exist yet, show under_review bookings
-            if ($leadershipApprovals->isEmpty()) {
-                $underReview = Booking::where('status', 'under_review')
-                    ->with(['facility', 'organization', 'user'])
-                    ->latest()
-                    ->limit(6)
-                    ->get();
-                $data['pendingApprovals'] = $underReview;
-                $data['pendingLeadershipCount'] = $underReview->count();
-            }
-
-            $data['decidedCount'] = Booking::whereIn('status', ['approved', 'rejected'])
-                ->where('updated_at', '>=', now()->startOfMonth())
-                ->count();
-
-            $data['recentDecisions'] = Booking::whereIn('status', ['approved', 'rejected'])
-                ->with(['facility', 'organization', 'user'])
-                ->latest('updated_at')
+            $ownDecisions = BookingApproval::where('role_name', 'leadership')->where('approver_id', $user->id)
+                ->whereIn('status', ['approved', 'rejected']);
+            $data['decidedCount'] = (clone $ownDecisions)->where('status', 'approved')
+                ->where('decided_at', '>=', now()->startOfMonth())->count();
+            $data['rejectedCount'] = (clone $ownDecisions)->where('status', 'rejected')
+                ->where('decided_at', '>=', now()->startOfMonth())->count();
+            $data['recentDecisions'] = $ownDecisions->with(['booking.facility', 'booking.organization', 'booking.guestApplicant'])
+                ->latest('decided_at')
                 ->limit(6)
                 ->get();
+            $data['pendingGrahaRates'] = FacilityDailyRate::where('status', 'pending')
+                ->whereHas('facility', fn ($facility) => $facility->where('code', config('sifora.graha_facility_code')))
+                ->with(['facility', 'proposer'])->orderBy('created_at')->get();
         } catch (QueryException $e) {
             report($e);
             $data['dbError'] = true;

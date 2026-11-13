@@ -116,7 +116,20 @@
 @elseif($activeTab === 'application')
     <x-admin.panel title="Form Permohonan PDF"><div class="p-5">@if($form = $booking->documents->where('document_type', 'application_form')->last())<a class="font-bold text-secondary" href="{{ route('booking.documents.download', $form) }}">Unduh Form Permohonan {{ $booking->booking_code }}</a>@else<p>PDF permohonan belum tersedia.</p>@endif</div></x-admin.panel>
 @elseif($activeTab === 'payment')
-    <x-admin.panel title="Pembayaran"><div class="space-y-2 p-5"><p>Nominal: Rp {{ number_format((float)$booking->price_amount, 0, ',', '.') }}</p><p>Batas bayar: {{ $booking->payment_due_at?->format('d M Y H:i') ?? 'Belum dimulai' }} WIB</p><p>Status: {{ match($booking->payments->last()?->status) { 'pending' => 'Menunggu pembayaran', 'paid' => 'Lunas', 'paid_late' => 'Dibayar setelah tenggat — perlu rekonsiliasi', 'expired' => 'Kedaluwarsa', 'failed' => 'Gagal', default => 'Belum ada tagihan' } }}</p></div></x-admin.panel>
+    <x-admin.panel title="Pembayaran & Invoice"><div class="space-y-4 p-5">
+        @if($invoice = $booking->invoices->first())
+            <p><strong>{{ $invoice->invoice_number }}</strong> · {{ $invoice->billable_days }} hari × Rp {{ number_format((float)$invoice->daily_rate, 0, ',', '.') }} = <strong>Rp {{ number_format((float)$invoice->total, 0, ',', '.') }}</strong></p>
+            <p>Status invoice: {{ $invoice->status }} · Pembayaran: {{ $invoice->payment?->status ?? 'belum tersedia' }} · Batas: {{ $invoice->due_at?->format('d M Y H:i') }} WIB</p>
+            <p>Status email: {{ $invoice->email_status }} @if($invoice->email_sent_at) · {{ $invoice->email_sent_at->format('d M Y H:i') }} WIB @endif</p>
+            @if($invoice->email_status === 'waiting_verification')<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pemohon belum membuka tautan verifikasi email. Invoice tetap tersimpan dan email tagihan akan dikirim setelah alamat diverifikasi.</p>@endif
+            @if($invoice->email_status === 'failed')<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pengiriman email gagal: {{ $invoice->email_error }}</p>@endif
+            @if($invoice->status === 'issued' && $invoice->email_status === 'failed')<form method="POST" action="{{ route('admin.invoices.resend', $invoice) }}">@csrf<button class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary">Kirim Ulang Email Invoice</button></form>@endif
+            @if($invoice->status === 'issued' && !in_array($invoice->payment?->status, ['paid', 'paid_late'], true))<form method="POST" action="{{ route('admin.invoices.void', $invoice) }}" onsubmit="return confirm('Batalkan invoice ini?')" class="flex flex-wrap gap-2"><input name="reason" required minlength="10" maxlength="1000" placeholder="Alasan pembatalan" class="rounded-xl border border-outline-variant px-3 py-2 text-sm"><button class="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white">Batalkan Invoice</button></form>@endif
+        @else
+            <p>Belum ada invoice. Tagihan hanya diterbitkan setelah verifikasi BAU dan persetujuan Wadir II.</p>
+            @if($booking->guestApplicant && $booking->facility?->code === config('sifora.graha_facility_code'))<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pastikan tarif harian resmi Graha telah disahkan Wadir II sebelum memutuskan tahap akhir.</p>@endif
+        @endif
+    </div></x-admin.panel>
 @else
     <div class="grid gap-5 lg:grid-cols-2">
         <x-admin.panel title="Riwayat Status" description="Perubahan status pengajuan yang tercatat.">
