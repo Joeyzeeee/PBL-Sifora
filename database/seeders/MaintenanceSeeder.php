@@ -16,10 +16,9 @@ class MaintenanceSeeder extends Seeder
 {
     public function run(): void
     {
-        if (! app()->environment(['local', 'testing'])) {
-            $this->command?->warn('Maintenance seeder hanya dijalankan pada environment local/testing.');
-
-            return;
+        if (! app()->environment('testing') || \Illuminate\Support\Facades\DB::connection()->getDriverName() !== 'sqlite'
+            || \Illuminate\Support\Facades\DB::connection()->getDatabaseName() !== ':memory:') {
+            throw new \RuntimeException('MaintenanceSeeder hanya untuk automated test pada SQLite :memory:. Data petugas operasional dimasukkan melalui dashboard BAU.');
         }
 
         if (! Schema::hasTable('maintenance_staff') || ! Schema::hasTable('maintenance_shifts')) {

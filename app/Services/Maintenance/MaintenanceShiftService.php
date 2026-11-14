@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\MaintenanceShift;
 use App\Models\MaintenanceShiftHistory;
 use App\Models\MaintenanceTaskAssignment;
+use App\Models\MaintenanceStaff;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -146,6 +147,9 @@ class MaintenanceShiftService
     public function createShift(array $data, User $actor, string $reason = 'Penjadwalan piket baru oleh BAU'): MaintenanceShift
     {
         return DB::transaction(function () use ($data, $actor, $reason): MaintenanceShift {
+            if (! MaintenanceStaff::active()->whereKey($data['maintenance_staff_id'])->exists()) {
+                throw ValidationException::withMessages(['maintenance_staff_id' => ['Pilih petugas yang masih aktif.']]);
+            }
             [$windowStart, $windowEnd] = $this->resolveWindow(
                 $data['shift_date'],
                 $data['start_time'],
@@ -198,6 +202,9 @@ class MaintenanceShiftService
             $status = $data['status'] ?? $locked->status;
 
             if ($status === 'scheduled') {
+                if (! MaintenanceStaff::active()->whereKey($staffId)->exists()) {
+                    throw ValidationException::withMessages(['maintenance_staff_id' => ['Petugas yang tidak aktif tidak dapat dijadwalkan.']]);
+                }
                 [$windowStart, $windowEnd] = $this->resolveWindow($shiftDate, $startTime, $endTime);
                 $conflict = $this->detectStaffConflict($staffId, $windowStart, $windowEnd, $locked->id);
                 if ($conflict) {

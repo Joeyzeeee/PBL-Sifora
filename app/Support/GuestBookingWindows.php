@@ -7,12 +7,22 @@ use Illuminate\Validation\ValidationException;
 
 final class GuestBookingWindows
 {
+    public static function minimumBookingDate(): string
+    {
+        return CarbonImmutable::now(config('app.timezone', 'Asia/Jakarta'))->startOfDay()->addDays(7)->toDateString();
+    }
+
     /** @return list<array{start: CarbonImmutable, end: CarbonImmutable}> */
     public static function fromInput(array $data): array
     {
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $first = CarbonImmutable::createFromFormat('!Y-m-d', $data['booking_date'], $timezone);
         $last = CarbonImmutable::createFromFormat('!Y-m-d', $data['end_date'] ?? $data['booking_date'], $timezone);
+        if ($first->toDateString() < self::minimumBookingDate()) {
+            throw ValidationException::withMessages([
+                'booking_date' => 'Pengajuan eksternal harus dilakukan minimal H-7. Pilih tanggal '.self::minimumBookingDate().' atau sesudahnya.',
+            ]);
+        }
         $count = $first->diffInDays($last) + 1;
         if ($last->lessThan($first) || $count > 30) {
             throw ValidationException::withMessages(['end_date' => 'Rentang penggunaan harus 1 sampai 30 hari.']);

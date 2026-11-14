@@ -41,7 +41,14 @@ Route::get('/fasilitas/{facility?}', [SiforaController::class, 'fasilitasShow'])
     ->name('fasilitas.show');
 
 // routes/public.php
-Route::view('/verifikasi', 'sifora.verifikasi')->name('verifikasi');
+Route::get('/verifikasi', function (\Illuminate\Http\Request $request) {
+    $token = $request->query('token');
+    if ($token !== null) {
+        abort_unless(is_string($token) && preg_match('/^[A-Za-z0-9]{32,64}$/D', $token), 422);
+        return redirect()->route('document.verify', $token);
+    }
+    return view('public.document-verification');
+})->name('verifikasi');
 
 Route::prefix('/laporan-maintenance')->name('maintenance.public.')->group(function () {
     Route::get('/', [PublicMaintenanceController::class, 'index'])->name('index');

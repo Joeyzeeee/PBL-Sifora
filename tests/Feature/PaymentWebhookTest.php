@@ -22,8 +22,11 @@ class PaymentWebhookTest extends TestCase
         Role::findOrCreate('student', 'web');
         Role::findOrCreate('bau', 'web');
 
-        // Paksa set config server key untuk testing agar konsisten
-        config(['services.midtrans.server_key' => 'test_server_key']);
+        // API Snap dan signature webhook memakai secret terpisah.
+        config([
+            'services.midtrans.server_key' => 'test_server_key',
+            'services.midtrans.signature_secret_key' => 'test_signature_secret_key',
+        ]);
     }
 
     public function test_payment_webhook_settlement_berhasil_memproses_pembayaran()
@@ -44,7 +47,8 @@ class PaymentWebhookTest extends TestCase
             'code' => 'FAC-' . strtoupper(Str::random(5)),
             'name' => 'Fac-Test',
             'capacity' => 10, 
-            'rental_price' => 100000.00
+            'rental_price' => 100000.00,
+            'maintenance_duration_minutes' => 60,
         ]);
 
         $orgId = (string) Str::uuid();
@@ -82,8 +86,8 @@ class PaymentWebhookTest extends TestCase
             'payment_phase' => 'full',
         ]);
 
-        // 2. Ambil server key dari config yang sudah kita set seragam
-        $serverKey = config('services.midtrans.server_key');
+        // 2. Ambil secret khusus signature webhook.
+        $serverKey = config('services.midtrans.signature_secret_key');
         $statusCode = '200';
         $grossAmount = '100000.00';
         
@@ -101,6 +105,32 @@ class PaymentWebhookTest extends TestCase
             'payment_type' => 'bank_transfer',
             'fraud_status' => 'accept',
         ];
+
+        // Semua probe berikut berjalan di SQLite :memory:; tidak mengubah
+        // pembayaran lokal dan memastikan notifikasi tak sah tidak melunasi.
+        $apiKeySignature = hash('sha512', $orderId.$statusCode.$grossAmount.config('services.midtrans.server_key'));
+        $this->postJson('/midtrans/webhook', array_replace($payload, ['signature_key' => $apiKeySignature]))
+            ->assertStatus(403);
+        $this->postJson('/midtrans/webhook', array_replace($payload, ['signature_key' => str_repeat('0', 128)]))
+            ->assertStatus(403);
+        $unknownOrder = array_replace($payload, ['order_id' => 'ORDER-NOT-FOUND']);
+        $unknownOrder['signature_key'] = hash('sha512', $unknownOrder['order_id'].$statusCode.$grossAmount.$serverKey);
+        $this->postJson('/midtrans/webhook', $unknownOrder)->assertStatus(404);
+        $wrongAmount = array_replace($payload, ['gross_amount' => '1.00']);
+        $wrongAmount['signature_key'] = hash('sha512', $orderId.$statusCode.'1.00'.$serverKey);
+        $this->postJson('/midtrans/webhook', $wrongAmount)->assertStatus(422);
+        $this->postJson('/midtrans/webhook', array_replace($payload, ['transaction_status' => 'unknown']))
+            ->assertStatus(422);
+        $this->assertDatabaseCount('payment_webhook_events', 0);
+
+        $notSuccessful = array_replace($payload, ['status_code' => '201']);
+        $notSuccessful['signature_key'] = hash('sha512', $orderId.'201'.$grossAmount.$serverKey);
+        $this->postJson('/midtrans/webhook', $notSuccessful)->assertOk();
+        $this->assertSame('pending', Payment::findOrFail($paymentId)->status);
+
+        $fraudReview = array_replace($payload, ['transaction_status' => 'capture', 'fraud_status' => 'challenge']);
+        $this->postJson('/midtrans/webhook', $fraudReview)->assertOk();
+        $this->assertSame('pending', Payment::findOrFail($paymentId)->status);
 
         // 4. Kirim POST request ke endpoint webhook
         $response = $this->postJson('/midtrans/webhook', $payload);

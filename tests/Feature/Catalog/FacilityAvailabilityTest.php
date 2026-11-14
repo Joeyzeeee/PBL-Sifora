@@ -47,6 +47,10 @@ class FacilityAvailabilityTest extends CatalogTestCase
         $this->assertSame(FacilityAvailability::REASON_BOOKED, FacilityAvailability::reason($facility, $this->at(10, 30), $this->at(11, 30)));
         $this->assertSame(FacilityAvailability::REASON_CLOSED_HOURS, FacilityAvailability::reason($facility, $this->at(21), $this->at(22)));
         $this->assertNull(FacilityAvailability::reason($facility, $this->at(13), $this->at(14)));
+        $this->assertNull(FacilityAvailability::reason($facility, $this->at(10)->addDay(), $this->at(11)->addDay()));
+
+        $facility->update(['status' => 'inactive']);
+        $this->assertSame(FacilityAvailability::REASON_INACTIVE, FacilityAvailability::reason($facility->fresh(), $this->at(13), $this->at(14)));
     }
 
     public function test_status_map_reports_open_in_use_blocked_and_closed(): void

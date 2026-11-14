@@ -49,7 +49,8 @@ class ApprovalTest extends TestCase
             'code' => 'FAC-' . strtoupper(Str::random(5)), 
             'name' => 'Fac-Test',
             'capacity' => 10, 
-            'rental_price' => 0
+            'rental_price' => 0,
+            'maintenance_duration_minutes' => 60,
         ]);
 
         // 3. Insert Organisasi

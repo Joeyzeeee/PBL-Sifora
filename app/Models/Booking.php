@@ -128,7 +128,7 @@ class Booking extends Model
 
     public function isCancellable(): bool
     {
-        return ! in_array($this->status, ['cancelled', 'completed', 'rejected'], true);
+        return ! in_array($this->status, ['cancelled', 'completed', 'rejected', 'expired', 'payment_expired'], true);
     }
 }
 

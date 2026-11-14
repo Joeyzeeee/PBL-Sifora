@@ -74,9 +74,9 @@ class SiforaController
             '2. Lengkapi formulir bertahap, periksa ringkasan, lalu kirim.',
             '3. Simpan PDF permohonan yang dibuat setelah pengajuan terkirim.',
             '4. Pantau proses persetujuan pada halaman Lacak Pengajuan.',
-            '5. Surat Izin diterbitkan setelah seluruh tahap disetujui.',
+            '5. Surat Izin tersedia setelah seluruh persetujuan dan pembayaran wajib selesai.',
             '',
-            'Pihak eksternal tamu: BAU meninjau, kemudian pembayaran jika berbayar.',
+            'Pihak eksternal tamu: BAU meninjau, Wadir II memutuskan, lalu invoice dan pembayaran jika berbayar.',
             'Alur akun internal mengikuti tahapan persetujuan internal yang berlaku.',
             'Tarif dan syarat khusus mengikuti informasi fasilitas serta keputusan kampus.',
         ]);

@@ -79,14 +79,14 @@ class Facility extends Model
         return $this->hasMany(MaintenanceShift::class);
     }
 
-    public function effectiveHandoverMinutes(): int
+    public function effectiveHandoverMinutes(): ?int
     {
-        return $this->handover_minutes ?? (int) config('maintenance.default_handover_minutes', 60);
+        return $this->handover_minutes;
     }
 
-    public function effectiveMaintenanceDurationMinutes(): int
+    public function effectiveMaintenanceDurationMinutes(): ?int
     {
-        return $this->maintenance_duration_minutes ?? (int) config('maintenance.default_duration_minutes', 120);
+        return $this->maintenance_duration_minutes;
     }
 
     /** @return array<int, array<string, string>> */

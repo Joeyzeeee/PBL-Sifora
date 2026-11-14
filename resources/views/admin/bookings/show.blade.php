@@ -127,6 +127,9 @@
             @if($invoice->status === 'issued' && !in_array($invoice->payment?->status, ['paid', 'paid_late'], true))<form method="POST" action="{{ route('admin.invoices.void', $invoice) }}" onsubmit="return confirm('Batalkan invoice ini?')" class="flex flex-wrap gap-2"><input name="reason" required minlength="10" maxlength="1000" placeholder="Alasan pembatalan" class="rounded-xl border border-outline-variant px-3 py-2 text-sm"><button class="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white">Batalkan Invoice</button></form>@endif
         @else
             <p>Belum ada invoice. Tagihan hanya diterbitkan setelah verifikasi BAU dan persetujuan Wadir II.</p>
+            @if($booking->guestApplicant && $booking->facility?->code === config('sifora.graha_facility_code') && $booking->status === 'awaiting_payment' && $booking->payment_due_at?->isFuture() && $booking->payments->isEmpty() && $booking->approvals->where('role_name', 'bau')->where('status', 'approved')->isNotEmpty() && $booking->approvals->where('role_name', 'leadership')->where('status', 'approved')->isNotEmpty())
+                <form method="POST" action="{{ route('admin.invoices.recover', $booking) }}" onsubmit="return confirm('Terbitkan invoice untuk pengajuan lama ini? Pastikan jadwal dan persetujuan sudah benar.')">@csrf<button class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary">Pulihkan Invoice yang Hilang</button></form>
+            @endif
             @if($booking->guestApplicant && $booking->facility?->code === config('sifora.graha_facility_code'))<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pastikan tarif harian resmi Graha telah disahkan Wadir II sebelum memutuskan tahap akhir.</p>@endif
         @endif
     </div></x-admin.panel>

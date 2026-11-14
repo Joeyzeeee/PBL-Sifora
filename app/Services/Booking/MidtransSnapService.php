@@ -3,6 +3,7 @@
 namespace App\Services\Booking;
 
 use App\Models\Payment;
+use App\Support\MidtransEnvironment;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
@@ -14,6 +15,7 @@ class MidtransSnapService
         if (! $serverKey) {
             throw new \RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
         }
+        MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
 
         return DB::transaction(function () use ($payment, $serverKey): Payment {
             $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
@@ -34,8 +36,15 @@ class MidtransSnapService
 
             $base = config('services.midtrans.production')
                 ? 'https://app.midtrans.com' : 'https://app.sandbox.midtrans.com';
-            $response = Http::timeout(15)->withBasicAuth($serverKey, '')
-                ->acceptJson()->post($base.'/snap/v1/transactions', [
+            $request = Http::timeout(15)->withBasicAuth($serverKey, '')->acceptJson();
+            if ($bundle = config('services.midtrans.ca_bundle')) {
+                $path = preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $bundle) ? $bundle : base_path($bundle);
+                if (! is_file($path) || ! is_readable($path)) {
+                    throw new \RuntimeException('CA bundle Midtrans tidak ditemukan. Periksa MIDTRANS_CA_BUNDLE.');
+                }
+                $request = $request->withOptions(['verify' => $path]);
+            }
+            $response = $request->post($base.'/snap/v1/transactions', [
                     'transaction_details' => [
                         'order_id' => $payment->order_id,
                         'gross_amount' => (int) $payment->amount,

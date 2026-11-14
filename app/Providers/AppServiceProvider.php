@@ -37,7 +37,7 @@ class AppServiceProvider extends ServiceProvider
 
         if (request()->is('fasilitas')) {
         Log::info('SIFORA Query Detail', [
-            'page' => request()->path(),
+            'route' => request()->route()?->getName() ?? 'unmatched',
             'query_number' => $count,
             'duration_ms' => round($query->time, 2),
             'sql' => $query->sql,
@@ -47,7 +47,7 @@ class AppServiceProvider extends ServiceProvider
 
     app()->terminating(function () use (&$count, &$totalMs) {
         Log::info('SIFORA Performance', [
-            'page' => request()->path(),
+            'route' => request()->route()?->getName() ?? 'unmatched',
             'query_count' => $count,
             'total_query_ms' => round($totalMs, 2),
         ]);

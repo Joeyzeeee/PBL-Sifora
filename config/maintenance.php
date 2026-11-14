@@ -6,20 +6,17 @@ return [
     | Konfigurasi Modul Operasional & Maintenance SIFORA
     |--------------------------------------------------------------------------
     |
-    | Nilai default bersifat fleksibel dan dapat dioverride per fasilitas di
-    | tabel `facilities` (kolom handover_minutes & maintenance_duration_minutes)
-    | maupun melalui environment variables sambil menunggu kebijakan final kampus.
+    | Durasi maintenance wajib diatur pada setiap fasilitas melalui dashboard
+    | BAU. Tidak ada durasi pengganti global untuk konfirmasi booking.
     |
     */
 
-    'default_handover_minutes' => (int) env('MAINTENANCE_HANDOVER_MINUTES', 60),
+    // Tugas maintenance baru dijadwalkan setelah booking benar-benar approved.
+    // Slot awaiting_payment tetap ditahan oleh pemeriksaan ketersediaan booking.
+    'schedule_on_awaiting_payment' => false,
 
-    'default_duration_minutes' => (int) env('MAINTENANCE_DURATION_MINUTES', 120),
-
-    // Jika true, slot peminjaman yang sudah dikonfirmasi ke tahap awaiting_payment
-    // juga ikut memesan jadwal maintenance agar bentrokan terbaca sejak awal.
-    // Bila pembayaran gagal/kedaluwarsa, tugas maintenance unstarted otomatis dibatalkan.
-    'schedule_on_awaiting_payment' => (bool) env('MAINTENANCE_SCHEDULE_ON_HOLD', true),
+    // MVP: tugas otomatis hanya membuat blokir waktu, tanpa penugasan petugas.
+    'auto_assign_staff' => false,
 
     // Masa berlaku tautan akses tugas tanpa login untuk petugas maintenance.
     'token_ttl_days' => (int) env('MAINTENANCE_TOKEN_TTL_DAYS', 7),

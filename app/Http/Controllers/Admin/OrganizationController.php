@@ -1,0 +1,91 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Organization;
+use App\Models\OrganizationMember;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class OrganizationController extends Controller
+{
+    public function index()
+    {
+        return view('admin.organizations.index', [
+            'organizations' => Organization::with(['advisor', 'members.user'])->orderBy('name')->get(),
+            'advisors' => User::role('advisor')->where('account_status', 'active')->orderBy('name')->get(),
+            'students' => User::role('student')->where('account_status', 'active')->orderBy('name')->get(),
+        ]);
+    }
+
+    public function store(Request $request)
+    {
+        $data = $this->validatedOrganization($request);
+        Organization::create($data);
+
+        return back()->with('status', 'Organisasi berhasil ditambahkan.');
+    }
+
+    public function update(Request $request, Organization $organization)
+    {
+        $organization->update($this->validatedOrganization($request));
+
+        return back()->with('status', 'Organisasi berhasil diperbarui.');
+    }
+
+    public function storeMember(Request $request, Organization $organization)
+    {
+        $data = $request->validate([
+            'user_id' => ['required', 'uuid', 'exists:users,id'],
+            'position' => ['required', 'string', 'max:100'],
+        ]);
+        $student = User::role('student')->where('account_status', 'active')->find($data['user_id']);
+        if (! $student) {
+            throw ValidationException::withMessages(['user_id' => 'Pilih mahasiswa aktif.']);
+        }
+
+        DB::transaction(function () use ($organization, $student, $data): void {
+            $member = OrganizationMember::where('organization_id', $organization->id)
+                ->where('user_id', $student->id)->lockForUpdate()->first();
+            if ($member) {
+                $member->update(['position' => $data['position'], 'is_active' => true]);
+            } else {
+                OrganizationMember::create([
+                    'organization_id' => $organization->id, 'user_id' => $student->id,
+                    'position' => $data['position'], 'is_active' => true,
+                ]);
+            }
+        });
+
+        return back()->with('status', 'Keanggotaan berhasil disimpan.');
+    }
+
+    public function deactivateMember(Organization $organization, OrganizationMember $member)
+    {
+        abort_unless($member->organization_id === $organization->id, 404);
+        $member->update(['is_active' => false]);
+
+        return back()->with('status', 'Keanggotaan dinonaktifkan.');
+    }
+
+    private function validatedOrganization(Request $request): array
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'abbreviation' => ['nullable', 'string', 'max:40'],
+            'type' => ['required', Rule::in(['student_organization', 'student_activity_unit'])],
+            'advisor_user_id' => ['nullable', 'uuid', 'exists:users,id'],
+            'is_active' => ['required', 'boolean'],
+        ]);
+        if (! empty($data['advisor_user_id']) && ! User::role('advisor')
+            ->where('account_status', 'active')->whereKey($data['advisor_user_id'])->exists()) {
+            throw ValidationException::withMessages(['advisor_user_id' => 'Pilih dosen pembina aktif.']);
+        }
+
+        return $data;
+    }
+}

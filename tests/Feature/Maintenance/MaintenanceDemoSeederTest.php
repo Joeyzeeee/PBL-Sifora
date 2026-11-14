@@ -98,6 +98,7 @@ class MaintenanceDemoSeederTest extends TestCase
             ->where('review_status', 'repair_required')->count());
 
         $pending = $tasks->firstWhere('status', 'pending_verification');
+        $this->travelTo($pending->scheduled_end_at->copy()->addMinute());
         $verified = app(MaintenanceVerificationService::class)
             ->verifyAndMarkReady($pending, $this->bau, 'Laporan demo diverifikasi.');
         $this->assertSame('completed', $verified->status);
@@ -123,7 +124,7 @@ class MaintenanceDemoSeederTest extends TestCase
             (new MaintenanceDemoSeeder)->run();
             $this->fail('Seeder harus menolak environment production.');
         } catch (\RuntimeException $exception) {
-            $this->assertStringContainsString('local/testing', $exception->getMessage());
+            $this->assertStringContainsString('SQLite :memory:', $exception->getMessage());
             $this->assertSame(0, MaintenanceStaff::count());
         } finally {
             app()->instance('env', $original);

@@ -183,6 +183,8 @@ class DashboardController extends Controller
             'maintenanceOpenCount' => 0,
             'maintenanceUnassignedCount' => 0,
             'maintenancePendingVerificationCount' => 0,
+            'maintenanceNeedsBauCount' => 0,
+            'missingMaintenanceConfigCount' => 0,
             'recentQueue' => collect(),
             'grahaRateIssue' => false,
             'dbError' => false,
@@ -192,6 +194,7 @@ class DashboardController extends Controller
             $data['totalFacilities'] = Facility::count();
             $data['availableFacilities'] = Facility::where('status', 'available')->count();
             $data['maintenanceFacilities'] = Facility::where('status', '!=', 'available')->count();
+            $data['missingMaintenanceConfigCount'] = Facility::query()->active()->whereNull('maintenance_duration_minutes')->count();
             $data['totalBookings'] = Booking::count();
             $data['pendingBauQueue'] = BookingApproval::where('role_name', 'bau')
                 ->where('status', 'pending')->whereNotNull('assigned_at')->count();
@@ -209,6 +212,8 @@ class DashboardController extends Controller
                 $data['maintenancePendingVerificationCount'] = MaintenanceTask::query()
                     ->where('status', 'pending_verification')
                     ->count();
+                $data['maintenanceNeedsBauCount'] = MaintenanceTask::query()->open()
+                    ->where('scheduled_end_at', '<=', now())->count();
             }
 
             $data['recentQueue'] = Booking::with([

@@ -184,22 +184,14 @@ class MaintenanceDemoSeeder extends Seeder
 
     private function assertSafeDatabase(): void
     {
-        if (! app()->environment(['local', 'testing'])) {
-            throw new RuntimeException('MaintenanceDemoSeeder hanya boleh dijalankan pada environment local/testing.');
-        }
-
         $connection = DB::connection();
         $driver = $connection->getDriverName();
         $database = $connection->getDatabaseName();
-        $host = $connection->getConfig('host');
 
         if (app()->environment('testing') && $driver === 'sqlite' && $database === ':memory:') {
             return;
         }
 
-        if (! app()->environment('local') || $driver !== 'pgsql'
-            || $database !== 'sifora_dev' || $host !== '127.0.0.1') {
-            throw new RuntimeException('MaintenanceDemoSeeder hanya boleh memakai PostgreSQL local sifora_dev pada 127.0.0.1 (atau SQLite :memory: saat testing).');
-        }
+        throw new RuntimeException('MaintenanceDemoSeeder hanya untuk automated test pada SQLite :memory:. Data operasional dimasukkan melalui website.');
     }
 }

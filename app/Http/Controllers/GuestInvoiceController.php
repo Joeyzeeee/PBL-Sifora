@@ -4,9 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Jobs\SendGuestInvoiceEmail;
 use App\Models\ActivityLog;
+use App\Models\Booking;
 use App\Models\RentalInvoice;
 use App\Services\Booking\BookingWorkflowService;
+use App\Services\Booking\GrahaInvoiceService;
 use App\Services\Booking\MidtransSnapService;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +51,12 @@ class GuestInvoiceController extends Controller
             && $invoice->booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists(), 409);
         try {
             $gateway->initiate($invoice->payment);
+        } catch (RequestException $exception) {
+            report($exception);
+            if ($exception->response->status() === 401) {
+                return back()->withErrors(['payment' => 'Midtrans menolak autentikasi pembayaran. Tagihan Anda belum dibayar; hubungi BAU untuk memeriksa Server Key Sandbox.']);
+            }
+            return back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia. Coba lagi atau hubungi BAU.']);
         } catch (\Throwable $exception) {
             report($exception);
             return back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia. Coba lagi atau hubungi BAU.']);
@@ -68,6 +77,35 @@ class GuestInvoiceController extends Controller
             return back()->withErrors(['email' => 'Pengiriman ulang belum berhasil. Invoice tetap tersimpan.']);
         }
         return back()->with('status', 'Pengiriman ulang email invoice dijadwalkan.');
+    }
+
+    public function recover(Booking $booking, GrahaInvoiceService $issuer): RedirectResponse
+    {
+        DB::transaction(function () use ($booking, $issuer): void {
+            $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            abort_unless($booking->user_id === null && $booking->applicant_type === 'external'
+                && $booking->facility?->code === config('sifora.graha_facility_code')
+                && $booking->status === 'awaiting_payment' && $booking->payment_due_at?->isFuture()
+                && ! $booking->invoices()->exists() && ! $booking->payments()->exists(), 409);
+
+            $bau = $booking->approvals()->where('role_name', 'bau')->orderByDesc('step_order')->first();
+            $wad = $booking->approvals()->where('role_name', 'leadership')->orderByDesc('step_order')->first();
+            abort_unless($bau?->status === 'approved' && $wad?->status === 'approved'
+                && $wad->step_order > $bau->step_order && $wad->approver_id, 409);
+
+            $invoice = $issuer->issue($booking, $wad, recovery: true);
+            $booking->update(['price_amount' => $invoice->total, 'payment_due_at' => $invoice->due_at]);
+            ActivityLog::create([
+                'user_id' => request()->user()->id,
+                'action' => 'invoice.recovered',
+                'subject_type' => RentalInvoice::class,
+                'subject_id' => $invoice->id,
+                'description' => 'Invoice lama yang hilang diterbitkan ulang melalui tindakan BAU.',
+                'ip_address' => request()->ip(),
+            ]);
+        });
+
+        return back()->with('status', 'Invoice diterbitkan dari pengajuan lama. Verifikasi tagihan dan status email sebelum menghubungi pemohon.');
     }
 
     public function void(Request $request, RentalInvoice $invoice): RedirectResponse

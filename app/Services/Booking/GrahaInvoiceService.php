@@ -16,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 class GrahaInvoiceService
 {
     /** Dipanggil di dalam transaksi keputusan Wadir II. */
-    public function issue(Booking $booking, BookingApproval $approval): RentalInvoice
+    public function issue(Booking $booking, BookingApproval $approval, bool $recovery = false): RentalInvoice
     {
         $existing = RentalInvoice::where('approval_id', $approval->id)->first();
         if ($existing) {
@@ -26,7 +26,7 @@ class GrahaInvoiceService
         $booking->loadMissing('facility');
         if ($booking->user_id !== null || $booking->applicant_type !== 'external'
             || $booking->facility?->code !== config('sifora.graha_facility_code')
-            || $booking->status !== 'under_review'
+            || ! in_array($booking->status, $recovery ? ['awaiting_payment'] : ['under_review'], true)
             || $booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->doesntExist()
             || $approval->role_name !== 'leadership' || $approval->status !== 'approved') {
             throw ValidationException::withMessages(['invoice' => 'Pengajuan belum memenuhi syarat penerbitan invoice Graha.']);

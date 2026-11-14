@@ -30,12 +30,7 @@ class MaintenanceSchedulingService
      */
     public function scheduleForBooking(Booking $booking, ?User $actor = null): array
     {
-        $eligibleStatuses = ['approved'];
-        if (config('maintenance.schedule_on_awaiting_payment', true)) {
-            $eligibleStatuses[] = 'awaiting_payment';
-        }
-
-        if (! in_array($booking->status, $eligibleStatuses, true)) {
+        if ($booking->status !== 'approved') {
             return ['tasks' => [], 'tokens' => []];
         }
 
@@ -63,9 +58,6 @@ class MaintenanceSchedulingService
                     'end_at' => CarbonImmutable::instance($lockedBooking->end_at),
                 ]];
 
-            $handoverMinutes = $facility->effectiveHandoverMinutes();
-            $durationMinutes = $facility->effectiveMaintenanceDurationMinutes();
-
             $createdTasks = [];
             $issuedTokens = [];
 
@@ -85,6 +77,15 @@ class MaintenanceSchedulingService
                     $createdTasks[] = $existing;
                     continue;
                 }
+
+                if ($facility->maintenance_duration_minutes === null || $facility->maintenance_duration_minutes < 15) {
+                    throw ValidationException::withMessages([
+                        'maintenance_duration_minutes' => ["Durasi maintenance {$facility->name} belum diatur. Admin BAU harus mengisi durasi pada Daftar Fasilitas sebelum peminjaman dikonfirmasi."],
+                    ]);
+                }
+
+                $handoverMinutes = $facility->handover_minutes ?? 0;
+                $durationMinutes = $facility->maintenance_duration_minutes;
 
                 $handoverStart = $window['end_at'];
                 $handoverEnd = $handoverMinutes > 0
@@ -146,7 +147,11 @@ class MaintenanceSchedulingService
                     'created_at' => now(),
                 ]);
 
-                $tokens = $this->assignmentService->autoAssign($task, $actor);
+                // Alur MVP menggunakan pemeriksaan langsung oleh BAU. Penugasan lama tetap
+                // dapat diaktifkan secara eksplisit untuk kompatibilitas data historis.
+                $tokens = config('maintenance.auto_assign_staff', false)
+                    ? $this->assignmentService->autoAssign($task, $actor)
+                    : [];
                 $issuedTokens += $tokens;
                 $createdTasks[] = $task->fresh();
             }
@@ -303,7 +308,9 @@ class MaintenanceSchedulingService
                     'created_at' => now(),
                 ]);
 
-                $tokens = $this->assignmentService->autoAssign($task, $actor);
+                $tokens = config('maintenance.auto_assign_staff', false)
+                    ? $this->assignmentService->autoAssign($task, $actor)
+                    : [];
             }
 
             $block = FacilityBlock::create([
@@ -344,7 +351,8 @@ class MaintenanceSchedulingService
 
             foreach ($tasks as $task) {
                 $hasReports = $task->reports()->exists();
-                if ($task->status !== 'scheduled' || $hasReports) {
+                if ($task->status !== 'scheduled' || $hasReports
+                    || ($task->session?->start_at ?? $booking->start_at)->lessThanOrEqualTo(now())) {
                     continue;
                 }
 
@@ -384,9 +392,24 @@ class MaintenanceSchedulingService
     /** Sinkronkan ulang maintenance saat jadwal booking diubah tanpa merusak riwayat yang sudah berjalan. */
     public function handleBookingRescheduled(Booking $booking, ?User $actor = null, string $reason = 'Jadwal peminjaman diperbarui'): array
     {
-        $this->handleBookingCancelled($booking, $actor, $reason);
+        $started = MaintenanceTask::query()->where('booking_id', $booking->id)
+            ->where('status', '!=', 'cancelled')
+            ->where(function ($query) use ($booking) {
+                $query->where('scheduled_start_at', '<=', now())
+                    ->orWhereHas('reports')
+                    ->orWhereHas('session', fn ($session) => $session->where('start_at', '<=', now()));
+                if ($booking->start_at?->lessThanOrEqualTo(now())) {
+                    $query->orWhereNull('booking_session_id');
+                }
+            })->exists();
+        if ($started) {
+            throw ValidationException::withMessages(['booking' => ['Jadwal tidak dapat diubah karena pemeriksaan maintenance telah dimulai atau memiliki laporan.']]);
+        }
+        return DB::transaction(function () use ($booking, $actor, $reason): array {
+            $this->handleBookingCancelled($booking, $actor, $reason);
 
-        return $this->scheduleForBooking($booking->fresh(), $actor);
+            return $this->scheduleForBooking($booking->fresh(), $actor);
+        });
     }
 
     public function generateUniqueTaskCode(): string

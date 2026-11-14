@@ -25,6 +25,7 @@
 
 <x-admin.filter-bar>
     <form method="GET" action="{{ url()->current() }}" class="contents">
+        @if($invoiceMode)<input type="hidden" name="invoice" value="1">@endif
         <label class="relative lg:col-span-5">
             <span class="sr-only">Cari pengajuan</span>
             <span class="material-symbols-outlined pointer-events-none absolute left-3 top-2.5 text-xl text-outline">search</span>
@@ -34,7 +35,7 @@
             <span class="sr-only">Status</span>
             <select name="status" class="h-11 w-full rounded-xl border-0 bg-surface-container px-3 text-sm ring-1 ring-inset ring-outline-variant focus:ring-2 focus:ring-secondary">
                 <option value="">Semua status</option>
-                @foreach(['submitted' => 'Menunggu Review', 'under_review' => 'Sedang Direview', 'revision_required' => 'Perlu Revisi', 'awaiting_payment' => 'Menunggu Pembayaran', 'payment_expired' => 'Pembayaran Kedaluwarsa', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'cancelled' => 'Dibatalkan', 'completed' => 'Selesai'] as $value => $label)
+                @foreach(['submitted' => 'Menunggu Review', 'under_review' => 'Sedang Direview', 'revision_required' => 'Perlu Revisi', 'awaiting_payment' => 'Menunggu Pembayaran', 'payment_expired' => 'Dibatalkan: pembayaran kedaluwarsa', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'cancelled' => 'Dibatalkan', 'completed' => 'Selesai'] as $value => $label)
                     <option value="{{ $value }}" @selected(request('status') === $value)>{{ $label }}</option>
                 @endforeach
             </select>
@@ -53,7 +54,7 @@
                 <span class="material-symbols-outlined">filter_alt</span>
             </button>
             @if(request()->hasAny(['q', 'status', 'facility']))
-                <a href="{{ url()->current() }}" class="grid h-11 flex-1 place-items-center rounded-xl bg-surface-container text-on-surface-variant" title="Bersihkan filter">
+                <a href="{{ $invoiceMode ? route('admin.pengajuan', ['invoice' => 1]) : url()->current() }}" class="grid h-11 flex-1 place-items-center rounded-xl bg-surface-container text-on-surface-variant" title="Bersihkan filter">
                     <span class="material-symbols-outlined">restart_alt</span>
                 </a>
             @endif

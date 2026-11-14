@@ -119,6 +119,237 @@ class MaintenanceModuleTest extends TestCase
         ], $extra));
     }
 
+    public function test_mvp_blocks_each_confirmed_session_without_staff_and_bau_decides_after_time_elapsed(): void
+    {
+        $start = CarbonImmutable::now('Asia/Jakarta')->addDays(5)->setTime(9, 0);
+        $booking = $this->makeBooking($this->graha, $start, $start->addHours(2));
+        foreach ([1, 2] as $number) {
+            $day = $start->addDays($number - 1);
+            BookingSession::create([
+                'booking_id' => $booking->id, 'session_number' => $number,
+                'start_at' => $day, 'end_at' => $day->addHours(2), 'status' => 'active',
+            ]);
+        }
+
+        $service = app(MaintenanceSchedulingService::class);
+        $service->scheduleForBooking($booking);
+        $service->scheduleForBooking($booking);
+        $tasks = MaintenanceTask::where('booking_id', $booking->id)->orderBy('scheduled_start_at')->get();
+        $this->assertCount(2, $tasks);
+        $this->assertSame(0, MaintenanceTaskAssignment::whereIn('maintenance_task_id', $tasks->modelKeys())->count());
+        $this->assertSame(4, FacilityBlock::whereIn('maintenance_task_id', $tasks->modelKeys())->count());
+        $this->assertSame(240, $tasks->first()->duration_minutes);
+        $this->assertSame(FacilityAvailability::REASON_BLOCKED, FacilityAvailability::reason(
+            $this->graha, $start->addHours(3), $start->addHours(4),
+        ));
+        $this->assertNull(FacilityAvailability::reason(
+            $this->graha, $start->addDays(3), $start->addDays(3)->addHour(),
+        ));
+
+        $this->actingAs($this->studentUser)->post(route('admin.maintenance.automatic.ready', $tasks->first()), [
+            'reason' => 'Sudah diperiksa BAU',
+        ])->assertForbidden();
+        $this->actingAs($this->bauAdmin)->get(route('admin.maintenance.automatic'))
+            ->assertOk()->assertSee($tasks->first()->task_code)->assertDontSee('Jadwal Piket');
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.automatic.ready', $tasks->first()), [
+            'reason' => 'Sudah diperiksa BAU',
+        ])->assertSessionHasErrors('task');
+
+        $this->travelTo($tasks->first()->scheduled_end_at->copy()->addMinute());
+        $laterToday = $start->addHours(8);
+        $this->assertSame(FacilityAvailability::REASON_BLOCKED, FacilityAvailability::reason(
+            $this->graha, $laterToday, $laterToday->addHour(),
+        ));
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.automatic.ready', $tasks->first()), [
+            'reason' => 'Kondisi fasilitas baik setelah pembersihan.',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('completed', $tasks->first()->fresh()->status);
+        $this->assertSame(0, MaintenanceReport::where('maintenance_task_id', $tasks->first()->id)->count());
+        $this->assertSame(0, $tasks->first()->blocks()->where('is_active', true)->count());
+        $this->assertSame(2, $tasks->last()->blocks()->where('is_active', true)->count());
+        $this->assertNull(FacilityAvailability::reason($this->graha, $laterToday, $laterToday->addHour()));
+    }
+
+    public function test_mvp_missing_duration_rolls_back_booking_confirmation_and_bau_can_extend_or_hold_repair(): void
+    {
+        $this->graha->update(['maintenance_duration_minutes' => null]);
+        $start = CarbonImmutable::now('Asia/Jakarta')->addDays(7)->setTime(9, 0);
+        $booking = $this->makeBooking($this->graha, $start, $start->addHours(2), 'submitted');
+        try {
+            app(BookingWorkflowService::class)->changeStatus($booking, 'approved', $this->bauAdmin);
+            $this->fail('Konfirmasi tanpa durasi harus ditolak.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('maintenance_duration_minutes', $e->errors());
+        }
+        $this->assertSame('submitted', $booking->fresh()->status);
+        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
+
+        $this->graha->update(['maintenance_duration_minutes' => 90]);
+        app(BookingWorkflowService::class)->changeStatus($booking->fresh(), 'approved', $this->bauAdmin);
+        $task = MaintenanceTask::where('booking_id', $booking->id)->firstOrFail();
+        $this->assertSame(90, $task->duration_minutes);
+        $extended = $task->scheduled_end_at->copy()->addHours(2);
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.automatic.extend', $task), [
+            'new_end_at' => $extended->format('Y-m-d H:i'), 'reason' => 'Pemeriksaan tambahan diperlukan.',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(FacilityAvailability::REASON_BLOCKED, FacilityAvailability::reason(
+            $this->graha, $extended->copy()->subHour(), $extended->copy()->subMinutes(30),
+        ));
+
+        $repairEnd = $extended->copy()->addHours(2);
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.automatic.repair', $task), [
+            'block_until' => $repairEnd->format('Y-m-d H:i'), 'reason' => 'Kerusakan ringan perlu perbaikan.',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('repair_required', $task->fresh()->status);
+        $this->assertSame(1, $task->blocks()->where('block_type', 'repair')->where('is_active', true)->count());
+    }
+
+    public function test_mvp_reschedule_preserves_old_block_when_new_schedule_cannot_be_created(): void
+    {
+        $start = CarbonImmutable::now('Asia/Jakarta')->addDays(8)->setTime(9, 0);
+        $booking = $this->makeBooking($this->graha, $start, $start->addHours(2));
+        $service = app(MaintenanceSchedulingService::class);
+        $service->scheduleForBooking($booking);
+        $oldTask = MaintenanceTask::where('booking_id', $booking->id)->firstOrFail();
+
+        $booking->update(['start_at' => $start->addDay(), 'end_at' => $start->addDay()->addHours(2)]);
+        $this->graha->update(['maintenance_duration_minutes' => null]);
+        $this->expectException(ValidationException::class);
+        try {
+            $service->handleBookingRescheduled($booking->fresh(), $this->bauAdmin);
+        } finally {
+            $this->assertSame('scheduled', $oldTask->fresh()->status);
+            $this->assertSame(2, $oldTask->blocks()->where('is_active', true)->count());
+            $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->count());
+        }
+    }
+
+    public function test_bau_can_add_staff_and_assign_manually_when_no_shift_exists(): void
+    {
+        $start = CarbonImmutable::now('Asia/Jakarta')->addDays(2)->setTime(16, 0);
+        $task = MaintenanceTask::create([
+            'task_code' => 'MNT-STAFF-FLOW', 'facility_id' => $this->graha->id,
+            'task_type' => 'preventive', 'title' => 'Pemeriksaan fasilitas',
+            'scheduled_start_at' => $start, 'scheduled_end_at' => $start->addHour(),
+            'duration_minutes' => 60, 'created_by' => $this->bauAdmin->id,
+        ]);
+
+        $this->actingAs($this->bauAdmin)->get(route('admin.maintenance.tasks.show', $task))
+            ->assertOk()->assertSee('Belum ada petugas terdaftar')->assertSee('Tambah Petugas');
+        $this->actingAs($this->studentUser)->post(route('admin.maintenance.staff.store'), [
+            'staff_code' => 'PTG-USER', 'name' => 'Tidak Berwenang',
+        ])->assertForbidden();
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.staff.store'), [
+            'staff_code' => 'ptg-bau-01', 'name' => 'Petugas Sarpras',
+            'phone' => '081234567890', 'email' => 'petugas@example.test', 'is_active' => 1,
+        ])->assertRedirect(route('admin.maintenance.staff'));
+        $staff = MaintenanceStaff::where('staff_code', 'PTG-BAU-01')->firstOrFail();
+        $this->actingAs($this->bauAdmin)->get(route('admin.maintenance.staff'))
+            ->assertOk()->assertSee('Petugas Sarpras');
+        $this->actingAs($this->bauAdmin)->get(route('admin.maintenance.tasks.show', $task))
+            ->assertOk()->assertSee('Petugas Sarpras')->assertSee('di luar piket');
+
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.tasks.assign', $task), [
+            'maintenance_staff_id' => $staff->id, 'allow_off_shift' => 1,
+        ])->assertSessionHasErrors('reason');
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.tasks.assign', $task), [
+            'maintenance_staff_id' => $staff->id, 'allow_off_shift' => 1,
+            'reason' => 'Piket belum tersedia; ditugaskan langsung oleh BAU.',
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('maintenance_task_assignments', [
+            'maintenance_task_id' => $task->id, 'maintenance_staff_id' => $staff->id, 'status' => 'active',
+        ]);
+
+        $this->actingAs($this->bauAdmin)->patch(route('admin.maintenance.staff.update', $staff), [
+            'staff_code' => $staff->staff_code, 'name' => $staff->name, 'is_active' => 0,
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('maintenance_staff', ['id' => $staff->id, 'is_active' => false]);
+        $this->actingAs($this->bauAdmin)->get(route('admin.maintenance.tasks.show', $task))
+            ->assertOk()->assertDontSee('option value="'.$staff->id.'"', false);
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.tasks.assign', $task), [
+            'maintenance_staff_id' => $staff->id, 'allow_off_shift' => 1,
+            'reason' => 'Pengecekan petugas nonaktif.',
+        ])->assertSessionHasErrors('maintenance_staff_id');
+    }
+
+    public function test_expired_unpaid_legacy_task_does_not_hold_future_and_bau_can_review_and_dismiss_it(): void
+    {
+        $past = CarbonImmutable::now('Asia/Jakarta')->subDays(2)->setTime(10, 0);
+        $booking = $this->makeBooking($this->graha, $past, $past->addHour(), 'awaiting_payment', [
+            'payment_due_at' => CarbonImmutable::now('Asia/Jakarta')->subDay(),
+        ]);
+        $task = MaintenanceTask::create([
+            'task_code' => 'MNT-LEGACY-UNPAID', 'facility_id' => $this->graha->id,
+            'booking_id' => $booking->id, 'task_type' => 'post_booking',
+            'title' => 'Tugas lama tidak efektif', 'scheduled_start_at' => $past->addHour(),
+            'scheduled_end_at' => $past->addHours(2), 'duration_minutes' => 60,
+            'created_by' => $this->bauAdmin->id,
+        ]);
+        $block = FacilityBlock::create([
+            'facility_id' => $this->graha->id, 'maintenance_task_id' => $task->id,
+            'block_type' => 'maintenance', 'reason' => 'Blokir pasca booking lama',
+            'start_at' => $past->addHour(), 'end_at' => $past->addHours(2),
+            'is_active' => true, 'created_by' => $this->bauAdmin->id,
+        ]);
+        $future = CarbonImmutable::now('Asia/Jakarta')->addDays(3)->setTime(9, 0);
+        $this->assertNull(FacilityAvailability::reason($this->graha, $future, $future->addHour()));
+        $this->assertTrue(FacilityAvailability::constrain(Facility::query()->whereKey($this->graha->id), $future, $future->addHour())->exists());
+        $this->assertSame('open', FacilityAvailability::statusMap(collect([$this->graha]), $future)[$this->graha->id]);
+
+        $this->actingAs($this->bauAdmin)->get(route('admin.maintenance.calendar'))
+            ->assertOk()->assertSee('MNT-LEGACY-UNPAID')->assertSee('Kandidat pemulihan');
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.tasks.dismiss_invalid_legacy', $task), [
+            'reason' => 'Booking belum dibayar sampai tenggat.',
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('maintenance_tasks', ['id' => $task->id, 'status' => 'cancelled']);
+        $this->assertDatabaseHas('facility_blocks', ['id' => $block->id, 'is_active' => false]);
+        $this->assertDatabaseHas('bookings', ['id' => $booking->id, 'status' => 'awaiting_payment']);
+        $this->assertDatabaseHas('maintenance_status_histories', ['maintenance_task_id' => $task->id, 'new_status' => 'cancelled']);
+    }
+
+    public function test_bau_can_review_assigned_legacy_task_from_expired_unpaid_booking_without_report(): void
+    {
+        $past = CarbonImmutable::now('Asia/Jakarta')->subDays(2)->setTime(10, 0);
+        $booking = $this->makeBooking($this->graha, $past, $past->addHour(), 'awaiting_payment', [
+            'payment_due_at' => CarbonImmutable::now('Asia/Jakarta')->subDay(),
+        ]);
+        $task = MaintenanceTask::create([
+            'task_code' => 'MNT-ASSIGNED-LEGACY', 'facility_id' => $this->graha->id,
+            'booking_id' => $booking->id, 'task_type' => 'post_booking',
+            'title' => 'Tugas lama sebelum pembayaran', 'scheduled_start_at' => $past->addHour(),
+            'scheduled_end_at' => $past->addHours(2), 'duration_minutes' => 60,
+            'status' => 'scheduled', 'assignment_status' => 'assigned',
+            'created_by' => $this->bauAdmin->id,
+        ]);
+        $staff = MaintenanceStaff::create(['staff_code' => 'PTG-LEGACY', 'name' => 'Petugas historis']);
+        $assignment = MaintenanceTaskAssignment::create([
+            'maintenance_task_id' => $task->id, 'maintenance_staff_id' => $staff->id,
+            'role_label' => 'utama', 'slot_start_at' => $past->addHour(),
+            'slot_end_at' => $past->addHours(2), 'status' => 'active',
+            'assigned_by' => $this->bauAdmin->id,
+        ]);
+        $block = FacilityBlock::create([
+            'facility_id' => $this->graha->id, 'maintenance_task_id' => $task->id,
+            'block_type' => 'maintenance', 'reason' => 'Blokir lama',
+            'start_at' => $past->addHour(), 'end_at' => $past->addHours(2),
+            'is_active' => true, 'created_by' => $this->bauAdmin->id,
+        ]);
+        $future = CarbonImmutable::now('Asia/Jakarta')->addDays(3)->setTime(9, 0);
+        $this->assertNull(FacilityAvailability::reason($this->graha, $future, $future->addHour()));
+        $this->assertTrue(FacilityAvailability::constrain(Facility::query()->whereKey($this->graha->id), $future, $future->addHour())->exists());
+        $this->actingAs($this->bauAdmin)->get(route('admin.maintenance.calendar'))
+            ->assertOk()->assertSee('MNT-ASSIGNED-LEGACY')->assertSee('Penugasan lama akan dibatalkan');
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.tasks.dismiss_invalid_legacy', $task), [
+            'reason' => 'Booking tidak dibayar sampai tenggat dan tidak ada laporan.',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('cancelled', $task->fresh()->status);
+        $this->assertSame('cancelled', $assignment->fresh()->status);
+        $this->assertNotNull($assignment->fresh()->token_revoked_at);
+        $this->assertFalse($block->fresh()->is_active);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertNull(FacilityAvailability::reason($this->graha, $future, $future->addHour()));
+    }
+
     public function test_01_and_02_booking_confirmation_schedules_maintenance_idempotently_and_respects_facility_durations(): void
     {
         $start = CarbonImmutable::parse('2026-12-01 09:00', 'Asia/Jakarta');
@@ -134,12 +365,15 @@ class MaintenanceModuleTest extends TestCase
             'assigned_at' => now(),
         ]);
 
-        // Approval ke tahap awaiting_payment (booking eksternal/berbayar) juga memicu jadwal maintenance.
+        // Menunggu pembayaran belum menjadi booking terkonfirmasi.
         $booking->update(['price_amount' => 5000000]);
         $this->actingAs($this->bauAdmin)
             ->postJson("/approvals/{$approval->id}/process", ['status' => 'approved'])
             ->assertOk();
 
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
+        app(BookingWorkflowService::class)->changeStatus($booking->fresh(), 'approved', null, 'Lunas Midtrans');
         $task = MaintenanceTask::where('booking_id', $booking->id)->firstOrFail();
         $this->assertEquals(60, $task->handover_minutes);
         $this->assertEquals(240, $task->duration_minutes);
@@ -149,7 +383,6 @@ class MaintenanceModuleTest extends TestCase
         $this->assertCount(2, $task->blocks()->get());
 
         // Idempotency: panggil ulang scheduler saat settlement tidak boleh menduplikasi tugas.
-        app(BookingWorkflowService::class)->changeStatus($booking->fresh(), 'approved', null, 'Lunas Midtrans');
         app(MaintenanceSchedulingService::class)->scheduleForBooking($booking->fresh());
         $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->count());
 
@@ -207,6 +440,10 @@ class MaintenanceModuleTest extends TestCase
         $nextStart = CarbonImmutable::now()->addDay()->setTime(9, 0);
         $nextEnd = CarbonImmutable::now()->addDay()->setTime(12, 0);
         $this->assertSame(FacilityAvailability::REASON_BLOCKED, FacilityAvailability::reason($this->graha, $nextStart, $nextEnd));
+        $this->actingAs($this->bauAdmin)->post(route('admin.maintenance.tasks.dismiss_invalid_legacy', $task), [
+            'reason' => 'Percobaan melepas blokir tugas yang masih sah.',
+        ])->assertSessionHasErrors('task');
+        $this->assertSame('scheduled', $task->fresh()->status);
         $errors = app(BookingValidationService::class)->validateSchedule($this->graha, $nextStart, $nextEnd);
         $this->assertArrayHasKey('schedule', $errors);
 
@@ -260,6 +497,7 @@ class MaintenanceModuleTest extends TestCase
 
     public function test_auto_assign_unassigned_multi_shift_and_reassignment_flow(): void
     {
+        config(['maintenance.auto_assign_staff' => true]); // Alur historis, bukan default MVP.
         $staffA = MaintenanceStaff::create(['staff_code' => 'PTG-A1', 'name' => 'Andi', 'phone' => '081200001111']);
         $staffB = MaintenanceStaff::create(['staff_code' => 'PTG-B2', 'name' => 'Bagus', 'phone' => '081200002222']);
 
@@ -340,6 +578,7 @@ class MaintenanceModuleTest extends TestCase
 
     public function test_10_to_17_public_loginless_flow_security_photo_privacy_and_bau_repair_lifecycle(): void
     {
+        config(['maintenance.auto_assign_staff' => true]); // Kompatibilitas token petugas lama.
         Storage::fake('local');
 
         $staff = MaintenanceStaff::create(['staff_code' => 'PTG-99', 'name' => 'Doni Pratama', 'phone' => '081299997788']);
@@ -442,12 +681,13 @@ class MaintenanceModuleTest extends TestCase
         $this->assertSame('repair_required', $task->fresh()->status);
 
         // BAU tidak boleh membuka fasilitas berisiko keselamatan tanpa mencentang technical_clearance_confirmed.
+        $this->travelTo(CarbonImmutable::parse('2026-12-21 09:00', 'Asia/Jakarta'));
         $this->actingAs($this->bauAdmin)
             ->post(route('admin.maintenance.reports.verify', $task), [
                 'verification_note' => 'Coba buka tanpa clearance',
             ])->assertSessionHasErrors('technical_clearance_confirmed');
 
-        // Setelah konfirmasi kelayakan teknis dicentang, tugas selesai dan seluruh blokir dilepas.
+        // Pemeriksaan kesiapan baru boleh selesai setelah seluruh periode blokir berlalu.
         $this->actingAs($this->bauAdmin)
             ->post(route('admin.maintenance.reports.verify', $task), [
                 'verification_note' => 'Anchor sudah diganti dan lulus uji tarik.',
@@ -462,25 +702,25 @@ class MaintenanceModuleTest extends TestCase
 
     public function test_18_and_19_booking_cancellation_releases_unstarted_maintenance_and_ui_routes_render(): void
     {
+        config(['maintenance.auto_assign_staff' => true]); // Cakupan endpoint petugas historis.
         $booking = $this->makeBooking(
             $this->graha,
             CarbonImmutable::parse('2026-12-22 09:00', 'Asia/Jakarta'),
             CarbonImmutable::parse('2026-12-22 14:00', 'Asia/Jakarta'),
-            'awaiting_payment',
-            ['payment_due_at' => now()->addDay()],
+            'approved',
         );
         app(MaintenanceSchedulingService::class)->scheduleForBooking($booking);
         $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->where('status', 'scheduled')->count());
 
         // Kedaluwarsa / batal booking membatalkan tugas yang belum dikerjakan dan melepas blokirnya.
-        app(BookingWorkflowService::class)->changeStatus($booking, 'payment_expired', null, 'Batas waktu habis');
+        app(BookingWorkflowService::class)->changeStatus($booking, 'cancelled', null, 'Peminjaman dibatalkan');
         $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->where('status', 'cancelled')->count());
         $this->assertSame(0, FacilityBlock::where('facility_id', $this->graha->id)->where('is_active', true)->count());
 
-        // Public header memiliki menu Laporan Maintenance.
-        $this->get('/')->assertOk()->assertSee('Laporan Maintenance');
+        // Menu laporan petugas lama tidak lagi muncul di halaman publik MVP.
+        $this->get('/')->assertOk()->assertDontSee('Laporan Maintenance');
 
-        // Seluruh menu BAU Operasional & Maintenance dapat diakses oleh role bau dengan navigasi lengkap.
+        // Route historis tetap dapat diakses, namun navigasi MVP hanya menampilkan pemeriksaan BAU.
         foreach ([
             'admin.maintenance.calendar',
             'admin.maintenance.shifts',
@@ -490,11 +730,8 @@ class MaintenanceModuleTest extends TestCase
             $this->actingAs($this->bauAdmin)
                 ->get(route($routeName))
                 ->assertOk()
-                ->assertSee('Operasional &amp; Maintenance', false)
-                ->assertSee('Kalender Maintenance')
-                ->assertSee('Jadwal Piket')
-                ->assertSee('Penugasan Maintenance')
-                ->assertSee('Laporan &amp; Verifikasi', false);
+                ->assertSee('Kalender Fasilitas')
+                ->assertSee('Maintenance');
         }
 
         // Uji seluruh endpoint aksi BAU via HTTP (staff CRUD, shift, blokir manual, konfigurasi fasilitas, token, revisi).
@@ -591,7 +828,7 @@ class MaintenanceModuleTest extends TestCase
         $this->actingAs($this->bauAdmin)
             ->get(route('admin.maintenance'))
             ->assertOk()
-            ->assertSee('Kalender Maintenance & Kesiapan Fasilitas')
+            ->assertSee('Kalender Fasilitas')
             ->assertSee($task->task_code)
             ->assertDontSee('Si-BMN');
 

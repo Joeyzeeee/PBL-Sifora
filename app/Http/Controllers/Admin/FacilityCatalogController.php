@@ -32,6 +32,15 @@ class FacilityCatalogController extends Controller
             'view' => ['nullable', Rule::in(['table', 'grid'])],
         ]);
 
+        $categories = FacilityCategory::query()->orderBy('name')->get();
+        if ($request->filled('edit')) {
+            $editFacility = Facility::with(['category', 'images', 'dailyRates' => fn ($query) => $query->orderByDesc('effective_date'), 'blocks' => fn ($query) => $query
+                ->where('block_type', 'manual')->where('is_active', true)->whereNull('released_at')])
+                ->where('code', $request->query('edit'))->firstOrFail();
+
+            return view('sifora.admin-fasilitas', compact('categories', 'editFacility', 'filters'));
+        }
+
         $query = Facility::query()->with(['category', 'images', 'blocks' => fn ($query) => $query
             ->where('is_active', true)->whereNull('released_at')->orderBy('start_at')]);
         if ($search = trim((string) ($filters['q'] ?? ''))) {
@@ -54,14 +63,9 @@ class FacilityCatalogController extends Controller
         }
 
         $facilities = $query->orderBy('name')->paginate(10)->withQueryString();
-        $categories = FacilityCategory::query()->orderBy('name')->get();
         $counts = Facility::query()->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status');
         $total = (int) $counts->sum();
-        $editFacility = $request->filled('edit')
-            ? Facility::with(['category', 'images', 'dailyRates' => fn ($query) => $query->orderByDesc('effective_date'), 'blocks' => fn ($query) => $query
-                ->where('block_type', 'manual')->where('is_active', true)->whereNull('released_at')])
-                ->where('code', $request->query('edit'))->firstOrFail()
-            : null;
+        $editFacility = null;
 
         return view('sifora.admin-fasilitas', compact('facilities', 'categories', 'counts', 'total', 'editFacility', 'filters'));
     }
@@ -80,6 +84,45 @@ class FacilityCatalogController extends Controller
 
         return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
             ->with('success', 'Data fasilitas berhasil diperbarui.');
+    }
+
+    public function destroy(Request $request, Facility $facility): RedirectResponse
+    {
+        $imagePaths = DB::transaction(function () use ($request, $facility): array {
+            $locked = Facility::whereKey($facility->id)->lockForUpdate()->firstOrFail();
+            foreach (['bookings', 'facility_daily_rates', 'maintenance_tasks', 'maintenance_shifts', 'facility_blocks', 'approval_workflows'] as $table) {
+                if (DB::table($table)->where('facility_id', $locked->id)->exists()) {
+                    throw ValidationException::withMessages([
+                        'facility' => 'Fasilitas sudah memiliki riwayat pengajuan, tarif, jadwal, atau blokir. Ubah status menjadi Nonaktif agar riwayat tetap tersimpan.',
+                    ]);
+                }
+            }
+
+            $paths = $locked->images()->pluck('image_path')->all();
+            ActivityLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'facility.deleted',
+                'subject_type' => Facility::class,
+                'subject_id' => $locked->id,
+                'description' => "Fasilitas {$locked->code} ({$locked->name}) dihapus oleh BAU sebelum memiliki riwayat operasional.",
+                'ip_address' => $request->ip(),
+            ]);
+            $locked->delete();
+
+            return $paths;
+        });
+
+        if ($imagePaths !== []) {
+            try {
+                if (! Storage::disk('public')->delete($imagePaths)) {
+                    report(new \RuntimeException('File gambar fasilitas yang sudah dihapus perlu dibersihkan dari storage publik.'));
+                }
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        return redirect()->route('admin.fasilitas')->with('success', 'Fasilitas berhasil dihapus.');
     }
 
     public function storeCategory(Request $request): RedirectResponse
@@ -208,6 +251,8 @@ class FacilityCatalogController extends Controller
             'requires_payment' => ['nullable', 'boolean'],
             'rental_price' => ['nullable', 'integer', 'min:0', 'max:9999999999999'],
             'terms' => ['nullable', 'string', 'max:5000'],
+            'handover_minutes' => ['nullable', 'integer', 'min:0', 'max:240'],
+            'maintenance_duration_minutes' => ['nullable', 'integer', 'min:15', 'max:1440'],
         ]);
 
         $data['code'] = strtoupper($data['code']);

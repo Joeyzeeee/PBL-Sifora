@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\Maintenance\MaintenanceSchedulingService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class BookingWorkflowService
@@ -116,31 +117,33 @@ class BookingWorkflowService
      */
     public function changeStatus(Booking $booking, string $newStatus, ?User $actor = null, ?string $note = null): void
     {
-        $oldStatus = $booking->status;
-        $booking->update(['status' => $newStatus]);
+        DB::transaction(function () use ($booking, $newStatus, $actor, $note): void {
+            $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            $oldStatus = $lockedBooking->status;
+            $lockedBooking->update(['status' => $newStatus]);
 
-        // Catat riwayat perubahan status
-        BookingStatusHistory::create([
-            'booking_id' => $booking->id,
-            'old_status' => $oldStatus,
-            'new_status' => $newStatus,
-            'changed_by' => $actor?->id,
-            'note' => $note ?? "Status booking diubah dari {$oldStatus} menjadi {$newStatus}.",
-            'created_at' => Carbon::now(),
-        ]);
+            BookingStatusHistory::create([
+                'booking_id' => $lockedBooking->id,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'changed_by' => $actor?->id,
+                'note' => $note ?? "Status booking diubah dari {$oldStatus} menjadi {$newStatus}.",
+                'created_at' => Carbon::now(),
+            ]);
 
-        // Catat ke activity_logs
-        ActivityLog::create([
-            'user_id' => $actor?->id,
-            'action' => 'booking.status_changed',
-            'subject_type' => Booking::class,
-            'subject_id' => $booking->id,
-            'description' => "Status booking {$booking->booking_code} diperbarui menjadi {$newStatus}.",
-            'ip_address' => request()?->ip(),
-            'created_at' => Carbon::now(),
-        ]);
+            ActivityLog::create([
+                'user_id' => $actor?->id,
+                'action' => 'booking.status_changed',
+                'subject_type' => Booking::class,
+                'subject_id' => $lockedBooking->id,
+                'description' => "Status booking {$lockedBooking->booking_code} diperbarui menjadi {$newStatus}.",
+                'ip_address' => request()?->ip(),
+                'created_at' => Carbon::now(),
+            ]);
 
-        $this->syncMaintenanceSchedule($booking->fresh(), $newStatus, $actor, $note);
+            $this->syncMaintenanceSchedule($lockedBooking->fresh(), $newStatus, $actor, $note);
+        });
+        $booking->refresh();
     }
 
     /** Sinkronkan jadwal maintenance pasca-booking saat status booking dikonfirmasi atau dibatalkan/kedaluwarsa. */
@@ -152,7 +155,7 @@ class BookingWorkflowService
 
         $scheduler = app(MaintenanceSchedulingService::class);
 
-        if ($status === 'approved' || ($status === 'awaiting_payment' && config('maintenance.schedule_on_awaiting_payment', true))) {
+        if ($status === 'approved') {
             $scheduler->scheduleForBooking($booking, $actor);
 
             return;

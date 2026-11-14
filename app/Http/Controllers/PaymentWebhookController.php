@@ -7,9 +7,12 @@ use App\Models\Booking;
 use App\Services\Booking\BookingWorkflowService;
 use App\Services\Booking\PermitService;
 use App\Models\PaymentWebhookEvent;
+use App\Support\MidtransEnvironment;
+use App\Notifications\GuestPaymentConfirmed;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 
 class PaymentWebhookController extends Controller
@@ -24,27 +27,56 @@ class PaymentWebhookController extends Controller
         $signatureKey = $payload['signature_key'] ?? null;
         $transactionStatus = $payload['transaction_status'] ?? null;
 
-        if (!$orderId || !$signatureKey || !$statusCode || !is_numeric($grossAmount) || !$transactionStatus) {
+        if (!is_string($orderId) || $orderId === ''
+            || !is_string($signatureKey) || !preg_match('/^[a-f0-9]{128}$/iD', $signatureKey)
+            || !is_string($statusCode) || $statusCode === ''
+            || !is_string($grossAmount) || !is_numeric($grossAmount)
+            || !is_string($transactionStatus) || $transactionStatus === '') {
             return response()->json(['message' => 'Invalid payload format'], 400);
         }
 
-        // 1. Validasi Signature (Server Key diambil eksklusif dari backend config)
-        $serverKey = config('services.midtrans.server_key') ?: config('midtrans.server_key');
-        if (!$serverKey) {
+        // General Credentials dapat mempunyai secret notifikasi yang berbeda
+        // dari Server Key yang dipakai untuk mengautentikasi Snap API.
+        $signatureSecret = config('services.midtrans.signature_secret_key')
+            ?: config('services.midtrans.server_key');
+        if (!$signatureSecret) {
             return response()->json(['message' => 'Payment gateway not configured'], 503);
         }
-        $calculatedSignature = hash('sha512', $orderId . $statusCode . $grossAmount . $serverKey);
+        try {
+            MidtransEnvironment::assertServerKeyMatchesEnvironment($signatureSecret);
+        } catch (\RuntimeException $exception) {
+            Log::error($exception->getMessage());
+            return response()->json(['message' => 'Payment gateway environment mismatch'], 503);
+        }
+        $calculatedSignature = hash('sha512', $orderId . $statusCode . $grossAmount . $signatureSecret);
 
         if (!hash_equals($calculatedSignature, (string) $signatureKey)) {
             Log::warning('Midtrans Webhook: Invalid signature detected', ['order_id' => $orderId]);
             return response()->json(['message' => 'Invalid signature'], 403);
         }
 
+        // Hanya status transaksi Midtrans yang dikenal boleh dicatat. Status yang
+        // tidak dikenal tidak boleh berubah menjadi respons sukses diam-diam.
+        if (!in_array($transactionStatus, [
+            'pending', 'capture', 'settlement', 'deny', 'cancel', 'expire', 'failure',
+            'refund', 'partial_refund', 'chargeback', 'partial_chargeback', 'authorize',
+        ], true)) {
+            return response()->json(['message' => 'Unsupported transaction status'], 422);
+        }
+
+        // Midtrans menyatakan pelunasan sah hanya untuk kode 200 dan fraud
+        // accept (bila fraud_status dikirim), selain status capture/settlement.
+        $fraudStatus = $payload['fraud_status'] ?? null;
+        $successfulPayment = in_array($transactionStatus, ['settlement', 'capture'], true)
+            && $statusCode === '200'
+            && ($fraudStatus === null || $fraudStatus === 'accept');
+
         // 2. Buat event_hash unik untuk memastikan Idempotency
-        $eventHash = hash('sha256', $orderId . $transactionStatus . ($payload['transaction_id'] ?? '') . ($payload['fraud_status'] ?? ''));
+        $eventHash = hash('sha256', $orderId . $transactionStatus . $statusCode
+            . ($payload['transaction_id'] ?? '') . ($payload['fraud_status'] ?? ''));
 
         try {
-            return DB::transaction(function () use ($payload, $orderId, $transactionStatus, $eventHash, $grossAmount) {
+            return DB::transaction(function () use ($payload, $orderId, $transactionStatus, $eventHash, $grossAmount, $successfulPayment) {
                 // Cek apakah webhook dengan event_hash yang sama sudah pernah diproses
                 $existingEvent = PaymentWebhookEvent::where('event_hash', $eventHash)->lockForUpdate()->first();
 
@@ -76,9 +108,7 @@ class PaymentWebhookController extends Controller
                         || ! $booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists())) {
                     return response()->json(['message' => 'Approval required before payment'], 409);
                 }
-                $settled = $transactionStatus === 'settlement'
-                    || ($transactionStatus === 'capture' && ($payload['fraud_status'] ?? 'accept') === 'accept');
-                $lateSettlement = $settled && $guest
+                $lateSettlement = $successfulPayment && $guest
                     && ($booking->status !== 'awaiting_payment' || !$booking->payment_due_at?->isFuture());
                 if ($payment->status === 'paid' && in_array($transactionStatus, ['cancel', 'deny', 'expire'], true)) {
                     return response()->json(['message' => 'Payment already settled'], 200);
@@ -112,7 +142,7 @@ class PaymentWebhookController extends Controller
                 }
 
                 // Update status payment berdasarkan status transaksi dari Midtrans
-                if ($settled) {
+                if ($successfulPayment) {
                     $payment->update([
                         'status' => 'paid',
                         'transaction_id' => $payload['transaction_id'] ?? null,
@@ -126,9 +156,25 @@ class PaymentWebhookController extends Controller
                     if ($booking && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
                         app(BookingWorkflowService::class)->changeStatus($booking, 'approved', null, 'Pembayaran terverifikasi oleh Midtrans.');
                         $booking->update(['approved_at' => now()]);
-                        DB::afterCommit(function () use ($booking): void {
+                        $bookingId = $booking->id;
+                        DB::afterCommit(function () use ($bookingId): void {
+                            $document = null;
+                            $fresh = null;
                             try {
-                                app(PermitService::class)->issueIfReady($booking);
+                                $fresh = Booking::with('guestApplicant')->findOrFail($bookingId);
+                                $document = app(PermitService::class)->issueIfReady($fresh);
+                            } catch (\Throwable $exception) {
+                                report($exception);
+                            }
+                            try {
+                                if ($fresh && $fresh->user_id === null && $fresh->guestApplicant?->email_verified_at && $fresh->guestApplicant?->email) {
+                                    $paidInvoice = $fresh->invoices()->where('status', 'paid')->latest()->first();
+                                    if ($paidInvoice) {
+                                        Notification::route('mail', $fresh->guestApplicant->email)->notify(new GuestPaymentConfirmed(
+                                            $fresh->booking_code, $paidInvoice->invoice_number, (string) $paidInvoice->total, $document !== null,
+                                        ));
+                                    }
+                                }
                             } catch (\Throwable $exception) {
                                 report($exception);
                             }
@@ -147,7 +193,7 @@ class PaymentWebhookController extends Controller
                             //'updated_at' => now(),
                         ]);
                     }
-                } elseif (in_array($transactionStatus, ['cancel', 'deny', 'expire'])) {
+                } elseif (in_array($transactionStatus, ['cancel', 'deny', 'expire', 'failure'], true)) {
                     $payment->update([
                         'status' => $transactionStatus === 'expire' ? 'expired' : 'failed',
                         'transaction_id' => $payload['transaction_id'] ?? null,

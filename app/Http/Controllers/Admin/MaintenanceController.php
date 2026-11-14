@@ -10,6 +10,7 @@ use App\Models\FacilityBlock;
 use App\Models\MaintenanceShift;
 use App\Models\MaintenanceShiftHistory;
 use App\Models\MaintenanceStaff;
+use App\Models\MaintenanceStatusHistory;
 use App\Models\MaintenanceTask;
 use App\Models\MaintenanceTaskAssignment;
 use App\Services\Maintenance\MaintenanceAssignmentService;
@@ -80,6 +81,83 @@ class MaintenanceController extends Controller
         ], 503);
     }
 
+    /** Antrean maintenance otomatis MVP; tidak membutuhkan petugas atau laporan. */
+    public function automatic(Request $request): View|Response
+    {
+        if ($guard = $this->schemaGuardResponse()) {
+            return $guard;
+        }
+
+        $status = in_array($request->query('status'), ['open', 'completed', 'repair_required', 'all'], true)
+            ? $request->query('status') : 'open';
+        $facilityId = $request->query('facility');
+        $tasks = MaintenanceTask::query()
+            ->with(['facility', 'booking', 'session', 'blocks', 'verifier'])
+            ->when($status === 'open', fn ($q) => $q->open())
+            ->when($status === 'completed', fn ($q) => $q->where('status', 'completed'))
+            ->when($status === 'repair_required', fn ($q) => $q->where('status', 'repair_required'))
+            ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId));
+        if ($status === 'open') {
+            $tasks->orderByRaw('CASE WHEN scheduled_end_at <= ? THEN 0 ELSE 1 END', [now()->toDateTimeString()])
+                ->orderBy('scheduled_end_at');
+        } else {
+            $tasks->orderByDesc('scheduled_start_at');
+        }
+        $tasks = $tasks->paginate(15)->withQueryString();
+
+        return view('admin.maintenance.automatic', [
+            'tasks' => $tasks,
+            'facilities' => Facility::query()->orderBy('name')->get(),
+            'missingDuration' => Facility::query()->active()->whereNull('maintenance_duration_minutes')->get(),
+            'status' => $status,
+            'selectedFacilityId' => $facilityId,
+        ]);
+    }
+
+    public function markReadyAutomatic(Request $request, MaintenanceTask $task): RedirectResponse
+    {
+        $data = $request->validate([
+            'reason' => 'required|string|min:5|max:500',
+            'technical_clearance_confirmed' => 'nullable|boolean',
+        ]);
+        $this->verificationService->markReadyByBau(
+            $task, $request->user(), $data['reason'],
+            (bool) ($data['technical_clearance_confirmed'] ?? false),
+        );
+
+        return back()->with('success', 'Fasilitas ditandai siap oleh BAU. Blokir waktu yang belum berakhir tetap berlaku.');
+    }
+
+    public function extendAutomatic(Request $request, MaintenanceTask $task): RedirectResponse
+    {
+        $data = $request->validate([
+            'new_end_at' => 'required|date|after:now',
+            'reason' => 'required|string|min:5|max:500',
+        ]);
+        $this->verificationService->extendBlock(
+            $task, $request->user(),
+            CarbonImmutable::parse($data['new_end_at'], config('app.timezone', 'Asia/Jakarta')),
+            $data['reason'], 'maintenance',
+        );
+
+        return back()->with('success', 'Maintenance diperpanjang dan waktu tambahan diblokir.');
+    }
+
+    public function markRepairAutomatic(Request $request, MaintenanceTask $task): RedirectResponse
+    {
+        $data = $request->validate([
+            'reason' => 'required|string|min:5|max:1000',
+            'block_until' => 'required|date|after:now',
+        ]);
+        $this->verificationService->markRepairRequired(
+            $task, $request->user(), $data['reason'],
+            CarbonImmutable::parse($data['block_until'], config('app.timezone', 'Asia/Jakarta')),
+            null, true,
+        );
+
+        return back()->with('success', 'Perbaikan dicatat. Fasilitas tetap tertahan sampai BAU mengonfirmasi kelayakan.');
+    }
+
     /** 1. Kalender Maintenance: jadwal kegiatan, maintenance, blokir pembersihan/perbaikan, dan kesiapan. */
     public function calendar(Request $request): View|Response
     {
@@ -90,6 +168,8 @@ class MaintenanceController extends Controller
         $monthParam = (string) $request->query('month', now($tz)->format('Y-m'));
         $viewMode = $request->query('view', 'month') === 'week' ? 'week' : 'month';
         $facilityId = $request->query('facility');
+        $activity = in_array($request->query('activity'), ['booking', 'maintenance', 'block'], true)
+            ? $request->query('activity') : '';
 
         try {
             $monthStart = CarbonImmutable::createFromFormat('Y-m', $monthParam, $tz)->startOfMonth();
@@ -116,7 +196,13 @@ class MaintenanceController extends Controller
 
         $bookings = Booking::query()
             ->with(['facility', 'sessions' => fn ($q) => $q->where('status', 'active')])
-            ->whereIn('status', ['approved', 'awaiting_payment', 'completed'])
+            ->whereIn('status', ['submitted', 'under_review', 'approved', 'awaiting_payment', 'completed'])
+            ->where(function ($q) {
+                $q->where('status', '!=', 'awaiting_payment')
+                    ->orWhere('payment_due_at', '>', now())
+                    ->orWhere(fn ($legacy) => $legacy->whereNull('payment_due_at')->whereNotNull('user_id'));
+            })
+            ->when($activity && $activity !== 'booking', fn ($q) => $q->whereRaw('1 = 0'))
             ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
             ->where('start_at', '<=', $rangeEnd)
             ->where('end_at', '>=', $rangeStart)
@@ -125,6 +211,7 @@ class MaintenanceController extends Controller
 
         $tasks = MaintenanceTask::query()
             ->with(['facility', 'activeAssignments.staff'])
+            ->when($activity && $activity !== 'maintenance', fn ($q) => $q->whereRaw('1 = 0'))
             ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
             ->where('scheduled_start_at', '<=', $rangeEnd)
             ->where('scheduled_end_at', '>=', $rangeStart)
@@ -133,6 +220,7 @@ class MaintenanceController extends Controller
 
         $blocks = FacilityBlock::query()
             ->with(['facility', 'maintenanceTask'])
+            ->when($activity && $activity !== 'block', fn ($q) => $q->whereRaw('1 = 0'))
             ->where('is_active', true)
             ->whereNull('released_at')
             ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
@@ -142,14 +230,24 @@ class MaintenanceController extends Controller
             ->get();
 
         $heldFacilities = MaintenanceTask::query()
-            ->with('facility')
+            ->with(['facility', 'booking'])
             ->open()
+            ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
             ->where(function ($q) use ($tz) {
                 $q->where('safety_hold', true)
                     ->orWhere('status', 'repair_required')
                     ->orWhere('scheduled_end_at', '<=', now($tz));
             })
-            ->get();
+            ->get()
+            ->reject(fn (MaintenanceTask $task) => $this->isInvalidLegacyTask($task) && ! $task->assignments()->exists());
+
+        $reviewBlocks = FacilityBlock::query()->active()
+            ->with(['facility', 'maintenanceTask.booking', 'maintenanceTask.assignments', 'maintenanceTask.reports'])
+            ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
+            ->orderByDesc('end_at')->paginate(30, ['*'], 'blocks_page')->withQueryString();
+        $legacyReviewIds = $reviewBlocks->getCollection()->pluck('maintenanceTask')->filter()
+            ->filter(fn (MaintenanceTask $task) => $this->isInvalidLegacyTask($task))
+            ->pluck('id')->all();
 
         return view('admin.maintenance.calendar', [
             'facilities' => $facilities,
@@ -164,7 +262,75 @@ class MaintenanceController extends Controller
             'rangeEnd' => $rangeEnd,
             'selectedFacilityId' => $facilityId,
             'blockTypes' => config('maintenance.block_types', []),
+            'reviewBlocks' => $reviewBlocks,
+            'legacyReviewIds' => $legacyReviewIds,
+            'activity' => $activity,
+            'refDate' => $viewMode === 'week' ? ($refDate ?? now($tz)->toDateString()) : now($tz)->toDateString(),
         ]);
+    }
+
+    private function isInvalidLegacyTask(MaintenanceTask $task): bool
+    {
+        $booking = $task->booking;
+        $hasAssignments = $task->assignments()->exists();
+
+        return $task->task_type === 'post_booking'
+            && $task->status === 'scheduled'
+            && (! $hasAssignments || $task->scheduled_end_at?->isPast())
+            && ! $task->safety_hold
+            && $booking !== null
+            && (in_array($booking->status, FacilityAvailability::RELEASED_STATUSES, true)
+                || ($booking->status === FacilityAvailability::AWAITING_PAYMENT
+                    && $booking->payment_due_at !== null
+                    && CarbonImmutable::parse($booking->payment_due_at)->lessThanOrEqualTo(now())))
+            && ! $booking->payments()->whereIn('status', ['paid', 'paid_late'])->exists()
+            && ! $task->reports()->exists()
+            && ! $task->findings()->exists();
+    }
+
+    /** Batalkan satu tugas warisan yang tidak memiliki booking efektif, setelah BAU meninjaunya. */
+    public function dismissInvalidLegacyTask(Request $request, MaintenanceTask $task): RedirectResponse
+    {
+        $validated = $request->validate(['reason' => 'required|string|min:10|max:500']);
+
+        DB::transaction(function () use ($task, $request, $validated): void {
+            $locked = MaintenanceTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
+            $locked->load('booking');
+            if (! $this->isInvalidLegacyTask($locked)) {
+                throw ValidationException::withMessages(['task' => ['Tugas ini tidak memenuhi syarat pemulihan. Periksa status booking, penugasan, dan laporan terbaru.']]);
+            }
+
+            $locked->update(['status' => 'cancelled', 'assignment_status' => 'cancelled']);
+            $locked->activeAssignments()->update([
+                'status' => 'cancelled',
+                'token_revoked_at' => now(),
+                'change_reason' => 'Pemulihan blokir historis: '.$validated['reason'],
+                'changed_by' => $request->user()->id,
+                'changed_at' => now(),
+            ]);
+            FacilityBlock::where('maintenance_task_id', $locked->id)->active()->update([
+                'is_active' => false,
+                'released_at' => now(),
+                'released_by' => $request->user()->id,
+            ]);
+            MaintenanceStatusHistory::create([
+                'maintenance_task_id' => $locked->id,
+                'old_status' => 'scheduled',
+                'new_status' => 'cancelled',
+                'actor_type' => 'user',
+                'actor_user_id' => $request->user()->id,
+                'note' => 'Pemulihan blokir historis: '.$validated['reason'],
+            ]);
+            ActivityLog::create([
+                'user_id' => $request->user()->id,
+                'action' => 'maintenance_task.invalid_legacy_dismissed',
+                'subject_type' => MaintenanceTask::class,
+                'subject_id' => $locked->id,
+                'description' => 'BAU membatalkan tugas historis '.$locked->task_code.'. Alasan: '.$validated['reason'],
+            ]);
+        });
+
+        return back()->with('success', 'Tugas historis dan blokir terkait berhasil dilepas. Booking tetap tersimpan.');
     }
 
     /** Simpan blokir/tugas maintenance manual dari Kalender Maintenance BAU. */
@@ -200,15 +366,22 @@ class MaintenanceController extends Controller
     /** Lepas blokir manual yang tidak terikat pada tugas maintenance yang belum diverifikasi. */
     public function releaseBlock(Request $request, FacilityBlock $block): RedirectResponse
     {
+        $validated = $request->validate(['reason' => 'required|string|min:10|max:500']);
         $block->load('maintenanceTask');
         if ($block->maintenanceTask && $block->maintenanceTask->isOpen()) {
             return back()->withErrors([
-                'block' => "Blokir terkait tugas {$block->maintenanceTask->task_code} hanya dapat dilepas setelah verifikasi BAU di menu Laporan & Verifikasi.",
+                'block' => "Blokir terkait tugas {$block->maintenanceTask->task_code} hanya dapat dilepas setelah pemeriksaan BAU di menu Maintenance.",
             ]);
         }
 
-        DB::transaction(function () use ($block, $request): void {
+        DB::transaction(function () use ($block, $request, $validated): void {
             $locked = FacilityBlock::whereKey($block->id)->lockForUpdate()->firstOrFail();
+            if (! $locked->is_active || $locked->released_at !== null) {
+                throw ValidationException::withMessages(['block' => ['Blokir sudah dilepas.']]);
+            }
+            if ($locked->maintenanceTask?->isOpen()) {
+                throw ValidationException::withMessages(['block' => ['Tugas maintenance masih terbuka. Selesaikan verifikasi atau gunakan pemulihan historis yang memenuhi syarat.']]);
+            }
             $locked->update([
                 'is_active' => false,
                 'released_at' => now(),
@@ -220,7 +393,7 @@ class MaintenanceController extends Controller
                 'action' => 'facility_block.released',
                 'subject_type' => FacilityBlock::class,
                 'subject_id' => $locked->id,
-                'description' => "Blokir {$locked->block_type} pada fasilitas {$locked->facility?->name} dilepas oleh BAU.",
+                'description' => "Blokir {$locked->block_type} pada fasilitas {$locked->facility?->name} dilepas oleh BAU. Alasan: {$validated['reason']}",
             ]);
         });
 
@@ -370,12 +543,29 @@ class MaintenanceController extends Controller
             'rangeEnd' => $rangeEnd,
             'selectedFacilityId' => $facilityId,
             'selectedStaffId' => $staffId,
+            'refDate' => $viewMode === 'week' ? $anchor->toDateString() : now($tz)->toDateString(),
+        ]);
+    }
+
+    /** Master petugas terpisah dari form rotasi; tanpa akun login. */
+    public function staff(Request $request): View|Response
+    {
+        if ($guard = $this->schemaGuardResponse()) {
+            return $guard;
+        }
+
+        return view('admin.maintenance.staff', [
+            'staffList' => MaintenanceStaff::query()->withCount(['shifts', 'assignments'])->orderBy('name')->get(),
+            'selectedStaff' => $request->filled('detail')
+                ? MaintenanceStaff::with(['assignments.task.facility', 'shifts.facility'])->findOrFail($request->query('detail'))
+                : null,
         ]);
     }
 
     /** Tambah petugas maintenance baru (tanpa mewajibkan akun Laravel atau penempatan permanen). */
     public function storeStaff(Request $request): RedirectResponse
     {
+        $request->merge(['staff_code' => strtoupper(trim((string) $request->input('staff_code')))]);
         $validated = $request->validate([
             'staff_code' => 'required|string|max:30|unique:maintenance_staff,staff_code',
             'name' => 'required|string|max:120',
@@ -383,6 +573,7 @@ class MaintenanceController extends Controller
             'email' => 'nullable|email|max:150',
             'specialty' => 'nullable|string|max:100',
             'notes' => 'nullable|string|max:500',
+            'is_active' => 'nullable|boolean',
         ]);
 
         $staff = MaintenanceStaff::create([
@@ -391,7 +582,7 @@ class MaintenanceController extends Controller
             'phone' => $validated['phone'] ?? null,
             'email' => $validated['email'] ?? null,
             'specialty' => $validated['specialty'] ?? null,
-            'is_active' => true,
+            'is_active' => $request->boolean('is_active', true),
             'notes' => $validated['notes'] ?? null,
         ]);
 
@@ -403,36 +594,49 @@ class MaintenanceController extends Controller
             'description' => "Petugas {$staff->name} ({$staff->staff_code}) didaftarkan oleh BAU.",
         ]);
 
-        return back()->with('success', "Petugas {$staff->name} berhasil ditambahkan.");
+        return redirect()->route('admin.maintenance.staff')->with('success', "Petugas {$staff->name} berhasil ditambahkan.");
     }
 
     /** Perbarui status aktif atau kontak petugas maintenance. */
     public function updateStaff(Request $request, MaintenanceStaff $staff): RedirectResponse
     {
+        $request->merge(['staff_code' => strtoupper(trim((string) $request->input('staff_code', $staff->staff_code)))]);
         $validated = $request->validate([
+            'staff_code' => ['required', 'string', 'max:30', Rule::unique('maintenance_staff', 'staff_code')->ignore($staff->id)],
             'name' => 'required|string|max:120',
             'phone' => 'nullable|string|max:30',
             'email' => 'nullable|email|max:150',
             'specialty' => 'nullable|string|max:100',
             'is_active' => 'nullable|boolean',
+            'notes' => 'nullable|string|max:500',
         ]);
 
         $staff->update([
+            'staff_code' => $validated['staff_code'],
             'name' => trim($validated['name']),
             'phone' => $validated['phone'] ?? null,
             'email' => $validated['email'] ?? null,
             'specialty' => $validated['specialty'] ?? null,
             'is_active' => (bool) ($validated['is_active'] ?? false),
+            'notes' => $validated['notes'] ?? null,
         ]);
 
-        return back()->with('success', "Data petugas {$staff->name} diperbarui.");
+        ActivityLog::create([
+            'user_id' => $request->user()->id,
+            'action' => 'maintenance_staff.updated',
+            'subject_type' => MaintenanceStaff::class,
+            'subject_id' => $staff->id,
+            'description' => "Data/status petugas {$staff->name} diperbarui oleh BAU.",
+        ]);
+
+        return redirect()->route('admin.maintenance.staff', ['detail' => $staff->id])->with('success', "Data petugas {$staff->name} diperbarui.");
     }
 
     /** Tambah jadwal piket petugas pada fasilitas dan tanggal tertentu dengan validasi bentrokan. */
     public function storeShift(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'maintenance_staff_id' => 'required|uuid|exists:maintenance_staff,id',
+            'maintenance_staff_id' => ['required', 'uuid', Rule::exists('maintenance_staff', 'id')->where('is_active', true)],
             'facility_id' => 'required|uuid|exists:facilities,id',
             'shift_date' => 'required|date',
             'start_time' => 'required|date_format:H:i',
@@ -458,7 +662,7 @@ class MaintenanceController extends Controller
     public function updateShift(Request $request, MaintenanceShift $shift): RedirectResponse
     {
         $validated = $request->validate([
-            'maintenance_staff_id' => 'required|uuid|exists:maintenance_staff,id',
+            'maintenance_staff_id' => ['required', 'uuid', Rule::exists('maintenance_staff', 'id')->where('is_active', true)],
             'facility_id' => 'required|uuid|exists:facilities,id',
             'shift_date' => 'required|date',
             'start_time' => 'required|date_format:H:i',
@@ -557,14 +761,27 @@ class MaintenanceController extends Controller
             'reports.staff',
         ]);
 
+        $staffList = MaintenanceStaff::query()->active()->orderBy('name')->get();
+        $matchingShifts = $this->shiftService->listMatchingShifts(
+            $task->facility_id,
+            $task->scheduled_start_at,
+            $task->scheduled_end_at,
+        );
+        $staffChoices = $staffList->map(function (MaintenanceStaff $staff) use ($task, $matchingShifts): array {
+            $onShift = $matchingShifts->contains(fn (MaintenanceShift $shift) => $shift->maintenance_staff_id === $staff->id
+                && $shift->coversWindow($task->scheduled_start_at, $task->scheduled_end_at));
+            $conflict = $onShift
+                ? $this->shiftService->detectAssignmentConflict($staff->id, $task->scheduled_start_at, $task->scheduled_end_at)
+                : $this->shiftService->detectStaffConflict($staff->id, $task->scheduled_start_at, $task->scheduled_end_at);
+
+            return ['staff' => $staff, 'on_shift' => $onShift, 'conflict' => $conflict['message'] ?? null];
+        })->sortBy(fn (array $choice) => $choice['conflict'] ? 2 : ($choice['on_shift'] ? 0 : 1))->values();
+
         return view('admin.maintenance.task-show', [
             'task' => $task,
-            'staffList' => MaintenanceStaff::query()->active()->orderBy('name')->get(),
-            'matchingShifts' => $this->shiftService->listMatchingShifts(
-                $task->facility_id,
-                $task->scheduled_start_at,
-                $task->scheduled_end_at,
-            ),
+            'staffList' => $staffList,
+            'matchingShifts' => $matchingShifts,
+            'staffChoices' => $staffChoices,
         ]);
     }
 
@@ -573,7 +790,7 @@ class MaintenanceController extends Controller
     {
         $validated = $request->validate([
             'maintenance_staff_id' => 'required|uuid|exists:maintenance_staff,id',
-            'reason' => 'nullable|string|max:500',
+            'reason' => [$request->boolean('allow_off_shift') ? 'required' : 'nullable', 'string', 'min:5', 'max:500'],
             'allow_off_shift' => 'nullable|boolean',
         ]);
 
@@ -584,7 +801,7 @@ class MaintenanceController extends Controller
                 $task,
                 $staff,
                 $request->user(),
-                $validated['reason'] ?: 'Penugasan manual BAU',
+                $validated['reason'] ?? 'Penugasan manual BAU',
                 null,
                 null,
                 ! (bool) ($validated['allow_off_shift'] ?? false),

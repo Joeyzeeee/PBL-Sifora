@@ -6,6 +6,7 @@ use App\Models\Facility;
 use App\Models\FacilityBlock;
 use App\Models\FacilityCategory;
 use App\Models\FacilityImage;
+use App\Models\Booking;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -162,5 +163,57 @@ class FacilityCatalogAdminTest extends TestCase
             'rental_price' => '1.2.3',
         ]))->assertSessionHasErrors('rental_price');
         $this->assertSame('2500000.00', $facility->fresh()->rental_price);
+    }
+
+    public function test_edit_page_only_shows_facility_settings_without_catalog_summary_or_list(): void
+    {
+        $facility = Facility::create($this->payload());
+        $this->actingAs($this->bau)
+            ->get(route('admin.fasilitas', ['edit' => $facility->code]))
+            ->assertOk()
+            ->assertSee('Simpan Perubahan')
+            ->assertSee('Kembali ke katalog')
+            ->assertSee('Hapus fasilitas ini')
+            ->assertDontSee('Total Fasilitas')
+            ->assertDontSee('Ekspor Inventaris CSV')
+            ->assertDontSee('Tambah Kategori')
+            ->assertDontSee('Tambah Fasilitas Baru')
+            ->assertDontSee('Menampilkan 1')
+            ->assertDontSee('Cari / Filter');
+    }
+
+    public function test_bau_can_delete_unused_facility_and_image_but_not_facility_with_booking_history(): void
+    {
+        Storage::fake('public');
+        $facility = Facility::create($this->payload());
+        $this->actingAs($this->bau)->get(route('admin.fasilitas'))
+            ->assertOk()->assertSee('Hapus')->assertSee(route('admin.fasilitas.destroy', $facility));
+        $this->post(route('admin.fasilitas.images.store', $facility), [
+            'image' => UploadedFile::fake()->image('hapus.png'),
+        ])->assertRedirect();
+        $path = $facility->images()->firstOrFail()->image_path;
+        $this->delete(route('admin.fasilitas.destroy', $facility))->assertRedirect(route('admin.fasilitas'));
+        $this->assertDatabaseMissing('facilities', ['id' => $facility->id]);
+        Storage::disk('public')->assertMissing($path);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'facility.deleted', 'subject_id' => $facility->id]);
+
+        $used = Facility::create($this->payload(['code' => 'AULA-USED']));
+        Booking::create([
+            'booking_code' => 'REQ-USED-1', 'user_id' => $this->bau->id,
+            'facility_id' => $used->id, 'applicant_type' => 'student',
+            'event_name' => 'Kegiatan kampus', 'start_at' => now()->addDay(),
+            'end_at' => now()->addDay()->addHours(2), 'status' => 'submitted',
+        ]);
+        $this->delete(route('admin.fasilitas.destroy', $used))->assertSessionHasErrors('facility');
+        $this->assertDatabaseHas('facilities', ['id' => $used->id]);
+    }
+
+    public function test_non_bau_cannot_delete_facility(): void
+    {
+        $facility = Facility::create($this->payload());
+        $student = User::factory()->create(['account_status' => 'active', 'must_change_password' => false]);
+        $student->assignRole('student');
+        $this->actingAs($student)->delete(route('admin.fasilitas.destroy', $facility))->assertForbidden();
+        $this->assertDatabaseHas('facilities', ['id' => $facility->id]);
     }
 }
