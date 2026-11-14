@@ -246,7 +246,7 @@ class ApprovalController extends Controller
                 DB::afterCommit(function () use ($bookingId): void {
                     try {
                         $fresh = Booking::with('guestApplicant')->find($bookingId);
-                        if ($fresh?->guestApplicant?->email) {
+                        if ($fresh?->guestApplicant?->email && $fresh->guestApplicant->email_verified_at) {
                             Notification::route('mail', $fresh->guestApplicant->email)
                                 ->notify(new GuestBookingStatusUpdated($fresh->booking_code, $fresh->status));
                         }

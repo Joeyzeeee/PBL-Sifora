@@ -67,13 +67,20 @@ class BookingQueueController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
             'status' => ['nullable', 'in:submitted,under_review,revision_required,awaiting_payment,payment_expired,approved,rejected,cancelled,completed'],
             'facility' => ['nullable', 'uuid'],
+            'invoice' => ['nullable', 'boolean'],
         ]);
+
+        $invoiceMode = $queue === 'all' && (bool) ($validated['invoice'] ?? false);
 
         $query = Booking::query()
             ->with(['user', 'guestApplicant', 'organization', 'facility'])
             ->withCount(['documents', 'approvals']);
 
         $this->applyQueue($query, $queue);
+        if ($invoiceMode) {
+            $query->where(fn (Builder $q) => $q->whereHas('invoices')
+                ->orWhereIn('status', ['awaiting_payment', 'payment_expired']));
+        }
 
         $query
             ->when($validated['q'] ?? null, function (Builder $query, string $search): void {
@@ -97,6 +104,10 @@ class BookingQueueController extends Controller
         });
 
         $baseStats = Booking::query();
+        if ($invoiceMode) {
+            $baseStats->where(fn (Builder $q) => $q->whereHas('invoices')
+                ->orWhereIn('status', ['awaiting_payment', 'payment_expired']));
+        }
         $stats = [
             'total' => (clone $baseStats)->count(),
             'needs_attention' => (clone $baseStats)->whereIn('status', ['submitted', 'under_review', 'revision_required'])->count(),
@@ -108,7 +119,12 @@ class BookingQueueController extends Controller
             'facilities' => Facility::query()->orderBy('name')->get(['id', 'name']),
             'stats' => $stats,
             'queue' => $queue,
-            'meta' => $this->queueMeta($queue),
+            'meta' => $invoiceMode ? [
+                'title' => 'Invoice & Pembayaran',
+                'description' => 'Pantau tagihan, status pembayaran, dan pengajuan yang membutuhkan tindak lanjut.',
+                'empty' => 'Belum ada invoice atau pembayaran',
+            ] : $this->queueMeta($queue),
+            'invoiceMode' => $invoiceMode,
         ]);
     }
 

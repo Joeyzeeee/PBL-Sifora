@@ -15,6 +15,14 @@
     <label class="text-sm font-semibold">Status<select name="status" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">@foreach(['available' => 'Siap digunakan', 'maintenance' => 'Dalam pemeliharaan', 'inactive' => 'Nonaktif'] as $value => $label)<option value="{{ $value }}" @selected(old('status', $facility?->status ?? 'available') === $value)>{{ $label }}</option>@endforeach</select></label>
     <label class="text-sm font-semibold">Jam buka<input type="time" name="opening_time" value="{{ old('opening_time', $facility?->opening_time ? substr($facility->opening_time, 0, 5) : '07:00') }}" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>
     <label class="text-sm font-semibold">Jam tutup<input type="time" name="closing_time" value="{{ old('closing_time', $facility?->closing_time ? substr($facility->closing_time, 0, 5) : '17:00') }}" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>
+    <label class="text-sm font-semibold">Durasi maintenance setelah peminjaman (menit)
+        <input type="number" name="maintenance_duration_minutes" value="{{ old('maintenance_duration_minutes', $facility?->maintenance_duration_minutes) }}" min="15" max="1440" placeholder="Isi 15–1440 menit" class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">
+        <span class="mt-1 block text-xs font-normal text-on-surface-variant">Wajib diatur sebelum booking dapat dikonfirmasi. Perubahan hanya berlaku untuk booking berikutnya.</span>
+    </label>
+    <label class="text-sm font-semibold">Jeda serah terima (menit)
+        <input type="number" name="handover_minutes" value="{{ old('handover_minutes', $facility?->handover_minutes) }}" min="0" max="240" placeholder="0 jika tidak diperlukan" class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">
+        <span class="mt-1 block text-xs font-normal text-on-surface-variant">Jeda dimulai saat acara selesai, lalu maintenance dimulai setelahnya. Kosong berarti tanpa jeda.</span>
+    </label>
     <label class="text-sm font-semibold">Tarif sewa (Rp)
         <input type="text" inputmode="numeric" name="rental_price" value="{{ $priceDisplay }}" placeholder="Contoh: 1.000.000" maxlength="17" data-rupiah-input aria-describedby="rental-price-help" class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">
         <span id="rental-price-help" class="mt-1 block text-xs font-normal text-on-surface-variant">Ketik angka tanpa desimal; titik ribuan ditambahkan otomatis. @if($facility?->code === config('sifora.graha_facility_code'))Nilai ini hanya estimasi katalog. Tarif invoice memakai versi tarif harian yang disahkan Pimpinan di bawah form.@else Isi tarif untuk fasilitas berbayar, kosongkan jika gratis. @endif</span>

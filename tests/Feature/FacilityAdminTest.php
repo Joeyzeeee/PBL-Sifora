@@ -108,18 +108,27 @@ class FacilityAdminTest extends TestCase
             'admin.approval',
             'admin.fasilitas',
             'admin.maintenance',
+            'admin.maintenance.calendar',
+            'admin.maintenance.staff',
+            'admin.maintenance.shifts',
+            'admin.maintenance.tasks',
+            'admin.maintenance.reports',
             'admin.laporan',
         ] as $routeName) {
             $this->actingAs($admin)
                 ->get(route($routeName))
                 ->assertOk()
-                ->assertSee('Dashboard BAU')
-                ->assertSee('Pengajuan Peminjaman')
+                ->assertSee('>Dashboard</span>', false)
+                ->assertSee('Daftar Peminjaman')
                 ->assertSee('Semua Pengajuan')
-                ->assertSee('Monitoring Persetujuan')
-                ->assertSee('Pengelolaan Fasilitas')
-                ->assertSee('Data Fasilitas')
+                ->assertSee('Persetujuan')
+                ->assertSee('Kalender Fasilitas')
+                ->assertSee('Daftar Fasilitas')
                 ->assertSee('aria-current="page"', false);
         }
+        $this->actingAs($admin)->get(route('admin.pengajuan', ['invoice' => 1]))
+            ->assertOk()->assertSee('Invoice &amp; Pembayaran', false);
+        $this->actingAs($admin)->get(route('admin.graha.rates.index'))
+            ->assertRedirect(route('admin.fasilitas'));
     }
 }

@@ -154,6 +154,12 @@ class MaintenanceAssignmentService
                     'maintenance_staff_id' => ['Petugas tidak memiliki jadwal piket pada fasilitas dan jam tugas ini. Perbarui Jadwal Piket terlebih dahulu.'],
                 ]);
             }
+            if (! $requireShiftMatch && ! $matchingShift) {
+                $shiftConflict = $this->shiftService->detectStaffConflict($staff->id, $start, $end);
+                if ($shiftConflict) {
+                    throw ValidationException::withMessages(['maintenance_staff_id' => [$shiftConflict['message']]]);
+                }
+            }
 
             $conflict = $this->shiftService->detectAssignmentConflict($staff->id, $start, $end);
             if ($conflict) {
@@ -228,6 +234,12 @@ class MaintenanceAssignmentService
                 throw ValidationException::withMessages([
                     'maintenance_staff_id' => ['Petugas pengganti tidak sedang piket di fasilitas dan jam tugas tersebut.'],
                 ]);
+            }
+            if (! $requireShiftMatch && ! $matchingShift) {
+                $shiftConflict = $this->shiftService->detectStaffConflict($newStaff->id, $start, $end, null, $lockedOld->id);
+                if ($shiftConflict) {
+                    throw ValidationException::withMessages(['maintenance_staff_id' => [$shiftConflict['message']]]);
+                }
             }
 
             $conflict = $this->shiftService->detectAssignmentConflict($newStaff->id, $start, $end, $lockedOld->id);

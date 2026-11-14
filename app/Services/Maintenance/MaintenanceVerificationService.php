@@ -16,6 +16,55 @@ use Illuminate\Validation\ValidationException;
 /** Layanan verifikasi Admin BAU atas laporan maintenance, persetujuan siap pakai, revisi, dan blokir perbaikan. */
 class MaintenanceVerificationService
 {
+    /** BAU menyatakan siap tanpa laporan petugas; blokir waktu yang belum selesai tetap berlaku. */
+    public function markReadyByBau(MaintenanceTask $task, User $admin, string $reason, bool $technicalClearanceConfirmed = false): MaintenanceTask
+    {
+        return DB::transaction(function () use ($task, $admin, $reason, $technicalClearanceConfirmed): MaintenanceTask {
+            $locked = MaintenanceTask::with(['facility', 'booking'])->whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if (! $locked->isOpen()) {
+                throw ValidationException::withMessages(['task' => ['Maintenance sudah selesai atau dibatalkan.']]);
+            }
+            if ($locked->task_type === 'post_booking' && ! in_array($locked->booking?->status, ['approved', 'completed'], true)) {
+                throw ValidationException::withMessages(['task' => ['Booking terkait belum terkonfirmasi. Tinjau pemulihan blokir historis bila diperlukan.']]);
+            }
+            if ($locked->scheduled_end_at->isFuture()) {
+                throw ValidationException::withMessages(['task' => ['Periode maintenance belum selesai. Tandai siap setelah pemeriksaan pada akhir jadwal.']]);
+            }
+            $hasOpenSafetyFinding = $locked->findings()->where('is_safety_risk', true)->where('status', 'open')->exists();
+            $hasOpenTechnicalFinding = $locked->facility?->requires_technical_clearance
+                && $locked->findings()->where('status', 'open')->exists();
+            if (($locked->safety_hold || $locked->status === 'repair_required' || $hasOpenSafetyFinding || $hasOpenTechnicalFinding)
+                && ! $technicalClearanceConfirmed) {
+                throw ValidationException::withMessages(['technical_clearance_confirmed' => ['Konfirmasi kelayakan teknis diperlukan sebelum fasilitas dinyatakan siap.']]);
+            }
+
+            $oldStatus = $locked->status;
+            if ($technicalClearanceConfirmed) {
+                $locked->findings()->where('status', 'open')->update(['status' => 'resolved']);
+            }
+            $locked->update([
+                'status' => 'completed', 'safety_hold' => false,
+                'verified_by' => $admin->id, 'verified_at' => now(), 'verification_note' => $reason,
+            ]);
+            $locked->activeAssignments()->update(['status' => 'completed', 'token_revoked_at' => now()]);
+            $locked->blocks()->active()->where('end_at', '<=', now())->update([
+                'is_active' => false, 'released_at' => now(), 'released_by' => $admin->id,
+            ]);
+            MaintenanceStatusHistory::create([
+                'maintenance_task_id' => $locked->id, 'old_status' => $oldStatus,
+                'new_status' => 'completed', 'actor_type' => 'user',
+                'actor_user_id' => $admin->id, 'note' => 'BAU menandai siap: '.$reason,
+            ]);
+            ActivityLog::create([
+                'user_id' => $admin->id, 'action' => 'maintenance_task.bau_ready',
+                'subject_type' => MaintenanceTask::class, 'subject_id' => $locked->id,
+                'description' => "BAU menyatakan {$locked->task_code} siap. Alasan: {$reason}",
+            ]);
+
+            return $locked->fresh(['blocks', 'verifier']);
+        });
+    }
+
     /** Verifikasi laporan & nyatakan fasilitas siap digunakan kembali, lalu lepas blokir terkait secara atomik. */
     public function verifyAndMarkReady(
         MaintenanceTask $task,
@@ -32,6 +81,9 @@ class MaintenanceVerificationService
 
             if (! $lockedTask->isOpen()) {
                 throw ValidationException::withMessages(['task' => ['Tugas sudah berada pada status akhir dan tidak perlu diverifikasi ulang.']]);
+            }
+            if ($lockedTask->scheduled_end_at->isFuture()) {
+                throw ValidationException::withMessages(['task' => ['Periode maintenance belum selesai. Blokir tidak dapat dilepas lebih awal.']]);
             }
 
             $needsSafetyClearance = $lockedTask->safety_hold
@@ -80,7 +132,7 @@ class MaintenanceVerificationService
                 'token_revoked_at' => now(),
             ]);
 
-            $lockedTask->blocks()->where('is_active', true)->update([
+            $lockedTask->blocks()->active()->where('end_at', '<=', now())->update([
                 'is_active' => false,
                 'released_at' => now(),
                 'released_by' => $admin->id,
@@ -206,6 +258,11 @@ class MaintenanceVerificationService
                 ? $lockedTask->scheduled_end_at
                 : now();
 
+            if ($blockUntil->lessThanOrEqualTo($startAt)
+                || ($repairBlock && $blockUntil->lessThanOrEqualTo($repairBlock->end_at))) {
+                throw ValidationException::withMessages(['block_until' => ['Akhir blokir perbaikan harus setelah jadwal maintenance dan lebih lama dari blokir yang sudah ada.']]);
+            }
+
             if ($repairBlock) {
                 $repairBlock->update([
                     'end_at' => $blockUntil,
@@ -256,11 +313,17 @@ class MaintenanceVerificationService
     ): FacilityBlock {
         return DB::transaction(function () use ($task, $admin, $newEndAt, $reason, $blockType): FacilityBlock {
             $lockedTask = MaintenanceTask::whereKey($task->id)->lockForUpdate()->firstOrFail();
+            if (! $lockedTask->isOpen()) {
+                throw ValidationException::withMessages(['task' => ['Maintenance yang selesai atau dibatalkan tidak dapat diperpanjang.']]);
+            }
 
             $block = $lockedTask->blocks()
                 ->where('is_active', true)
                 ->orderByDesc('end_at')
                 ->first();
+            if ($newEndAt->lessThanOrEqualTo(now()) || ($block && $newEndAt->lessThanOrEqualTo($block->end_at))) {
+                throw ValidationException::withMessages(['new_end_at' => ['Waktu baru harus setelah akhir blokir yang sedang berlaku.']]);
+            }
 
             if ($block && $block->block_type === $blockType) {
                 $block->update([

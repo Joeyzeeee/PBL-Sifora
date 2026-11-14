@@ -6,21 +6,13 @@ use App\Models\OrganizationMember;
 use App\Models\User;
 use App\Notifications\ApprovalReminder;
 use App\Services\Booking\BookingWorkflowService;
+use App\Services\Booking\BookingPaymentExpiryService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('sarana:maintenance', function () {
-    Booking::where('status', 'awaiting_payment')->where('payment_due_at', '<=', now())->chunkById(100, function ($bookings) {
-        foreach ($bookings as $booking) DB::transaction(function () use ($booking) {
-            $locked = Booking::whereKey($booking->id)->lockForUpdate()->first();
-            if (!$locked || $locked->status !== 'awaiting_payment' || $locked->payment_due_at?->isFuture()) return;
-            $guest = $locked->applicant_type === 'external' && $locked->user_id === null;
-            app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus($locked, $guest ? 'payment_expired' : 'expired', null, 'Tenggat pembayaran berakhir; slot dilepas');
-            $locked->payments()->where('status', 'pending')->update(['status' => 'expired']);
-            $locked->invoices()->where('status', 'issued')->update(['status' => 'expired']);
-        });
-    });
+    $expired = app(BookingPaymentExpiryService::class)->expireDue();
     BookingApproval::with('booking.organization')->where('status', 'pending')->where('deadline_at', '<', now())->where('reminder_count', '<', 3)->where(fn($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<', now()->subHours(24)))->chunkById(100, function ($approvals) {
         foreach ($approvals as $approval) DB::transaction(function () use ($approval) {
             $a = BookingApproval::whereKey($approval->id)->lockForUpdate()->first();
@@ -38,8 +30,13 @@ Artisan::command('sarana:maintenance', function () {
             foreach ($users as $user) if ($user->email) $user->notify(new ApprovalReminder($booking->booking_code, $a->step_name));
         });
     });
-    $this->info('Tenggat pembayaran dan pengingat diperiksa.');
+    $this->info("Tenggat pembayaran dan pengingat diperiksa. {$expired} pengajuan dibatalkan karena melewati tenggat.");
 })->purpose('Lepas slot pembayaran kedaluwarsa dan ingatkan approver tanpa auto-approve');
+Artisan::command('sarana:expire-payments', function () {
+    $expired = app(BookingPaymentExpiryService::class)->expireDue();
+    $this->info("{$expired} pengajuan dibatalkan karena pembayaran melewati tenggat.");
+})->purpose('Batalkan pengajuan dengan pembayaran melewati tenggat dan lepas slot');
+Schedule::command('sarana:expire-payments')->everyMinute();
 Schedule::command('sarana:maintenance')->hourly();
 
 Artisan::command('sarana:import-legacy-roles {--dry-run}', function () {
@@ -64,31 +61,23 @@ Artisan::command('sarana:import-legacy-roles {--dry-run}', function () {
 })->purpose('Impor users.role sekali ke Spatie tanpa menghapus data lama');
 
 Artisan::command('sarana:activate-internal {login_id}', function () {
+    $connection = DB::connection();
+    if (!app()->environment('local') || $connection->getDriverName() !== 'pgsql'
+        || $connection->getConfig('host') !== '127.0.0.1' || $connection->getDatabaseName() !== 'sifora_dev') {
+        $this->error('Perintah ini hanya tersedia pada PostgreSQL development lokal.');
+        return;
+    }
     $user = User::where('login_id', $this->argument('login_id'))->firstOrFail();
     if ($user->hasRole('external')) {
         $this->error('Gunakan reset email untuk akun eksternal.');
         return;
     }
-    $temporary = \Illuminate\Support\Str::password(24);
+    $temporary = (string) $this->secret('Kata sandi awal baru (minimal 12 karakter)');
+    $confirmation = (string) $this->secret('Ulangi kata sandi awal');
+    if (mb_strlen($temporary) < 12 || $temporary !== $confirmation) {
+        $this->error('Kata sandi minimal 12 karakter dan konfirmasi harus sama.');
+        return;
+    }
     $user->update(['password' => $temporary, 'must_change_password' => true, 'account_status' => 'active']);
-    $this->warn('Password sementara sekali pakai untuk ' . $user->login_id . ': ' . $temporary);
-    $this->warn('Sampaikan melalui kanal kampus yang aman. Jangan simpan di repository.');
+    $this->info('Akun diaktifkan; pengguna wajib mengganti kata sandi saat login.');
 })->purpose('Aktivasi/reset aman akun internal tanpa email');
-
-Artisan::command('sarana:bootstrap-bau {login_id} {name} {--email=}', function () {
-    if (User::where('login_id', $this->argument('login_id'))->exists()) {
-        $this->error('login_id sudah ada.');
-        return;
-    }
-    $email = $this->option('email') ?: null;
-    if ($email && User::where('email', $email)->exists()) {
-        $this->error('Email sudah dipakai.');
-        return;
-    }
-    \Spatie\Permission\Models\Role::findOrCreate('bau', 'web');
-    $temporary = \Illuminate\Support\Str::password(24);
-    $user = User::create(['login_id' => $this->argument('login_id'), 'name' => $this->argument('name'), 'email' => $email, 'password' => $temporary, 'account_status' => 'active', 'must_change_password' => true]);
-    $user->assignRole('bau');
-    $this->warn('Akun BAU dibuat. Password sementara sekali pakai: ' . $temporary);
-    $this->warn('Sampaikan melalui kanal aman dan hapus riwayat output terminal sesuai prosedur kampus.');
-})->purpose('Buat akun BAU pertama setelah migration, tanpa password baku');

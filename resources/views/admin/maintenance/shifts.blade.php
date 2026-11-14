@@ -7,10 +7,15 @@
 <x-admin.page-header
     eyebrow="Operasional & Maintenance"
     title="Jadwal Piket & Rotasi Petugas"
-    description="Kelola daftar petugas (tanpa mewajibkan akun Laravel), susun rotasi fasilitas bulanan/mingguan, pantau konflik jadwal, dan lihat riwayat perubahan."
+    description="Susun rotasi fasilitas bulanan atau mingguan, pantau bentrokan, dan lihat riwayat perubahan."
 />
 
 @include('admin.maintenance.partials.alerts')
+
+<nav aria-label="Petugas dan piket" class="mb-5 flex flex-wrap gap-2 text-sm font-semibold">
+    <a href="{{ route('admin.maintenance.staff') }}" class="rounded-lg px-4 py-2 text-on-surface-variant hover:bg-white">Daftar Petugas</a>
+    <a href="{{ route('admin.maintenance.shifts') }}" aria-current="page" class="rounded-lg bg-secondary px-4 py-2 text-on-secondary">Jadwal Piket</a>
+</nav>
 
 <div class="grid gap-3 sm:grid-cols-3">
     <x-admin.stat-card label="Petugas Aktif" :value="$staffList->where('is_active', true)->count()" icon="engineering" />
@@ -30,6 +35,10 @@
                 <option value="month" @selected($viewMode === 'month')>Bulanan</option>
                 <option value="week" @selected($viewMode === 'week')>Mingguan</option>
             </select>
+        </label>
+        <label class="lg:col-span-2">
+            <span class="sr-only">Tanggal acuan minggu</span>
+            <input type="date" name="ref_date" value="{{ $refDate }}" title="Tanggal acuan tampilan mingguan" class="h-11 w-full rounded-xl border-0 bg-surface-container px-3 text-sm ring-1 ring-inset ring-outline-variant">
         </label>
         <label class="lg:col-span-3">
             <span class="sr-only">Fasilitas</span>
@@ -139,6 +148,7 @@
                 <div>
                     <label class="block text-xs font-bold">Petugas *</label>
                     <select name="maintenance_staff_id" required class="mt-1 h-10 w-full rounded-xl bg-surface-container px-3 ring-1 ring-outline-variant">
+                        <option value="">Pilih petugas aktif</option>
                         @foreach ($staffList->where('is_active', true) as $st)
                             <option value="{{ $st->id }}">{{ $st->name }} ({{ $st->staff_code }})</option>
                         @endforeach
@@ -170,57 +180,14 @@
                     <label class="block text-xs font-bold">Label Shift</label>
                     <input type="text" name="shift_name" placeholder="Mis. Shift Sore / Siang" class="mt-1 h-10 w-full rounded-xl bg-surface-container px-3 ring-1 ring-outline-variant">
                 </div>
-                <button type="submit" class="h-10 w-full rounded-xl bg-secondary font-semibold text-on-secondary">Simpan Jadwal Piket</button>
+                @if ($staffList->where('is_active', true)->isEmpty())
+                    <p class="rounded-lg bg-amber-50 p-3 text-amber-800">Belum ada petugas aktif. <a class="font-bold underline" href="{{ route('admin.maintenance.staff') }}">Tambah Petugas</a> terlebih dahulu.</p>
+                @endif
+                <button type="submit" @disabled($staffList->where('is_active', true)->isEmpty()) class="h-10 w-full rounded-xl bg-secondary font-semibold text-on-secondary disabled:cursor-not-allowed disabled:opacity-50">Simpan Jadwal Piket</button>
             </form>
         </x-admin.panel>
 
-        <x-admin.panel title="Daftar Petugas Maintenance" description="Daftarkan petugas baru tanpa memerlukan akun login Laravel.">
-            <form method="POST" action="{{ route('admin.maintenance.staff.store') }}" class="space-y-2.5 border-b border-outline-variant/40 p-5 text-sm">
-                @csrf
-                <div class="grid grid-cols-3 gap-2">
-                    <input type="text" name="staff_code" required placeholder="Kode (PTG-01)" class="h-9 rounded-xl bg-surface-container px-2.5 text-xs ring-1 ring-outline-variant">
-                    <input type="text" name="name" required placeholder="Nama Lengkap *" class="col-span-2 h-9 rounded-xl bg-surface-container px-2.5 text-xs ring-1 ring-outline-variant">
-                </div>
-                <div class="grid grid-cols-2 gap-2">
-                    <input type="text" name="phone" placeholder="No. HP (verifikasi)" class="h-9 rounded-xl bg-surface-container px-2.5 text-xs ring-1 ring-outline-variant">
-                    <input type="text" name="specialty" placeholder="Keahlian (Listrik/Umum)" class="h-9 rounded-xl bg-surface-container px-2.5 text-xs ring-1 ring-outline-variant">
-                </div>
-                <button type="submit" class="h-9 w-full rounded-xl border border-secondary font-semibold text-secondary hover:bg-secondary hover:text-on-secondary">Tambah Petugas</button>
-            </form>
-            <div class="divide-y divide-outline-variant/40 text-xs">
-                @foreach ($staffList as $staff)
-                    <div class="px-5 py-2.5">
-                        <div class="flex items-center justify-between gap-2">
-                            <div>
-                                <p class="font-bold text-on-surface">{{ $staff->name }} <span class="font-mono text-on-surface-variant">({{ $staff->staff_code }})</span></p>
-                                <p class="text-on-surface-variant">{{ $staff->specialty ?: 'Umum' }} · HP: {{ $staff->maskedPhone() ?: '-' }}</p>
-                            </div>
-                            <span class="rounded-full px-2 py-0.5 font-semibold {{ $staff->is_active ? 'bg-emerald-50 text-emerald-800' : 'bg-slate-100 text-slate-600' }}">{{ $staff->is_active ? 'Aktif' : 'Nonaktif' }}</span>
-                        </div>
-                        <details class="mt-1.5">
-                            <summary class="cursor-pointer text-[11px] font-semibold text-secondary">Edit Kontak / Status</summary>
-                            <form method="POST" action="{{ route('admin.maintenance.staff.update', $staff) }}" class="mt-2 grid gap-1.5 rounded-xl bg-surface-container/60 p-2.5">
-                                @csrf
-                                @method('PATCH')
-                                <input type="text" name="name" value="{{ $staff->name }}" required class="h-8 rounded-lg bg-surface px-2 text-xs ring-1 ring-outline-variant" placeholder="Nama lengkap">
-                                <div class="grid grid-cols-2 gap-1.5">
-                                    <input type="text" name="phone" value="{{ $staff->phone }}" class="h-8 rounded-lg bg-surface px-2 text-xs ring-1 ring-outline-variant" placeholder="No. HP">
-                                    <input type="text" name="specialty" value="{{ $staff->specialty }}" class="h-8 rounded-lg bg-surface px-2 text-xs ring-1 ring-outline-variant" placeholder="Keahlian">
-                                </div>
-                                <div class="flex items-center justify-between pt-0.5">
-                                    <label class="flex items-center gap-1.5 text-[11px]">
-                                        <input type="hidden" name="is_active" value="0">
-                                        <input type="checkbox" name="is_active" value="1" @checked($staff->is_active)>
-                                        <span>Petugas Aktif</span>
-                                    </label>
-                                    <button type="submit" class="rounded-lg bg-secondary px-2.5 py-1 text-[11px] font-semibold text-on-secondary">Simpan</button>
-                                </div>
-                            </form>
-                        </details>
-                    </div>
-                @endforeach
-            </div>
-        </x-admin.panel>
+
     </div>
 </div>
 @endsection

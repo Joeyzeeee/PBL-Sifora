@@ -51,6 +51,7 @@
                         @if ($facility->location)<div><dt>Lokasi</dt><dd>{{ $facility->location }}</dd></div>@endif
                         <div><dt>Kapasitas</dt><dd>{{ number_format($facility->capacity, 0, ',', '.') }} orang</dd></div>
                         <div><dt>Jam operasional</dt><dd>{{ $facility->hoursLabel() }}</dd></div>
+                        @if($facility->maintenance_duration_minutes !== null)<div><dt>Maintenance setelah peminjaman</dt><dd>{{ $facility->maintenance_duration_minutes }} menit{{ $facility->handover_minutes ? ' + '. $facility->handover_minutes .' menit serah terima' : '' }}</dd></div>@endif
                         <div><dt>Tarif</dt><dd>{{ $facility->priceLabel() }}</dd></div>
                     </dl>
                 </section>
@@ -78,7 +79,7 @@
                         <p class="sf-note">Ketersediaan bersifat informatif; keputusan akhir ditetapkan saat pengajuan diproses.</p>
                     @endif
                     <a href="{{ $apply }}" class="sf-button sf-button-primary sf-apply-button">Ajukan peminjaman <span aria-hidden="true">→</span></a>
-                    <p class="sf-signin-note">{{ $guestAvailable ? 'Pihak eksternal dapat mengajukan Graha tanpa akun.' : 'Form tamu eksternal tersedia khusus Graha.' }} Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
+                    <p class="sf-signin-note">{{ $guestAvailable ? 'Pihak eksternal dapat mengajukan Graha tanpa akun, minimal H-7 sebelum kegiatan.' : 'Form tamu eksternal tersedia khusus Graha.' }} Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
                 </section>
 
                 <section class="sf-detail-card sf-busy-card">

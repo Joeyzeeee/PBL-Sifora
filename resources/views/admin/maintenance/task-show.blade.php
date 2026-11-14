@@ -71,10 +71,11 @@
                                 <form method="POST" action="{{ route('admin.maintenance.tasks.reassign', $task) }}" class="mt-3 grid gap-2">
                                     @csrf
                                     <input type="hidden" name="assignment_id" value="{{ $assignment->id }}">
-                                    <select name="maintenance_staff_id" required class="h-9 rounded-lg bg-surface px-2.5 ring-1 ring-outline-variant">
-                                        @foreach ($staffList as $staff)
-                                            @if ($staff->id !== $assignment->maintenance_staff_id)
-                                                <option value="{{ $staff->id }}">{{ $staff->name }} ({{ $staff->staff_code }})</option>
+                                    <select name="maintenance_staff_id" required class="h-11 w-full rounded-xl border border-outline-variant bg-white px-3 text-on-surface">
+                                        <option value="">Pilih petugas pengganti</option>
+                                        @foreach ($staffChoices as $choice)
+                                            @if ($choice['staff']->id !== $assignment->maintenance_staff_id)
+                                                <option value="{{ $choice['staff']->id }}" @disabled($choice['conflict'])>{{ $choice['staff']->name }} ({{ $choice['staff']->staff_code }}) — {{ $choice['conflict'] ?: ($choice['on_shift'] ? 'piket sesuai tugas' : 'di luar piket, perlu izin BAU') }}</option>
                                             @endif
                                         @endforeach
                                     </select>
@@ -111,26 +112,35 @@
 
     <div class="space-y-5">
         @if ($task->isOpen())
-            <x-admin.panel title="Tetapkan Petugas" description="Petugas yang sedang piket di {{ $task->facility?->name }}: {{ $matchingShifts->pluck('staff.name')->filter()->unique()->join(', ') ?: 'tidak ada di rentang waktu ini' }}.">
+            <x-admin.panel title="Tetapkan Petugas" description="Petugas sesuai piket ditampilkan lebih dulu. Penugasan di luar piket memerlukan alasan dan izin BAU.">
                 <form method="POST" action="{{ route('admin.maintenance.tasks.assign', $task) }}" class="space-y-3 p-5 text-sm">
                     @csrf
+                    @if ($staffList->isEmpty())
+                        <p class="rounded-lg bg-amber-50 p-3 text-amber-900">Belum ada petugas terdaftar. <a href="{{ route('admin.maintenance.staff') }}" class="font-bold underline">Tambah Petugas</a> terlebih dahulu.</p>
+                    @elseif ($staffChoices->every(fn ($choice) => $choice['conflict']))
+                        <p class="rounded-lg bg-amber-50 p-3 text-amber-900">Semua petugas aktif bentrok dengan jadwal piket atau tugas lain. Periksa <a href="{{ route('admin.maintenance.shifts') }}" class="font-bold underline">Jadwal Piket</a>.</p>
+                    @endif
                     <div>
                         <label class="block text-xs font-bold">Petugas *</label>
-                        <select name="maintenance_staff_id" required class="mt-1 h-10 w-full rounded-xl bg-surface-container px-3 ring-1 ring-outline-variant">
-                            @foreach ($staffList as $staff)
-                                <option value="{{ $staff->id }}">{{ $staff->name }} ({{ $staff->staff_code }})</option>
+                        <select name="maintenance_staff_id" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant bg-white px-3 text-on-surface focus:border-secondary focus:outline-none" aria-describedby="staff-help">
+                            <option value="">Pilih petugas aktif</option>
+                            @foreach ($staffChoices as $choice)
+                                <option value="{{ $choice['staff']->id }}" @disabled($choice['conflict']) @selected(old('maintenance_staff_id') === $choice['staff']->id)>{{ $choice['staff']->name }} ({{ $choice['staff']->staff_code }}) — {{ $choice['conflict'] ?: ($choice['on_shift'] ? 'piket sesuai tugas' : 'di luar piket, perlu izin BAU') }}</option>
                             @endforeach
                         </select>
+                        <p id="staff-help" class="mt-1 text-xs text-on-surface-variant">Petugas dengan konflik tidak dapat dipilih. <a href="{{ route('admin.maintenance.staff') }}" class="font-semibold text-secondary">Kelola Petugas</a></p>
+                        @error('maintenance_staff_id')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
                     </div>
                     <div>
                         <label class="block text-xs font-bold">Catatan Penugasan</label>
-                        <input type="text" name="reason" placeholder="Opsional" class="mt-1 h-10 w-full rounded-xl bg-surface-container px-3 ring-1 ring-outline-variant">
+                        <input type="text" name="reason" value="{{ old('reason') }}" placeholder="Wajib bila di luar jadwal piket" class="mt-1 h-10 w-full rounded-xl bg-surface-container px-3 ring-1 ring-outline-variant">
+                        @error('reason')<p class="mt-1 text-xs text-red-700">{{ $message }}</p>@enderror
                     </div>
                     <label class="flex items-center gap-2 text-xs">
-                        <input type="checkbox" name="allow_off_shift" value="1">
-                        Izinkan penugasan di luar jadwal piket (darurat)
+                        <input type="checkbox" name="allow_off_shift" value="1" @checked(old('allow_off_shift'))>
+                        Izinkan penugasan manual di luar piket; alasan wajib diisi
                     </label>
-                    <button type="submit" class="h-10 w-full rounded-xl bg-secondary font-semibold text-on-secondary">Tetapkan &amp; Buat Token</button>
+                    <button type="submit" @disabled($staffChoices->every(fn ($choice) => $choice['conflict'])) class="h-10 w-full rounded-xl bg-secondary font-semibold text-on-secondary disabled:cursor-not-allowed disabled:opacity-50">Tetapkan &amp; Buat Token</button>
                 </form>
             </x-admin.panel>
 

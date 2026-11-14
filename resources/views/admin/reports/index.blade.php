@@ -1,0 +1,9 @@
+@extends('layouts.dashboard')
+@section('title', 'Laporan Operasional - SIFORA')
+@section('breadcrumb', 'Laporan & Rekap')
+@section('content')
+<div class="space-y-6"><div><h1 class="text-2xl font-bold">Laporan Operasional</h1><p class="text-sm text-slate-500">Ringkasan langsung dari data SIFORA. Filter tanggal berlaku untuk daftar dan jumlah pengajuan.</p></div>
+<form method="get" class="flex flex-wrap items-end gap-3 rounded-2xl bg-white p-5"><label>Dari tanggal<input name="from" type="date" value="{{ $from }}" class="block rounded-xl border p-2"></label><label>Sampai tanggal<input name="to" type="date" value="{{ $to }}" class="block rounded-xl border p-2"></label><button class="rounded-xl bg-secondary px-5 py-2.5 text-white">Terapkan</button></form>
+<div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">@foreach(['Pengajuan'=>$bookingCount,'Disetujui'=>$approvedCount,'Fasilitas terdaftar'=>$facilityCount,'Invoice belum lunas'=>$invoiceOpenCount,'Pembayaran lunas'=>$paidCount,'Maintenance menunggu verifikasi'=>$maintenancePendingCount] as $label=>$count)<div class="rounded-2xl bg-white border p-5"><p class="text-sm text-slate-500">{{ $label }}</p><strong class="text-3xl">{{ $count }}</strong></div>@endforeach</div>
+<section class="rounded-2xl bg-white border p-5"><h2 class="text-lg font-bold mb-4">Pengajuan terkini</h2>@forelse($recentBookings as $booking)<div class="grid md:grid-cols-4 gap-2 border-t py-3 text-sm"><a class="text-secondary font-semibold" href="{{ route('admin.pengajuan.show', $booking) }}">{{ $booking->booking_code }}</a><span>{{ $booking->guestApplicant?->name ?? $booking->user?->name ?? 'Pemohon' }}</span><span>{{ $booking->facility?->name ?? 'Fasilitas tidak tersedia' }}</span><span>{{ $booking->status }}</span></div>@empty<p class="text-slate-500">Belum ada pengajuan peminjaman.</p>@endforelse</section></div>
+@endsection

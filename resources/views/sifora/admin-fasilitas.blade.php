@@ -13,13 +13,17 @@
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
             <p class="text-xs font-semibold uppercase tracking-wider text-secondary">Pengelolaan Fasilitas</p>
-            <h1 class="mt-1 text-2xl font-bold text-on-surface">Manajemen Fasilitas & Ruang Kampus</h1>
-            <p class="mt-1 text-sm text-on-surface-variant">Kelola katalog, kapasitas, tarif, gambar, dan blokir manual berdasarkan data fasilitas yang tersimpan.</p>
+            <h1 class="mt-1 text-2xl font-bold text-on-surface">{{ $editFacility ? 'Edit '.$editFacility->name : 'Manajemen Fasilitas & Ruang Kampus' }}</h1>
+            <p class="mt-1 text-sm text-on-surface-variant">{{ $editFacility ? 'Perbarui data dan pengaturan fasilitas ini.' : 'Kelola katalog, kapasitas, tarif, gambar, dan blokir manual berdasarkan data fasilitas yang tersimpan.' }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
+            @if($editFacility)
+            <a href="{{ route('admin.fasilitas') }}" class="inline-flex h-10 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container"><span class="material-symbols-outlined text-lg">arrow_back</span>Kembali ke katalog</a>
+            @else
             <a href="{{ route('admin.fasilitas.export') }}" class="inline-flex h-10 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container"><span class="material-symbols-outlined text-lg">file_download</span>Ekspor Inventaris CSV</a>
             <a href="{{ route('admin.fasilitas', ['form' => 'category']) }}#category-form" class="inline-flex h-10 items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 text-sm font-semibold text-on-surface hover:bg-surface-container"><span class="material-symbols-outlined text-lg">category</span>Tambah Kategori</a>
             <a href="{{ route('admin.fasilitas', ['form' => 'create']) }}#facility-form" class="inline-flex h-10 items-center gap-2 rounded-xl bg-secondary px-4 text-sm font-semibold text-on-secondary hover:opacity-90"><span class="material-symbols-outlined text-lg">add</span>Tambah Fasilitas Baru</a>
+            @endif
         </div>
     </div>
 
@@ -33,14 +37,16 @@
         </div>
     @endif
 
+    @unless($editFacility)
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div class="rounded-xl bg-surface-container-lowest p-4 shadow-sm"><p class="text-xs font-semibold uppercase text-outline">Total Fasilitas</p><p class="mt-2 text-3xl font-bold">{{ $total }}</p></div>
         <div class="rounded-xl bg-surface-container-lowest p-4 shadow-sm"><p class="text-xs font-semibold uppercase text-outline">Siap Digunakan</p><p class="mt-2 text-3xl font-bold text-emerald-700">{{ $counts['available'] ?? 0 }}</p></div>
         <div class="rounded-xl bg-surface-container-lowest p-4 shadow-sm"><p class="text-xs font-semibold uppercase text-outline">Dalam Pemeliharaan</p><p class="mt-2 text-3xl font-bold text-amber-700">{{ $counts['maintenance'] ?? 0 }}</p></div>
         <div class="rounded-xl bg-surface-container-lowest p-4 shadow-sm"><p class="text-xs font-semibold uppercase text-outline">Nonaktif</p><p class="mt-2 text-3xl font-bold text-slate-700">{{ $counts['inactive'] ?? 0 }}</p></div>
     </div>
+    @endunless
 
-    @if(request('form') === 'category')
+    @if(!$editFacility && request('form') === 'category')
         <section id="category-form" class="rounded-xl bg-surface-container-lowest p-5 shadow-sm">
             <div class="mb-4 flex items-center justify-between"><h2 class="text-lg font-bold">Tambah kategori fasilitas</h2><a href="{{ route('admin.fasilitas') }}" class="text-sm text-secondary">Tutup</a></div>
             <form action="{{ route('admin.fasilitas.categories.store') }}" method="POST" class="grid gap-3 md:grid-cols-[1fr_2fr_auto] md:items-end">
@@ -56,6 +62,9 @@
         <section id="facility-form" class="rounded-xl bg-surface-container-lowest p-5 shadow-sm">
             <div class="mb-4 flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-lg font-bold">{{ $editFacility ? 'Edit fasilitas: '.$editFacility->name : 'Tambah fasilitas baru' }}</h2><p class="text-sm text-on-surface-variant">Kode fasilitas dipakai sebagai alamat detail publik. Pilih kategori dan lengkapi data utama.</p></div><a href="{{ route('admin.fasilitas') }}" class="text-sm font-semibold text-secondary">Tutup</a></div>
             @include('sifora.partials.facility-form', ['facility' => $editFacility])
+            @if($editFacility && $editFacility->maintenance_duration_minutes === null)
+                <p class="mt-3 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-900">Durasi maintenance belum diatur. Booking fasilitas ini belum dapat dikonfirmasi sampai durasinya diisi dan disimpan.</p>
+            @endif
 
             @if($editFacility?->code === config('sifora.graha_facility_code'))
                 <section class="mt-6 rounded-xl border border-outline-variant/50 bg-surface-container-low p-5" aria-labelledby="graha-rate-title">
@@ -104,10 +113,16 @@
                         @endforeach
                     </div>
                 </div>
+                <div class="mt-6 border-t border-outline-variant/50 pt-5">
+                    <h3 class="font-bold text-red-800">Hapus fasilitas</h3>
+                    <p class="mt-1 text-sm text-on-surface-variant">Hanya fasilitas tanpa riwayat pengajuan, tarif resmi, piket, tugas maintenance, blokir, atau alur approval yang dapat dihapus. Jika sudah dipakai, pilih status Nonaktif pada form di atas.</p>
+                    <form action="{{ route('admin.fasilitas.destroy', $editFacility) }}" method="POST" class="mt-3" onsubmit="return confirm('Hapus fasilitas ini? Tindakan ini tidak dapat dibatalkan.')">@csrf @method('DELETE')<button type="submit" class="rounded-xl border border-red-300 px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-50">Hapus fasilitas ini</button></form>
+                </div>
             @endif
         </section>
     @endif
 
+    @unless($editFacility)
     <form method="GET" action="{{ route('admin.fasilitas') }}" class="rounded-xl bg-surface-container-lowest p-4 shadow-sm">
         <div class="grid gap-3 lg:grid-cols-[minmax(220px,2fr)_1fr_1fr_auto]">
             <label class="sr-only" for="facility-search">Cari fasilitas</label><input id="facility-search" type="search" name="q" value="{{ $filters['q'] ?? '' }}" placeholder="Cari nama, kode, atau lokasi..." class="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm">
@@ -141,5 +156,6 @@
         @endif
         <div class="mt-4">{{ $facilities->links() }}</div>
     </section>
+    @endunless
 </div>
 @endsection

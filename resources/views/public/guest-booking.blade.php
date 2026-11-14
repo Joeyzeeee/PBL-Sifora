@@ -53,10 +53,10 @@
             </section>
 
             <section data-step="3" class="sf-guest-step" hidden>
-                <h2>Jadwal penggunaan</h2><p>Pilih satu atau beberapa hari berturut-turut. Jam yang sama berlaku pada setiap hari. Pengajuan lain pada jam yang sama akan ditandai pending.</p>
+                <h2>Jadwal penggunaan</h2><p>Pengajuan eksternal harus dilakukan minimal H-7 sebelum tanggal mulai kegiatan. Pilih satu atau beberapa hari berturut-turut; jam yang sama berlaku pada setiap hari.</p>
                 <div class="sf-guest-fields">
-                    <label>Tanggal mulai <input type="date" name="booking_date" value="{{ old('booking_date', $revisionBooking?->start_at?->format('Y-m-d') ?? request('tanggal')) }}" min="{{ now()->format('Y-m-d') }}" required></label>
-                    <label>Tanggal selesai <input type="date" name="end_date" value="{{ old('end_date', $revisionBooking?->end_at?->format('Y-m-d') ?? old('booking_date', request('tanggal'))) }}" min="{{ now()->format('Y-m-d') }}" required></label>
+                    <label>Tanggal mulai <input type="date" name="booking_date" value="{{ old('booking_date', $revisionBooking?->start_at?->format('Y-m-d') ?? request('tanggal')) }}" min="{{ \App\Support\GuestBookingWindows::minimumBookingDate() }}" required></label>
+                    <label>Tanggal selesai <input type="date" name="end_date" value="{{ old('end_date', $revisionBooking?->end_at?->format('Y-m-d') ?? old('booking_date', request('tanggal'))) }}" min="{{ \App\Support\GuestBookingWindows::minimumBookingDate() }}" required></label>
                     <label>Jam mulai <input type="time" name="start_time" value="{{ old('start_time', $revisionBooking?->start_at?->format('H:i') ?? request('mulai')) }}" required></label>
                     <label>Jam selesai <input type="time" name="end_time" value="{{ old('end_time', $revisionBooking?->end_at?->format('H:i') ?? request('selesai')) }}" required></label>
                 </div>

@@ -67,6 +67,7 @@ class GuestBookingController extends Controller
                 FacilityAvailability::REASON_BLOCKED => 'Jadwal diblokir untuk pemeliharaan.',
                 FacilityAvailability::REASON_BOOKED => 'Jadwal sudah terisi.',
                 FacilityAvailability::REASON_CLOSED_HOURS => 'Jadwal berada di luar jam operasional fasilitas.',
+                FacilityAvailability::REASON_INACTIVE => 'Fasilitas sedang tidak aktif.',
                 default => 'Jadwal tersedia.',
             },
         ]);
@@ -121,11 +122,13 @@ class GuestBookingController extends Controller
         $searched = $input !== null;
         $invalid = $searched && ! preg_match('/^EXT-\d{8}-[A-Z0-9]{6}$/D', $code);
         $booking = $searched && ! $invalid
-            ? Booking::with('facility')->where('booking_code', $code)
+            ? Booking::with(['facility', 'invoices:id,booking_id,status'])->where('booking_code', $code)
                 ->where('applicant_type', 'external')->whereNull('user_id')->first()
             : null;
+        $permit = $booking?->documents()->where('document_type', 'surat_izin')->first();
+        $permitAvailable = $permit && Storage::disk('local')->exists($permit->file_path);
 
-        return response()->view('public.guest-track-index', compact('code', 'searched', 'invalid', 'booking'))
+        return response()->view('public.guest-track-index', compact('code', 'searched', 'invalid', 'booking', 'permitAvailable'))
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -140,17 +143,25 @@ class GuestBookingController extends Controller
             ->whereRaw('LOWER(email) = ?', [mb_strtolower($data['email'])])->first();
         if ($guest) {
             $token = Str::random(48);
+            $verificationToken = $guest->email_verified_at ? null : Str::random(48);
             try {
                 Notification::route('mail', $guest->email)->notify(new GuestTrackingLinkRenewed(
-                    $guest->booking->booking_code, route('guest.track', $token)
+                    $guest->booking->booking_code,
+                    route('guest.track', $token),
+                    $verificationToken ? route('guest.email.verify', $verificationToken) : null
                 ));
                 GuestApplicant::whereKey($guest->id)->where('tracking_token_hash', $guest->tracking_token_hash)
-                    ->update(['tracking_token_hash' => hash('sha256', $token), 'tracking_expires_at' => now()->addDays(90)]);
+                    ->update([
+                        'tracking_token_hash' => hash('sha256', $token),
+                        'tracking_expires_at' => now()->addDays(90),
+                        'email_verification_token_hash' => $verificationToken ? hash('sha256', $verificationToken) : $guest->email_verification_token_hash,
+                        'email_verification_expires_at' => $verificationToken ? now()->addDays(2) : $guest->email_verification_expires_at,
+                    ]);
             } catch (\Throwable $exception) {
                 report($exception);
             }
         }
-        return back()->with('status', 'Jika kode dan email cocok, tautan lacak pribadi yang baru telah dikirim.');
+        return back()->with('tracking_renew_status', 'Permintaan diproses. Jika data cocok dan layanan email tersedia, tautan baru akan masuk ke email PIC atau Mailpit lokal. Jika belum masuk, periksa layanan email lalu coba lagi.');
     }
 
     public function verifyEmail(string $token): RedirectResponse

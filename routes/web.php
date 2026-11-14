@@ -19,4 +19,4 @@ Route::post('/approvals/{approval}/process', [ApprovalController::class, 'proces
 // Rute untuk webhook pembayaran Midtrans
 Route::post('/midtrans/webhook', [PaymentWebhookController::class, 'handle']);
 
-Route::get('surat-izin/{id?}', [App\Http\Controllers\SiforaController::class, 'suratIzin'])->name('surat-izin.show');
+Route::get('surat-izin/{id?}', fn () => redirect()->route('guest.track.index'))->name('surat-izin.show');

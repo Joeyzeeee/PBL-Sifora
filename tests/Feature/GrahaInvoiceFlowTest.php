@@ -68,7 +68,7 @@ class GrahaInvoiceFlowTest extends TestCase
     }
 
     /** @return array{booking: Booking, token: string, verificationToken: string} */
-    private function submit(string $event = 'Seminar Graha', int $days = 1, int $startDays = 5): array
+    private function submit(string $event = 'Seminar Graha', int $days = 1, int $startDays = 8): array
     {
         $first = now()->addDays($startDays)->toDateString();
         return app(GuestBookingService::class)->submit([
@@ -123,13 +123,102 @@ class GrahaInvoiceFlowTest extends TestCase
         ])->assertRedirect();
         $newUrl = null;
         Notification::assertSentOnDemand(GuestTrackingLinkRenewed::class, function ($notification) use (&$newUrl) {
-            $newUrl = $notification->toMail(new \stdClass)->actionUrl;
+            foreach ($notification->toMail(new \stdClass)->outroLines as $line) {
+                if (str_starts_with($line, 'Tautan pribadi Lacak Pengajuan: ')) {
+                    $newUrl = substr($line, strlen('Tautan pribadi Lacak Pengajuan: '));
+                }
+            }
             return true;
         });
         $this->assertNotNull($newUrl);
         $this->get($newUrl)->assertOk();
         $this->get(route('guest.track', $result['token']))->assertNotFound();
         $this->assertTrue($guest->fresh()->tracking_expires_at->isFuture());
+    }
+
+    public function test_renewed_link_reissues_email_verification_and_releases_waiting_invoice_email(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit();
+        $invoice = $this->approve($result['booking']);
+        $this->assertSame('waiting_verification', $invoice->fresh()->email_status);
+
+        $this->post(route('guest.track.renew'), [
+            'code' => $result['booking']->booking_code,
+            'email' => 'tamu@example.test',
+        ])->assertRedirect()->assertSessionHas('tracking_renew_status');
+
+        $verifyUrl = null;
+        Notification::assertSentOnDemand(GuestTrackingLinkRenewed::class, function ($notification) use (&$verifyUrl) {
+            $verifyUrl = $notification->toMail(new \stdClass)->actionUrl;
+            return true;
+        });
+        $this->assertStringContainsString('/email/', $verifyUrl);
+        $this->get(route('guest.track', $result['token']))->assertNotFound();
+        $this->get($verifyUrl)->assertRedirect();
+        $this->assertSame('sent', $invoice->fresh()->email_status);
+        Mail::assertSent(GuestInvoiceMail::class);
+    }
+
+    public function test_bau_can_recover_missing_invoice_only_once_for_valid_legacy_approval(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit();
+        $booking = $result['booking'];
+        $booking->approvals()->where('role_name', 'bau')->update(['status' => 'approved', 'approver_id' => $this->bau->id, 'decided_at' => now()]);
+        $booking->approvals()->where('role_name', 'leadership')->update(['status' => 'approved', 'approver_id' => $this->leader->id, 'decided_at' => now()]);
+        $booking->update(['status' => 'awaiting_payment', 'payment_due_at' => now()->addHours(12)]);
+
+        $this->actingAs($this->leader)->post(route('admin.invoices.recover', $booking))->assertForbidden();
+        $this->actingAs($this->bau)->post(route('admin.invoices.recover', $booking))->assertRedirect();
+        $invoice = $booking->invoices()->firstOrFail();
+        $this->assertSame('125000.00', $invoice->total);
+        $this->assertSame('pending', $invoice->payment->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->actingAs($this->bau)->post(route('admin.invoices.recover', $booking))->assertStatus(409);
+        $this->assertSame(1, $booking->invoices()->count());
+        $this->assertSame(1, $booking->payments()->count());
+    }
+
+    public function test_midtrans_sandbox_rejects_production_server_key(): void
+    {
+        config(['services.midtrans.production' => false]);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Production Server Key tidak boleh dipakai');
+        \App\Support\MidtransEnvironment::assertServerKeyMatchesEnvironment('Mid-server-example');
+    }
+
+    public function test_valid_signed_payment_redirects_to_sandbox_and_expired_invoice_is_blocked(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit();
+        $invoice = $this->approve($result['booking']);
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
+        $this->post($payUrl)->assertRedirect('https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-test');
+        $this->assertSame('issued', $invoice->fresh()->status);
+        $this->assertSame('pending', $invoice->payment->fresh()->status);
+
+        $invoice->update(['due_at' => now()->subSecond()]);
+        $this->post($payUrl)->assertStatus(409);
+    }
+
+    public function test_midtrans_unauthorized_keeps_invoice_pending_and_explains_checkout_failure(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit();
+        $invoice = $this->approve($result['booking']);
+        $invoice->payment->update(['redirect_url' => null, 'snap_token' => null]);
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(['app.sandbox.midtrans.com/*' => Http::response(['error' => 'Unauthorized'], 401)]);
+
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
+        $this->post($payUrl)->assertRedirect()->assertSessionHasErrors([
+            'payment' => 'Midtrans menolak autentikasi pembayaran. Tagihan Anda belum dibayar; hubungi BAU untuk memeriksa Server Key Sandbox.',
+        ]);
+
+        $this->assertSame('issued', $invoice->fresh()->status);
+        $this->assertSame('pending', $invoice->payment->fresh()->status);
+        $this->assertNull($invoice->payment->fresh()->redirect_url);
     }
 
     public function test_wadir_approval_issues_one_invoice_and_verified_email_with_private_tracking(): void
@@ -261,15 +350,22 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->get(route('guest.track', $result['token']))->assertOk()->assertSee('Perbaiki nama kegiatan.')->assertSee('Perbaiki Pengajuan');
         $this->get(route('guest.revision.edit', $result['token']))->assertOk()->assertSee('Perbaiki pengajuan');
         $key = session('guest_revision_key');
-        $this->post(route('guest.revision.update', $result['token']), [
+        $revision = [
             'submission_key' => $key, 'name' => 'Tamu Uji', 'email' => 'tamu@example.test',
             'phone' => '08123456789', 'identity_type' => 'ktp', 'identity_number' => '1234567890',
             'institution_name' => 'Mitra Uji', 'facility_id' => $this->facility->id,
             'event_name' => 'Seminar Graha Diperbaiki', 'purpose' => 'Seminar bersama kampus',
-            'participant_count' => 40, 'booking_date' => now()->addDays(5)->toDateString(),
-            'end_date' => now()->addDays(5)->toDateString(),
+            'participant_count' => 40, 'booking_date' => now()->addDays(8)->toDateString(),
+            'end_date' => now()->addDays(8)->toDateString(),
             'start_time' => '09:00', 'end_time' => '11:00', 'terms_accepted' => '1',
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        ];
+        $tooSoon = now()->addDays(6)->toDateString();
+        $this->post(route('guest.revision.update', $result['token']), array_replace($revision, [
+            'booking_date' => $tooSoon, 'end_date' => $tooSoon,
+        ]))->assertSessionHasErrors('booking_date');
+        $this->assertSame('revision_required', $booking->fresh()->status);
+        $this->post(route('guest.revision.update', $result['token']), $revision)
+            ->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('submitted', $booking->fresh()->status);
         $this->assertSame(2, $booking->documents()->where('document_type', 'application_form')->count());
         $this->assertSame(2, $booking->approvals()->where('role_name', 'bau')->count());

@@ -35,6 +35,7 @@ final class FacilityAvailability
     public const AWAITING_PAYMENT = 'awaiting_payment';
 
     public const REASON_CLOSED_HOURS = 'closed_hours';
+    public const REASON_INACTIVE = 'inactive';
 
     public const REASON_BLOCKED = 'blocked';
 
@@ -105,6 +106,7 @@ final class FacilityAvailability
         $now = Carbon::now()->toDateTimeString();
 
         $facilities
+            ->where('facilities.status', Facility::STATUS_ACTIVE)
             ->where(fn ($q) => $q->whereNull('facilities.opening_time')
                 ->orWhere('facilities.opening_time', '<=', $startTime))
             ->where(fn ($q) => $q->whereNull('facilities.closing_time')
@@ -142,6 +144,9 @@ final class FacilityAvailability
      */
     public static function reason(Facility $facility, CarbonInterface $start, CarbonInterface $end): ?string
     {
+        if ($facility->status !== Facility::STATUS_ACTIVE) {
+            return self::REASON_INACTIVE;
+        }
         if (! self::withinOperatingHours($facility, $start, $end)) {
             return self::REASON_CLOSED_HOURS;
         }
@@ -223,8 +228,9 @@ final class FacilityAvailability
             $now = Carbon::now($tz);
             $openHoldTasks = DB::table('maintenance_tasks')
                 ->where('facility_id', $facility->getKey())
-                ->whereIn('status', ['scheduled', 'in_progress', 'pending_verification', 'revision_required', 'repair_required'])
-                ->get(['status', 'safety_hold', 'handover_start_at', 'scheduled_start_at', 'scheduled_end_at']);
+                ->whereIn('status', ['scheduled', 'in_progress', 'pending_verification', 'revision_required', 'repair_required']);
+            self::excludeInvalidLegacyTasks($openHoldTasks, $now->toDateTimeString());
+            $openHoldTasks = $openHoldTasks->get(['status', 'safety_hold', 'handover_start_at', 'scheduled_start_at', 'scheduled_end_at']);
 
             foreach ($openHoldTasks as $task) {
                 $scheduledEnd = Carbon::parse($task->scheduled_end_at)->setTimezone($tz);
@@ -353,7 +359,7 @@ final class FacilityAvailability
 
     /**
      * Status fasilitas pada satu waktu untuk banyak fasilitas sekaligus
-     * (query batch, tanpa N+1): open | in_use | blocked | closed.
+     * (query batch, tanpa N+1): open | in_use | blocked | closed | inactive.
      *
      * @param  Collection<int, Facility>  $facilities
      * @return array<string, string> keyed by facility id
@@ -382,8 +388,9 @@ final class FacilityAvailability
                     $w->where('safety_hold', true)
                         ->orWhere('status', 'repair_required')
                         ->orWhere('scheduled_end_at', '<=', $atIso);
-                })
-                ->pluck('facility_id');
+                });
+            self::excludeInvalidLegacyTasks($maintBlocked, $atIso);
+            $maintBlocked = $maintBlocked->pluck('facility_id');
 
             foreach ($maintBlocked as $fid) {
                 $blocked[$fid] = true;
@@ -404,6 +411,7 @@ final class FacilityAvailability
             $close = $facility->closing_time ? substr($facility->closing_time, 0, 8) : null;
 
             $map[$facility->getKey()] = match (true) {
+                $facility->status !== Facility::STATUS_ACTIVE => 'inactive',
                 ($open !== null && $time < $open) || ($close !== null && $time >= $close) => 'closed',
                 $blocked->has($facility->getKey()) => 'blocked',
                 $inUse->has($facility->getKey()) => 'in_use',
@@ -480,6 +488,45 @@ final class FacilityAvailability
                     ->orWhere('maintenance_tasks.status', 'repair_required')
                     ->orWhereRaw('COALESCE(maintenance_tasks.handover_start_at, maintenance_tasks.scheduled_start_at) < ?', [$endIso]);
             });
+        self::excludeInvalidLegacyTasks($query, $nowIso);
+    }
+
+    /** Tugas lama dari booking yang tidak pernah efektif tidak boleh menahan tanggal baru. */
+    private static function excludeInvalidLegacyTasks(QueryBuilder $query, string $nowIso): void
+    {
+        if (! Schema::hasTable('maintenance_reports') || ! Schema::hasTable('maintenance_task_assignments')) {
+            return;
+        }
+        $hasFindings = Schema::hasTable('maintenance_findings');
+
+        $query->whereNotExists(function (QueryBuilder $invalid) use ($nowIso, $hasFindings) {
+            $invalid->selectRaw('1')->from('bookings')
+                ->whereColumn('bookings.id', 'maintenance_tasks.booking_id')
+                ->where('maintenance_tasks.task_type', 'post_booking')
+                ->where('maintenance_tasks.status', 'scheduled')
+                ->where('maintenance_tasks.safety_hold', false)
+                ->where(function (QueryBuilder $eligibility) use ($nowIso) {
+                    $eligibility->where(function (QueryBuilder $unassigned) {
+                        $unassigned->where('maintenance_tasks.assignment_status', 'unassigned')
+                            ->whereNotExists(fn (QueryBuilder $assignment) => $assignment->selectRaw('1')->from('maintenance_task_assignments')
+                                ->whereColumn('maintenance_task_assignments.maintenance_task_id', 'maintenance_tasks.id'));
+                    })->orWhere('maintenance_tasks.scheduled_end_at', '<=', $nowIso);
+                })
+                ->whereNotExists(fn (QueryBuilder $report) => $report->selectRaw('1')->from('maintenance_reports')
+                    ->whereColumn('maintenance_reports.maintenance_task_id', 'maintenance_tasks.id'))
+                ->whereNotExists(fn (QueryBuilder $payment) => $payment->selectRaw('1')->from('payments')
+                    ->whereColumn('payments.booking_id', 'bookings.id')->whereIn('payments.status', ['paid', 'paid_late']))
+                ->where(function (QueryBuilder $booking) use ($nowIso) {
+                    $booking->whereIn('bookings.status', self::RELEASED_STATUSES)
+                        ->orWhere(fn (QueryBuilder $expired) => $expired->where('bookings.status', self::AWAITING_PAYMENT)
+                            ->whereNotNull('bookings.payment_due_at')
+                            ->where('bookings.payment_due_at', '<=', $nowIso));
+                });
+            if ($hasFindings) {
+                $invalid->whereNotExists(fn (QueryBuilder $finding) => $finding->selectRaw('1')->from('maintenance_findings')
+                    ->whereColumn('maintenance_findings.maintenance_task_id', 'maintenance_tasks.id'));
+            }
+        });
     }
 
     /** Kembalikan tugas maintenance aktif yang masih menahan pembukaan fasilitas pada waktu $end, atau null. */

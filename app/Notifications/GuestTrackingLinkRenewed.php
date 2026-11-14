@@ -7,7 +7,7 @@ use Illuminate\Notifications\Notification;
 
 class GuestTrackingLinkRenewed extends Notification
 {
-    public function __construct(private string $code, private string $url) {}
+    public function __construct(private string $code, private string $url, private ?string $verificationUrl = null) {}
 
     public function via(object $notifiable): array
     {
@@ -16,10 +16,18 @@ class GuestTrackingLinkRenewed extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)
+        $message = (new MailMessage)
             ->subject('Tautan lacak pribadi SIFORA '.$this->code)
-            ->line('Berikut tautan pribadi terbaru untuk pengajuan '.$this->code.'. Tautan sebelumnya tidak berlaku setelah penggantian.')
-            ->action('Buka Lacak Pengajuan', $this->url)
-            ->line('Tautan ini berlaku 90 hari. Jangan bagikan kepada orang lain.');
+            ->line('Berikut tautan pribadi terbaru untuk pengajuan '.$this->code.'. Tautan sebelumnya tidak berlaku setelah penggantian.');
+
+        if ($this->verificationUrl) {
+            $message->line('Alamat email ini belum diverifikasi. Verifikasi diperlukan agar email invoice dapat dikirim.')
+                ->action('Verifikasi Email', $this->verificationUrl)
+                ->line('Tautan pribadi Lacak Pengajuan: '.$this->url);
+        } else {
+            $message->action('Buka Lacak Pengajuan', $this->url);
+        }
+
+        return $message->line('Tautan lacak berlaku 90 hari. Jangan bagikan kepada orang lain.');
     }
 }
