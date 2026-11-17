@@ -6,6 +6,7 @@
     <x-admin.page-header eyebrow="Dosen Pembina Ormawa · {{ $user->login_id }}" title="Antrean Otorisasi Organisasi Binaan" description="Tinjau kegiatan dan permohonan fasilitas dari organisasi yang berada di bawah pembinaan Anda.">
         <x-slot:actions><a href="{{ route('fasilitas.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-2 text-sm font-semibold shadow-sm"><span class="material-symbols-outlined text-lg">apartment</span>Katalog Fasilitas</a></x-slot:actions>
     </x-admin.page-header>
+    @if($canApproveOrganization)<a href="{{ route('organization.approvals.index') }}" class="inline-flex rounded-xl border border-secondary/40 bg-surface-container-lowest px-4 py-2.5 text-sm font-semibold text-secondary">Antrean persetujuan organisasi binaan</a>@endif
     @if($dbError)<p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800" role="alert">Data belum dapat dimuat. Coba muat ulang halaman.</p>@endif
     <div class="grid gap-4 sm:grid-cols-3">
         <x-admin.stat-card label="Menunggu Otorisasi" :value="$pendingReviewsCount" icon="pending_actions" tone="warning" hint="Tahap dosen aktif" />

@@ -35,6 +35,9 @@ class ApprovalNotificationService
             'bau' => User::role('bau')->where('account_status', 'active')->whereNotNull('email')->get(),
             'leadership' => User::role('leadership')->where('account_status', 'active')->whereNotNull('email')->get(),
             'advisor' => $this->advisorRecipient($approval),
+            OrganizationApprovalService::CHAIR, OrganizationApprovalService::BEM => $this->organizationRecipients($approval, 'student'),
+            OrganizationApprovalService::ADVISOR => $this->organizationRecipients($approval, 'advisor'),
+            OrganizationApprovalService::WADIR_III, OrganizationApprovalService::WADIR_II => $this->organizationRecipients($approval, 'leadership'),
             default => collect(),
         };
 
@@ -67,5 +70,12 @@ class ApprovalNotificationService
 
         return User::role('advisor')->whereKey($advisorId)
             ->where('account_status', 'active')->whereNotNull('email')->get();
+    }
+
+    private function organizationRecipients(BookingApproval $approval, string $role): \Illuminate\Support\Collection
+    {
+        $authority = app(OrganizationApprovalService::class);
+        return User::role($role)->where('account_status', 'active')->whereNotNull('email')->get()
+            ->filter(fn (User $user) => $authority->actingPosition($approval, $user) !== null)->values();
     }
 }

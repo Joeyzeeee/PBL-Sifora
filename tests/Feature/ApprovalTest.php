@@ -32,7 +32,7 @@ class ApprovalTest extends TestCase
     /**
      * @return array{dosenPembina: \App\Models\User, approvalId: string}
      */
-    private function createDummyData($roleName = 'advisor', $status = 'pending')
+    private function createDummyData($roleName = 'advisor', $status = 'pending', $applicantType = 'organization')
     {
         // 1. Buat User Dosen Pembina
         $dosenPembina = User::factory()->create(['account_status' => 'active']);
@@ -70,7 +70,7 @@ class ApprovalTest extends TestCase
             'organization_id' => $orgId, 
             'booking_code' => 'BK-TEST', 
             'status' => 'submitted',
-            'applicant_type' => 'organization',
+            'applicant_type' => $applicantType,
             'event_name' => 'Seminar Test',
             'start_at' => now()->addDay(),
             'end_at' => now()->addDay()->addHours(2)
@@ -105,16 +105,16 @@ class ApprovalTest extends TestCase
         $approvalId = $data['approvalId'];
         $dosenPembina = $data['dosenPembina'];
 
-        // Dosen lain mencoba memproses (Harus gagal / 403)
+        // Baris organisasi lama tidak dapat diproses, termasuk oleh pembina terkait.
         /** @var \App\Models\User $dosenLain */
         $this->actingAs($dosenLain)->postJson('/approvals/' . $approvalId . '/process', [
             'status' => 'approved'
-        ])->assertStatus(403);
+        ])->assertStatus(409);
 
-        // Dosen pembina asli memproses (Harus berhasil / 200)
+        // Tidak ada persetujuan otomatis atau kelanjutan dari workflow lama.
         $this->actingAs($dosenPembina)->postJson('/approvals/' . $approvalId . '/process', [
             'status' => 'approved'
-        ])->assertStatus(200);
+        ])->assertStatus(409);
     }
 
     public function test_keputusan_ganda_ditolak_dan_harus_tahap_aktif()
@@ -122,7 +122,7 @@ class ApprovalTest extends TestCase
         $bau = User::factory()->create(['account_status' => 'active']);
         $bau->assignRole('bau');
 
-        $data = $this->createDummyData('bau', 'approved'); 
+        $data = $this->createDummyData('bau', 'approved', 'student');
         $approvalId = $data['approvalId']; // Ambil ke variabel lokal
 
         // Harus gagal karena tahap sudah diproses sebelumnya
@@ -155,9 +155,10 @@ class ApprovalTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
-        $data = $this->createDummyData('bau');
+        $data = $this->createDummyData('bau', 'pending', 'student');
         $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
         $nextId = (string) Str::uuid();
+        DB::table('bookings')->where('id', $bookingId)->update(['price_amount' => 100000]);
 
         DB::table('booking_approvals')->insert([
             'id' => $nextId,
@@ -182,7 +183,8 @@ class ApprovalTest extends TestCase
         $this->assertDatabaseHas('bookings', ['id' => $bookingId, 'status' => 'under_review']);
 
         $this->actingAs($leader)->postJson("/approvals/{$nextId}/process", ['status' => 'approved'])->assertOk();
-        $this->assertDatabaseHas('bookings', ['id' => $bookingId, 'status' => 'approved']);
+        $this->assertDatabaseHas('bookings', ['id' => $bookingId, 'status' => 'approved', 'price_amount' => 0]);
+        $this->assertDatabaseCount('payments', 0);
     }
 
     public function test_email_goes_only_to_the_active_reviewer_role(): void
@@ -242,7 +244,7 @@ class ApprovalTest extends TestCase
     {
         $bau = User::factory()->create(['account_status' => 'active']);
         $bau->assignRole('bau');
-        $data = $this->createDummyData('bau');
+        $data = $this->createDummyData('bau', 'pending', 'student');
         $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
         DB::table('bookings')->where('id', $bookingId)->update(['status' => 'cancelled']);
 
@@ -253,14 +255,15 @@ class ApprovalTest extends TestCase
     public function test_permit_is_generated_once_after_final_approval_and_can_be_downloaded(): void
     {
         Storage::fake('local');
-        $data = $this->createDummyData('advisor');
-        $data['dosenPembina']->update(['account_status' => 'active']);
+        $data = $this->createDummyData('bau', 'pending', 'student');
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
         $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
         $booking = \App\Models\Booking::findOrFail($bookingId);
         $this->assertNull(app(PermitService::class)->issueIfReady($booking));
 
         DB::table('booking_approvals')->where('id', $data['approvalId'])->update([
-            'status' => 'approved', 'approver_id' => $data['dosenPembina']->id,
+            'status' => 'approved', 'approver_id' => $bau->id,
         ]);
         $booking->update(['status' => 'approved']);
         $issued = app(PermitService::class)->issueIfReady($booking);
@@ -272,10 +275,10 @@ class ApprovalTest extends TestCase
             ->where('document_type', 'surat_izin')->firstOrFail();
         Storage::disk('local')->assertExists($document->file_path);
         $this->assertStringStartsWith('%PDF-1.4', Storage::disk('local')->get($document->file_path));
-        $this->actingAs($data['dosenPembina'])->get(route('booking.documents.download', $document))->assertOk();
+        $this->actingAs($bau)->get(route('booking.documents.download', $document))->assertOk();
     }
 
-    public function test_paid_booking_waits_for_confirmed_payment_before_permit(): void
+    public function test_legacy_organization_cannot_issue_permit_without_canonical_approvals(): void
     {
         Storage::fake('local');
         $data = $this->createDummyData('advisor');

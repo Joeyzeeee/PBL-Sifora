@@ -37,14 +37,24 @@ class DocumentVerificationController extends Controller
         $document = GeneratedDocument::with('booking.facility')->where('verification_token_hash', $tokenHash)->first();
 
         if (!$document) {
+            if ($request->query('view') === 'html') {
+                return response()->view('public.verification-result', ['status' => 'invalid'], 404);
+            }
             return response()->json([
                 'status' => 'invalid',
                 'message' => 'Dokumen tidak valid atau tidak ditemukan.'
             ], 404);
         }
+        if ($document->booking->applicant_type === 'organization'
+            && ($document->booking->status !== 'approved'
+                || ! app(\App\Services\Booking\OrganizationApprovalService::class)->isComplete($document->booking))) {
+            if ($request->query('view') === 'html') {
+                return response()->view('public.verification-result', ['status' => 'invalid'], 409);
+            }
+            return response()->json(['status' => 'invalid', 'message' => 'Persetujuan organisasi versi aktif belum lengkap.'], 409);
+        }
 
-        // Pastikan hanya menampilkan informasi minimum dan non-sensitif sesuai instruksi
-        return response()->json([
+        $payload = [
             'status' => 'valid',
             'document_number' => $document->document_number,
             'document_type' => $document->document_type,
@@ -56,7 +66,12 @@ class DocumentVerificationController extends Controller
                 'start_time' => $document->booking->start_at?->toIso8601String(),
                 'end_time' => $document->booking->end_at?->toIso8601String(),
             ]
-        ], 200);
+        ];
+
+        // Pastikan mengembalikan JSON untuk kompatibilitas API & test, atau HTML jika diminta via query
+        return $request->query('view') === 'html'
+            ? response()->view('public.verification-result', $payload, 200)
+            : response()->json($payload, 200);
     }
 
     /**

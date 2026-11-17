@@ -6,9 +6,12 @@ use App\Http\Controllers\Admin\BookingQueueController;
 use App\Http\Controllers\Admin\FacilityCatalogController;
 use App\Http\Controllers\Admin\AccountController;
 use App\Http\Controllers\Admin\OrganizationController;
+use App\Http\Controllers\Admin\OrganizationAuthorityController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\MaintenanceController as AdminMaintenanceController;
 use App\Http\Controllers\SiforaController;
+use App\Http\Controllers\StudentOrganizationDraftController;
+use App\Http\Controllers\OrganizationApprovalQueueController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -18,6 +21,10 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::middleware(['auth', 'account.ready'])->group(function () {
+    Route::get('/persetujuan-organisasi', [OrganizationApprovalQueueController::class, 'index'])
+        ->name('organization.approvals.index');
+    Route::post('/persetujuan-organisasi/{booking}/rekonsiliasi', [OrganizationApprovalQueueController::class, 'reconcile'])
+        ->middleware('role:bau')->name('organization.approvals.reconcile');
     // Role Dispatcher
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
@@ -25,6 +32,10 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
     Route::get('/mahasiswa/dashboard', [DashboardController::class, 'mahasiswa'])
         ->middleware('role:student')
         ->name('mahasiswa.dashboard');
+    Route::get('/mahasiswa/draf-organisasi', [StudentOrganizationDraftController::class, 'index'])
+        ->middleware('role:student')->name('student.organization-drafts.index');
+    Route::post('/mahasiswa/draf-organisasi', [StudentOrganizationDraftController::class, 'store'])
+        ->middleware('role:student')->name('student.organization-drafts.store');
 
     // Dosen Pembina
     Route::get('/pembina/dashboard', [DashboardController::class, 'advisor'])
@@ -42,6 +53,13 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
         Route::patch('/organisasi/{organization}', [OrganizationController::class, 'update'])->name('admin.organizations.update');
         Route::post('/organisasi/{organization}/anggota', [OrganizationController::class, 'storeMember'])->name('admin.organizations.members.store');
         Route::post('/organisasi/{organization}/anggota/{member}/nonaktifkan', [OrganizationController::class, 'deactivateMember'])->name('admin.organizations.members.deactivate');
+        Route::get('/organisasi/kewenangan', [OrganizationAuthorityController::class, 'index'])->name('admin.organizations.authorities.index');
+        Route::post('/organisasi/kewenangan/periode', [OrganizationAuthorityController::class, 'storeTerm'])->name('admin.organizations.authorities.terms.store');
+        Route::post('/organisasi/kewenangan/periode/{term}/tutup', [OrganizationAuthorityController::class, 'closeTerm'])->name('admin.organizations.authorities.terms.close');
+        Route::post('/organisasi/kewenangan/jabatan', [OrganizationAuthorityController::class, 'storePosition'])->name('admin.organizations.authorities.positions.store');
+        Route::post('/organisasi/kewenangan/jabatan/{position}/cabut', [OrganizationAuthorityController::class, 'revokePosition'])->name('admin.organizations.authorities.positions.revoke');
+        Route::post('/organisasi/kewenangan/mandat', [OrganizationAuthorityController::class, 'storeMandate'])->name('admin.organizations.authorities.mandates.store');
+        Route::post('/organisasi/kewenangan/mandat/{mandate}/cabut', [OrganizationAuthorityController::class, 'revokeMandate'])->name('admin.organizations.authorities.mandates.revoke');
         Route::get('/fasilitas', [FacilityCatalogController::class, 'index'])->name('admin.fasilitas');
         Route::get('/fasilitas/ekspor', [FacilityCatalogController::class, 'export'])->name('admin.fasilitas.export');
         Route::post('/fasilitas/kategori', [FacilityCatalogController::class, 'storeCategory'])->name('admin.fasilitas.categories.store');

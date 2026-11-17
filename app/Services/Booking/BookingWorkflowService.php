@@ -22,6 +22,23 @@ class BookingWorkflowService
      */
     public function initializeBookingWorkflow(Booking $booking, User $applicant, ?string $note = null): void
     {
+        if ($booking->applicant_type === 'organization') {
+            // Seluruh pengajuan organisasi WAJIB melewati OrganizationApprovalService::initialize
+            // yang menghasilkan 5–6 tahap canonical. Fallback 3-step lama tidak boleh dipakai.
+            app(OrganizationApprovalService::class)->initialize($booking);
+            BookingStatusHistory::create([
+                'booking_id' => $booking->id, 'old_status' => null, 'new_status' => $booking->status,
+                'changed_by' => $applicant->id, 'note' => $note ?? 'Pengajuan organisasi masuk ke alur persetujuan berjenjang.',
+                'created_at' => now(),
+            ]);
+            ActivityLog::create([
+                'user_id' => $applicant->id, 'action' => 'booking.submitted',
+                'subject_type' => Booking::class, 'subject_id' => $booking->id,
+                'description' => 'Pengajuan organisasi '.$booking->booking_code.' dikirim untuk persetujuan berjenjang.',
+                'ip_address' => request()?->ip(), 'created_at' => now(),
+            ]);
+            return;
+        }
         // 1. Dapatkan workflow yang cocok dari database
         $workflow = $this->resolveWorkflow($booking);
 
@@ -85,6 +102,15 @@ class BookingWorkflowService
             'ip_address' => request()?->ip(),
             'created_at' => Carbon::now(),
         ]);
+
+        // 5. Dokumen otomatis untuk pemohon mahasiswa pribadi
+        if ($booking->applicant_type === 'student' && ! $booking->documents()->where('document_type', 'surat_permohonan')->exists()) {
+            try {
+                app(BookingDocumentService::class)->syncStudentApplicationDocuments($booking, $applicant);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
     }
 
     /**
@@ -119,6 +145,19 @@ class BookingWorkflowService
     {
         DB::transaction(function () use ($booking, $newStatus, $actor, $note): void {
             $lockedBooking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            if ($lockedBooking->isInternalStudent()
+                && in_array($newStatus, ['awaiting_payment', 'waiting_payment'], true)) {
+                abort(409, 'Peminjaman mahasiswa internal tidak memiliki tahap pembayaran.');
+            }
+            if ($newStatus === 'approved' && $lockedBooking->applicant_type === 'organization') {
+                abort_unless(app(OrganizationApprovalService::class)->isComplete($lockedBooking), 409,
+                    'Seluruh persetujuan organisasi versi aktif harus lengkap sebelum pengajuan dikonfirmasi.');
+            }
+            if ($newStatus === 'approved' && $lockedBooking->isGuestExternalRental()) {
+                abort_unless($lockedBooking->invoices()->where('status', 'paid')
+                    ->whereHas('payment', fn ($query) => $query->where('status', 'paid'))->exists(), 409,
+                    'Penyewaan eksternal membutuhkan invoice dan pembayaran terverifikasi.');
+            }
             $oldStatus = $lockedBooking->status;
             $lockedBooking->update(['status' => $newStatus]);
 
@@ -189,11 +228,10 @@ class BookingWorkflowService
     protected function resolveFallbackSteps(string $applicantType, bool $hasPartner = false): \Illuminate\Support\Collection
     {
         $steps = match ($applicantType) {
-            'organization' => [
-                (object) ['step_order' => 1, 'role_name' => 'advisor', 'step_name' => 'Persetujuan Dosen Pembina', 'deadline_hours' => 48],
-                (object) ['step_order' => 2, 'role_name' => 'bau', 'step_name' => 'Verifikasi Sarpras (BAU)', 'deadline_hours' => 48],
-                (object) ['step_order' => 3, 'role_name' => 'leadership', 'step_name' => 'Persetujuan Pimpinan Kampus', 'deadline_hours' => 72],
-            ],
+            // Pengajuan organisasi SELALU diinisialisasi melalui OrganizationApprovalService::initialize,
+            // bukan melalui fallback ini. Cabang ini hanya disertakan untuk menghindari error jika
+            // dipanggil secara tidak langsung; ia tidak menghasilkan tahap canonical organisasi.
+            'organization' => [],
             'external' => [
                 (object) ['step_order' => 1, 'role_name' => 'bau', 'step_name' => 'Verifikasi Administrasi & Tarif (BAU)', 'deadline_hours' => 48],
                 ...($hasPartner ? [(object) ['step_order' => 2, 'role_name' => 'advisor', 'step_name' => 'Persetujuan Dosen Pembimbing Pendamping', 'deadline_hours' => 48]] : []),

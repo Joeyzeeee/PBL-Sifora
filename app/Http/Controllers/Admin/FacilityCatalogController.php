@@ -34,9 +34,12 @@ class FacilityCatalogController extends Controller
 
         $categories = FacilityCategory::query()->orderBy('name')->get();
         if ($request->filled('edit')) {
-            $editFacility = Facility::with(['category', 'images', 'dailyRates' => fn ($query) => $query->orderByDesc('effective_date'), 'blocks' => fn ($query) => $query
-                ->where('block_type', 'manual')->where('is_active', true)->whereNull('released_at')])
-                ->where('code', $request->query('edit'))->firstOrFail();
+            $editFacility = Facility::with([
+                'category',
+                'images',
+                'dailyRates' => fn ($query) => $query->with(['approver', 'proposer'])->orderByDesc('effective_date'),
+                'blocks' => fn ($query) => $query->where('block_type', 'manual')->where('is_active', true)->whereNull('released_at'),
+            ])->where('code', $request->query('edit'))->firstOrFail();
 
             return view('sifora.admin-fasilitas', compact('categories', 'editFacility', 'filters'));
         }
@@ -258,11 +261,31 @@ class FacilityCatalogController extends Controller
         $data['code'] = strtoupper($data['code']);
         $data['allow_external'] = $request->boolean('allow_external');
         $amount = (int) ($data['rental_price'] ?? 0);
-        if ($request->boolean('requires_payment') && $amount <= 0) {
+
+        $isGraha = ($data['code'] === config('sifora.graha_facility_code')) || ($facility?->code === config('sifora.graha_facility_code'));
+        if ($isGraha) {
+            $latestApproved = $facility?->dailyRates()
+                ->where('status', 'approved')
+                ->whereDate('effective_date', '<=', now()->toDateString())
+                ->orderByDesc('effective_date')
+                ->first();
+            if ($latestApproved) {
+                $amount = (int) $latestApproved->daily_amount;
+            }
+            $data['requires_payment'] = true;
+            $data['allow_external'] = true;
+        } elseif (! $data['allow_external']) {
+            $amount = 0;
+            $data['requires_payment'] = false;
+        }
+
+        if ($request->boolean('requires_payment') && $amount <= 0 && ! $isGraha) {
             throw ValidationException::withMessages(['rental_price' => 'Tarif harus lebih dari nol jika fasilitas berbayar.']);
         }
         $data['rental_price'] = $amount;
-        $data['requires_payment'] = $amount > 0;
+        if (! $isGraha) {
+            $data['requires_payment'] = $amount > 0;
+        }
 
         return $data;
     }

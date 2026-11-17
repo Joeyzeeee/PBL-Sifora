@@ -93,11 +93,15 @@ class PaymentWebhookController extends Controller
                     || $this->normalizedAmount((string) $grossAmount) !== $this->normalizedAmount((string) $payment->amount)) {
                     return response()->json(['message' => 'Payment amount mismatch'], 422);
                 }
+                $booking = Booking::whereKey($payment->booking_id)->lockForUpdate()->first();
+                if (! $booking?->isGuestExternalRental()
+                    || $booking->facility?->code !== config('sifora.graha_facility_code')) {
+                    return response()->json(['message' => 'Payment route is only available for external Graha rental'], 409);
+                }
                 if ($payment->status === 'paid' && in_array($transactionStatus, ['settlement', 'capture'], true)) {
                     return response()->json(['message' => 'Payment already settled'], 200);
                 }
-                $booking = Booking::whereKey($payment->booking_id)->lockForUpdate()->first();
-                $guest = $booking && $booking->applicant_type === 'external' && $booking->user_id === null;
+                $guest = true;
                 $invoice = $guest ? $payment->invoice : null;
                 if ($guest && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)
                     && (! $invoice || $invoice->status !== 'issued' || (int) $invoice->total !== (int) $payment->amount)) {

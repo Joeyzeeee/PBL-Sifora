@@ -6,6 +6,7 @@
     <x-admin.page-header eyebrow="Pimpinan Kampus · {{ $user->login_id }}" title="Persetujuan & Otorisasi Tahap Pimpinan" description="Tinjau berkas yang telah mencapai tahap persetujuan pimpinan. Keputusan dan riwayat di bawah ini mengikuti akun Anda.">
         <x-slot:actions><a href="{{ route('fasilitas.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-lowest px-4 py-2 text-sm font-semibold shadow-sm"><span class="material-symbols-outlined text-lg">apartment</span>Katalog Fasilitas</a></x-slot:actions>
     </x-admin.page-header>
+    @if($canApproveWadirIII || $canApproveWadirII)<div class="flex flex-wrap gap-3">@if($canApproveWadirIII)<a href="{{ route('organization.approvals.index') }}" class="rounded-xl border border-secondary/40 bg-surface-container-lowest px-4 py-2.5 text-sm font-semibold text-secondary">Antrean Wadir III</a>@endif @if($canApproveWadirII)<a href="{{ route('organization.approvals.index') }}" class="rounded-xl border border-secondary/40 bg-surface-container-lowest px-4 py-2.5 text-sm font-semibold text-secondary">Antrean Wadir II</a>@endif</div>@endif
     @if($dbError)<p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800" role="alert">Data belum dapat dimuat. Coba muat ulang halaman.</p>@endif
     <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <x-admin.stat-card label="Menunggu Persetujuan" :value="$pendingLeadershipCount" icon="pending_actions" tone="warning" hint="Tahap pimpinan aktif" />

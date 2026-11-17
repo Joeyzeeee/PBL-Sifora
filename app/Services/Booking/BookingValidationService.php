@@ -127,6 +127,7 @@ class BookingValidationService
         // 5. Cek bentrok dengan booking lain yang menahan slot
         $bookingQuery = DB::table('bookings')
             ->where('facility_id', $facility->id)
+            ->where('status', '!=', 'draft')
             ->whereNotIn('status', FacilityAvailability::RELEASED_STATUSES)
             ->where(function ($w) use ($nowFormatted) {
                 $w->where('status', '!=', FacilityAvailability::AWAITING_PAYMENT)

@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
+use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -48,26 +50,46 @@ class OrganizationController extends Controller
             throw ValidationException::withMessages(['user_id' => 'Pilih mahasiswa aktif.']);
         }
 
-        DB::transaction(function () use ($organization, $student, $data): void {
+        DB::transaction(function () use ($organization, $student, $data, $request): void {
             $member = OrganizationMember::where('organization_id', $organization->id)
-                ->where('user_id', $student->id)->lockForUpdate()->first();
+                ->where('user_id', $student->id)->where('is_active', true)->lockForUpdate()->first();
+            if ($member && $member->position === $data['position']) {
+                return;
+            }
             if ($member) {
-                $member->update(['position' => $data['position'], 'is_active' => true]);
-            } else {
-                OrganizationMember::create([
+                $member->update(['is_active' => false, ...(Schema::hasColumn('organization_members', 'ended_at') ? ['ended_at' => now()] : [])]);
+            }
+            $created = OrganizationMember::create([
                     'organization_id' => $organization->id, 'user_id' => $student->id,
                     'position' => $data['position'], 'is_active' => true,
-                ]);
-            }
+                    ...(Schema::hasColumn('organization_members', 'joined_at') ? ['joined_at' => now()] : []),
+            ]);
+            ActivityLog::create([
+                'user_id' => $request->user()->id, 'action' => 'organization.member.assigned',
+                'subject_type' => OrganizationMember::class, 'subject_id' => $created->id,
+                'description' => $organization->name.' / '.$student->id.' / '.$data['position'],
+                'ip_address' => $request->ip(), 'created_at' => now(),
+            ]);
         });
 
         return back()->with('status', 'Keanggotaan berhasil disimpan.');
     }
 
-    public function deactivateMember(Organization $organization, OrganizationMember $member)
+    public function deactivateMember(Request $request, Organization $organization, OrganizationMember $member)
     {
         abort_unless($member->organization_id === $organization->id, 404);
-        $member->update(['is_active' => false]);
+        DB::transaction(function () use ($member, $request): void {
+            $member = OrganizationMember::whereKey($member->id)->lockForUpdate()->firstOrFail();
+            if ($member->is_active) {
+                $member->update(['is_active' => false, ...(Schema::hasColumn('organization_members', 'ended_at') ? ['ended_at' => now()] : [])]);
+                ActivityLog::create([
+                    'user_id' => $request->user()->id, 'action' => 'organization.member.deactivated',
+                    'subject_type' => OrganizationMember::class, 'subject_id' => $member->id,
+                    'description' => $member->organization_id.' / '.$member->user_id.' / '.$member->position,
+                    'ip_address' => $request->ip(), 'created_at' => now(),
+                ]);
+            }
+        });
 
         return back()->with('status', 'Keanggotaan dinonaktifkan.');
     }

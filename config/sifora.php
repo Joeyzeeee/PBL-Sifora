@@ -5,4 +5,26 @@ return [
     'graha_facility_code' => env('SIFORA_GRAHA_FACILITY_CODE', 'GRH-01'),
     'invoice_due_hours' => 24,
     'invoice_link_days' => 7,
+    // Kode fasilitas yang juga memerlukan keputusan Wadir II setelah BAU untuk organisasi.
+    'organization_wadir_ii_facility_codes' => array_values(array_filter(array_map('trim', explode(',', (string) env('SIFORA_ORGANIZATION_WADIR_II_FACILITY_CODES', ''))))),
+    // Kebijakan proposal organisasi dapat disesuaikan melalui SOP dan konfigurasi deployment BAU.
+    'organization_proposal_required' => filter_var(env('SIFORA_ORGANIZATION_PROPOSAL_REQUIRED', true), FILTER_VALIDATE_BOOL),
+
+    'documents' => [
+        // Aktifkan di production hanya sesudah SOP, identitas, kop, domain, dan penomoran disahkan kampus.
+        'officially_approved' => filter_var(env('SIFORA_DOCUMENTS_OFFICIALLY_APPROVED', false), FILTER_VALIDATE_BOOL),
+        'institution_name' => env('SIFORA_INSTITUTION_NAME', 'POLITEKNIK NEGERI MALANG'),
+        'unit_name' => env('SIFORA_DOCUMENT_UNIT_NAME', 'BAGIAN ADMINISTRASI UMUM'),
+        'system_name' => 'SIFORA - SISTEM INFORMASI PEMINJAMAN FASILITAS',
+        'public_base_url' => env('SIFORA_PUBLIC_DOCUMENT_BASE_URL'),
+        'signatory_title' => env('SIFORA_PERMIT_SIGNATORY_TITLE', 'Wakil Direktur II'),
+        'signatory_name' => env('SIFORA_PERMIT_SIGNATORY_NAME'),
+        'signatory_nip' => env('SIFORA_PERMIT_SIGNATORY_NIP'),
+        // Keputusan pemilik proyek 17 November 2026: tujuan Surat Permohonan organisasi adalah Wadir II.
+        'organization_application_recipient' => trim((string) env('SIFORA_ORGANIZATION_APPLICATION_RECIPIENT'))
+            ?: 'Wakil Direktur II Politeknik Negeri Malang',
+        'application_number_format' => env('SIFORA_APPLICATION_NUMBER_FORMAT', '{booking_code}/PERM/v{version}/{year}'),
+        'statement_number_format' => env('SIFORA_STATEMENT_NUMBER_FORMAT', 'SP-TJ/SIFORA/{year}/{booking_code}/v{version}'),
+        'permit_number_format' => env('SIFORA_PERMIT_NUMBER_FORMAT', 'SIP/SIFORA/{year}/{booking_code}'),
+    ],
 ];

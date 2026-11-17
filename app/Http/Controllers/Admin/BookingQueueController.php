@@ -73,13 +73,14 @@ class BookingQueueController extends Controller
         $invoiceMode = $queue === 'all' && (bool) ($validated['invoice'] ?? false);
 
         $query = Booking::query()
-            ->with(['user', 'guestApplicant', 'organization', 'facility'])
+            ->with(['user', 'guestApplicant', 'organization', 'facility', 'invoices.payment', 'payments'])
             ->withCount(['documents', 'approvals']);
 
         $this->applyQueue($query, $queue);
         if ($invoiceMode) {
-            $query->where(fn (Builder $q) => $q->whereHas('invoices')
-                ->orWhereIn('status', ['awaiting_payment', 'payment_expired']));
+            $query->where('applicant_type', 'external')
+                ->where(fn (Builder $q) => $q->whereHas('invoices')
+                    ->orWhereIn('status', ['awaiting_payment', 'payment_expired']));
         }
 
         $query
@@ -105,14 +106,21 @@ class BookingQueueController extends Controller
 
         $baseStats = Booking::query();
         if ($invoiceMode) {
-            $baseStats->where(fn (Builder $q) => $q->whereHas('invoices')
-                ->orWhereIn('status', ['awaiting_payment', 'payment_expired']));
+            $baseStats->where('applicant_type', 'external')
+                ->where(fn (Builder $q) => $q->whereHas('invoices')
+                    ->orWhereIn('status', ['awaiting_payment', 'payment_expired']));
+            $stats = [
+                'total' => (clone $baseStats)->count(),
+                'needs_attention' => (clone $baseStats)->where('status', 'awaiting_payment')->count(),
+                'approved' => (clone $baseStats)->whereIn('status', ['approved', 'completed'])->count(),
+            ];
+        } else {
+            $stats = [
+                'total' => (clone $baseStats)->count(),
+                'needs_attention' => (clone $baseStats)->whereIn('status', ['submitted', 'under_review', 'revision_required'])->count(),
+                'approved' => (clone $baseStats)->where('status', 'approved')->count(),
+            ];
         }
-        $stats = [
-            'total' => (clone $baseStats)->count(),
-            'needs_attention' => (clone $baseStats)->whereIn('status', ['submitted', 'under_review', 'revision_required'])->count(),
-            'approved' => (clone $baseStats)->where('status', 'approved')->count(),
-        ];
 
         return view('admin.bookings.index', [
             'bookings' => $bookings,
@@ -120,9 +128,9 @@ class BookingQueueController extends Controller
             'stats' => $stats,
             'queue' => $queue,
             'meta' => $invoiceMode ? [
-                'title' => 'Invoice & Pembayaran',
-                'description' => 'Pantau tagihan, status pembayaran, dan pengajuan yang membutuhkan tindak lanjut.',
-                'empty' => 'Belum ada invoice atau pembayaran',
+                'title' => 'Pembayaran Eksternal',
+                'description' => 'Monitoring tagihan sewa dan status verifikasi pembayaran penyewaan Graha pihak eksternal.',
+                'empty' => 'Belum ada transaksi invoice atau pembayaran pihak eksternal.',
             ] : $this->queueMeta($queue),
             'invoiceMode' => $invoiceMode,
         ]);

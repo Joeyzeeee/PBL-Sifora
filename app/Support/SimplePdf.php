@@ -5,6 +5,36 @@ namespace App\Support;
 /** Small, dependency-free PDF renderer for text-only SIFORA documents. */
 final class SimplePdf
 {
+    /** @param array<string, mixed> $data */
+    public static function renderInvoice(array $data): string
+    {
+        return OfficialPdf::invoice($data);
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function renderPermit(array $data): string
+    {
+        return OfficialPdf::permit($data);
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function renderApplicationForm(array $data): string
+    {
+        return OfficialPdf::applicationForm($data);
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function renderResponsibilityStatement(array $data): string
+    {
+        return OfficialPdf::responsibilityStatement($data);
+    }
+
+    /** @param array<string, mixed> $data */
+    public static function renderScheduleAttachment(array $data): string
+    {
+        return OfficialPdf::scheduleAttachment($data);
+    }
+
     /** @param list<string> $lines */
     public static function render(string $title, array $lines): string
     {

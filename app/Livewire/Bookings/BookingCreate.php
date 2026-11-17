@@ -200,6 +200,10 @@ class BookingCreate extends Component
             $this->activity_context = 'external';
         } else {
             $this->partner_organization_id = null;
+            if ($user->hasRole('student') && $this->applicant_type !== 'student') {
+                $this->addError($this->applicant_type === 'organization' ? 'organization_id' : 'applicant_type', 'Mahasiswa harus menggunakan formulir lima langkah untuk mengajukan peminjaman.');
+                return;
+            }
         }
 
         // 1. Validasi form input
@@ -321,7 +325,8 @@ class BookingCreate extends Component
                     'activity_context' => $this->activity_context,
                     'has_external_partner' => (bool) $this->has_external_partner,
                     'is_commercial' => (bool) $this->is_commercial,
-                    'price_amount' => $facility->requires_payment ? $facility->rental_price : 0,
+                    'price_amount' => $this->applicant_type === 'external' && $facility->requires_payment
+                        ? $facility->rental_price : 0,
                 ]);
 
                 if (Schema::hasTable('booking_sessions')) {

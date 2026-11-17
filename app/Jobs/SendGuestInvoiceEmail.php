@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Mail\GuestInvoiceMail;
 use App\Models\RentalInvoice;
+use App\Services\Booking\OfficialDocumentDataFactory;
 use App\Support\SimplePdf;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -27,7 +28,7 @@ class SendGuestInvoiceEmail implements ShouldQueue
 
     public function handle(): void
     {
-        $invoice = RentalInvoice::with(['booking.guestApplicant', 'booking.facility'])
+        $invoice = RentalInvoice::with(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment'])
             ->findOrFail($this->invoiceId);
         if ($invoice->email_status === 'sent' || $invoice->status !== 'issued') {
             return;
@@ -38,20 +39,7 @@ class SendGuestInvoiceEmail implements ShouldQueue
         }
         try {
             if (! Storage::disk('local')->exists($invoice->pdf_path)) {
-                $pdf = SimplePdf::render('Tagihan Penyewaan Graha', [
-                    'Invoice: '.$invoice->invoice_number,
-                    'Pengajuan: '.$invoice->booking->booking_code,
-                    'Kegiatan: '.$invoice->booking->event_name,
-                    'Pemohon: '.$invoice->booking->guestApplicant->name,
-                    'Fasilitas: '.$invoice->booking->facility->name,
-                    'Mulai: '.$invoice->booking->start_at->timezone(config('app.timezone'))->format('d-m-Y H:i'),
-                    'Selesai: '.$invoice->booking->end_at->timezone(config('app.timezone'))->format('d-m-Y H:i'),
-                    'Jumlah hari: '.$invoice->billable_days,
-                    'Tarif per hari: Rp '.number_format((float) $invoice->daily_rate, 0, ',', '.'),
-                    'Total: Rp '.number_format((float) $invoice->total, 0, ',', '.'),
-                    'Batas pembayaran: '.$invoice->due_at->timezone(config('app.timezone'))->format('d-m-Y H:i'),
-                    'Status: '.strtoupper($invoice->status),
-                ]);
+                $pdf = SimplePdf::renderInvoice(app(OfficialDocumentDataFactory::class)->invoice($invoice));
                 Storage::disk('local')->put($invoice->pdf_path, $pdf);
             }
             if (! $invoice->booking->guestApplicant->email_verified_at) {

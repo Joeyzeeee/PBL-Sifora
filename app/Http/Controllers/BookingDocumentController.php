@@ -15,6 +15,9 @@ class BookingDocumentController
 
         // Otorisasi: kalau user tidak berhak, Gate otomatis melempar 403 Forbidden!
         Gate::authorize('downloadDocument', $booking);
+        if ($document->document_type === 'surat_izin') {
+            Gate::authorize('downloadPermit', $booking);
+        }
 
         $filePath = $document->file_path;
 
@@ -22,8 +25,20 @@ class BookingDocumentController
             abort(404, 'File dokumen tidak ditemukan di server.');
         }
 
+        $fullPath = Storage::disk('local')->path($filePath);
+
+        if ($request->boolean('preview')) {
+            return response()->file(
+                $fullPath,
+                [
+                    'Content-Type' => 'application/pdf',
+                    'Content-Disposition' => 'inline; filename="'.$document->original_name.'"',
+                ]
+            );
+        }
+
         return response()->download(
-            Storage::disk('local')->path($filePath),
+            $fullPath,
             $document->original_name
         );
     }

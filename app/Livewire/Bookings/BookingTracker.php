@@ -115,6 +115,24 @@ class BookingTracker extends Component
 
         $user = Auth::user();
 
+        if ($booking->applicant_type === 'organization') {
+            try {
+                app(\App\Services\Booking\OrganizationApprovalService::class)->restartAfterRevision(
+                    $booking, $user,
+                    ['event_name' => $this->revision_event_name, 'purpose' => $this->revision_purpose,
+                        'event_description' => $this->revision_description],
+                    $this->revision_document,
+                );
+                $this->showRevisionModal = false;
+                session()->flash('success', 'Revisi organisasi dikirim sebagai versi baru. Seluruh persetujuan dimulai ulang.');
+            } catch (\Illuminate\Validation\ValidationException $exception) {
+                foreach ($exception->errors() as $key => $messages) {
+                    $this->addError($key, $messages[0]);
+                }
+            }
+            return;
+        }
+
         $newPdfPath = null;
         try {
             DB::transaction(function () use ($booking, $documentService, $user, &$newPdfPath) {
@@ -250,6 +268,8 @@ class BookingTracker extends Component
         }
 
         return Booking::where('booking_code', $this->selectedCode)
+            ->when(! Auth::user()?->hasRole('bau'), fn ($query) => $query->where(fn ($visible) => $visible
+                ->where('status', '!=', 'draft')->orWhere('user_id', Auth::id())))
             ->with([
                 'facility.category',
                 'facility.images',
@@ -277,10 +297,14 @@ class BookingTracker extends Component
             // 1. Batasi kepemilikan data sesuai peran dan organisasi
             if ($user->hasRole('bau') || $user->hasRole('leadership')) {
                 // Admin BAU & Pimpinan dapat melihat seluruh booking
+                if (! $user->hasRole('bau')) {
+                    $query->where('status', '!=', 'draft');
+                }
             } elseif ($user->hasRole('advisor')) {
                 // Dosen pembina melihat booking ormawa binaannya
                 $advisedOrgIds = $user->advisedOrganizations()->pluck('id')->toArray();
                 $query->whereIn('organization_id', $advisedOrgIds);
+                $query->where('status', '!=', 'draft');
             } else {
                 // Mahasiswa & Mitra Eksternal:
                 // Hanya melihat booking pribadinya ATAU booking organisasi yang dipimpinnya
@@ -293,7 +317,7 @@ class BookingTracker extends Component
                 $query->where(function ($q) use ($user, $leadOrgIds) {
                     $q->where('user_id', $user->id);
                     if (! empty($leadOrgIds)) {
-                        $q->orWhereIn('organization_id', $leadOrgIds);
+                        $q->orWhere(fn ($organization) => $organization->whereIn('organization_id', $leadOrgIds)->where('status', '!=', 'draft'));
                     }
                 });
             }

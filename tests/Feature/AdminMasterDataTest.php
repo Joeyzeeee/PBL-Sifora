@@ -54,6 +54,12 @@ class AdminMasterDataTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->assertSame($advisor->id, $org->advisor_user_id);
         $this->assertSame(1, OrganizationMember::where('organization_id', $org->id)->where('is_active', true)->count());
+        $this->post(route('admin.organizations.members.store', $org), [
+            'user_id' => $student->id, 'position' => 'wakil ketua',
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('organization_members', ['organization_id' => $org->id, 'user_id' => $student->id, 'position' => 'ketua', 'is_active' => false]);
+        $this->assertDatabaseHas('organization_members', ['organization_id' => $org->id, 'user_id' => $student->id, 'position' => 'wakil ketua', 'is_active' => true]);
+        $this->assertNotNull(OrganizationMember::where('position', 'ketua')->firstOrFail()->ended_at);
         $this->get(route('admin.organizations.index'))->assertOk()->assertSee('Himpunan Informatika')->assertSee('Mahasiswa Uji');
     }
 

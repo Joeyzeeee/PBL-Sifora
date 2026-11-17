@@ -18,12 +18,16 @@ class OrganizationMember extends Model
         'user_id',
         'position',
         'is_active',
+        'joined_at',
+        'ended_at',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'joined_at' => 'datetime',
+            'ended_at' => 'datetime',
         ];
     }
 

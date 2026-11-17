@@ -151,7 +151,7 @@
                         @endif
 
                         <!-- Surat Izin Jika Disetujui -->
-                        @if($selectedBooking->status === 'approved')
+                        @if($selectedBooking->status === 'approved' && $selectedBooking->applicant_type !== 'organization')
                             <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex items-center justify-between gap-3">
                                 <div class="flex items-center gap-2 text-emerald-800 font-semibold">
                                     <span class="material-symbols-outlined text-[20px] text-emerald-600">verified</span>
@@ -167,6 +167,17 @@
             </div>
 
             <!-- Grid 2 Kolom: Alur Persetujuan & Dokumen Pengajuan -->
+            @if($selectedBooking->applicant_type === 'organization')
+                @php
+                    $orgWorkflow = app(\App\Services\Booking\OrganizationApprovalService::class);
+                @endphp
+                @if(! $orgWorkflow->isCanonical($selectedBooking))
+                    <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Alur organisasi lama belum lengkap. Pengajuan menunggu pemeriksaan BAU; Surat Izin tidak dapat terbit dari tahap lama.</div>
+                @endif
+                @if($selectedBooking->status === 'approved' && $orgWorkflow->isComplete($selectedBooking))
+                    <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">Seluruh persetujuan versi {{ $selectedBooking->document_version }} lengkap. Dokumen izin dapat diakses setelah diterbitkan melalui berkas pengajuan.</div>
+                @endif
+            @endif
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
                 <!-- Kolom Kiri: Alur & Timeline Persetujuan (8 Kolom) -->
@@ -177,9 +188,12 @@
                                 <span class="material-symbols-outlined text-[20px] text-secondary">alt_route</span>
                                 <h2 class="text-sm sm:text-base font-bold text-on-surface">Alur Verifikasi &amp; Persetujuan</h2>
                             </div>
-                            <span class="text-xs text-on-surface-variant font-medium">
-                                {{ $selectedBooking->approvals->where('status', 'approved')->count() }} dari {{ $selectedBooking->approvals->count() }} Tahap Selesai
-                            </span>
+                            @php
+                                $activeApprovals = $selectedBooking->applicant_type === 'organization'
+                                    ? $selectedBooking->approvals->where('document_version', $selectedBooking->document_version)
+                                    : $selectedBooking->approvals;
+                            @endphp
+                            <span class="text-xs text-on-surface-variant font-medium">{{ $activeApprovals->where('status', 'approved')->count() }} dari {{ $activeApprovals->count() }} Tahap Versi {{ $selectedBooking->document_version ?? 1 }} Selesai</span>
                         </div>
 
                         <!-- Stepper Cards -->
@@ -218,7 +232,7 @@
                                     <div class="flex-1 space-y-1">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <div class="flex items-center gap-2">
-                                                <span class="text-xs font-bold text-on-surface-variant">Tahap {{ $approval->step_order }}:</span>
+                                                <span class="text-xs font-bold text-on-surface-variant">Tahap {{ $approval->step_order }} @if($selectedBooking->applicant_type === 'organization') · Versi {{ $approval->document_version ?? 'lama' }} @endif:</span>
                                                 <h3 class="text-xs sm:text-sm font-bold text-on-surface">{{ $approval->step_name }}</h3>
                                             </div>
                                             <span class="px-2 py-0.5 rounded-full text-[11px] font-bold {{ $stepState['badge_color'] }}">
@@ -233,6 +247,7 @@
                                             @endif
                                             @if($approval->decided_at)
                                                 <span>&bull; Diputuskan: {{ $approval->decided_at->translatedFormat('d M Y, H:i') }}</span>
+                                                <span>&bull; {{ $approval->approver?->name }} ({{ $approval->position_snapshot ?? $approval->role_name }})</span>
                                             @endif
                                         </div>
 
@@ -303,15 +318,29 @@
                                         </div>
                                     </div>
 
-                                    <a 
-                                        href="{{ route('booking.documents.download', $doc) }}" 
-                                        target="_blank"
-                                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container hover:bg-secondary hover:text-on-secondary text-secondary text-xs font-semibold transition-all shrink-0 shadow-sm" 
-                                        title="Unduh Berkas Aman"
-                                    >
-                                        <span class="material-symbols-outlined text-[16px]">download</span>
-                                        <span>Unduh</span>
-                                    </a>
+                                    @if($doc->document_type === 'surat_izin' && $selectedBooking->applicant_type === 'organization' && ($selectedBooking->status !== 'approved' || ! $orgWorkflow->isComplete($selectedBooking)))
+                                        <span class="text-xs font-semibold text-amber-800">Izin ditahan sampai semua tahap sah</span>
+                                    @else
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <a
+                                            href="{{ route('booking.documents.download', ['document' => $doc, 'preview' => 1]) }}"
+                                            target="_blank"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container hover:bg-secondary hover:text-on-secondary text-secondary text-xs font-semibold transition-all shadow-sm"
+                                            title="Pratinjau Dokumen di Browser"
+                                        >
+                                            <span class="material-symbols-outlined text-[15px]">visibility</span>
+                                            <span>Pratinjau</span>
+                                        </a>
+                                        <a
+                                            href="{{ route('booking.documents.download', $doc) }}"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-secondary hover:text-on-secondary text-on-surface text-xs font-semibold transition-all shadow-sm"
+                                            title="Unduh Berkas PDF"
+                                        >
+                                            <span class="material-symbols-outlined text-[15px]">download</span>
+                                            <span>Unduh</span>
+                                        </a>
+                                    </div>
+                                    @endif
                                 </div>
                             @empty
                                 <div class="p-4 text-center text-xs text-on-surface-variant bg-surface-container-low/50 rounded-xl">
