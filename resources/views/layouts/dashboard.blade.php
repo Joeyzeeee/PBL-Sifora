@@ -62,6 +62,11 @@
 
             <nav class="px-3 space-y-1">
                 @if($authUser?->hasRole('student'))
+                    @php
+                        $orgSvc = app(\App\Services\Booking\OrganizationApprovalService::class);
+                        $navCanApproveOrg = $orgSvc->hasActiveAppointment($authUser, ['chair', 'vice_chair']);
+                        $navCanApproveBem = $orgSvc->hasActiveAppointment($authUser, ['bem_president', 'bem_vice_president']);
+                    @endphp
                     <a href="{{ route('mahasiswa.dashboard') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('mahasiswa.dashboard') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">grid_view</span>
                         <span>Dashboard</span>
@@ -78,11 +83,32 @@
                         <span class="material-symbols-outlined text-[20px]">receipt_long</span>
                         <span>Pengajuan Saya</span>
                     </a>
+                    @if($navCanApproveOrg)
+                    <a href="{{ route('organization.approvals.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('organization.approvals.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">verified_user</span>
+                        <span>Persetujuan Organisasi</span>
+                    </a>
+                    @endif
+                    @if($navCanApproveBem)
+                    <a href="{{ route('organization.approvals.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('organization.approvals.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">how_to_vote</span>
+                        <span>Persetujuan BEM</span>
+                    </a>
+                    @endif
                 @elseif($authUser?->hasRole('advisor'))
+                    @php
+                        $navAdvisorCanApprove = app(\App\Services\Booking\OrganizationApprovalService::class)->hasActiveAppointment($authUser, ['advisor']);
+                    @endphp
                     <a href="{{ route('advisor.dashboard') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('advisor.dashboard') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">fact_check</span>
                         <span>Antrean Binaan</span>
                     </a>
+                    @if($navAdvisorCanApprove)
+                    <a href="{{ route('organization.approvals.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('organization.approvals.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">assignment_turned_in</span>
+                        <span>Antrean Persetujuan</span>
+                    </a>
+                    @endif
                     <a href="{{ route('fasilitas.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('fasilitas.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">apartment</span>
                         <span>Katalog Fasilitas</span>

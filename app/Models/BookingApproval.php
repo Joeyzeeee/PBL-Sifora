@@ -29,6 +29,9 @@ class BookingApproval extends Model
         'reminder_count',
         'last_reminded_at',
         'escalated_at',
+        'position_snapshot',
+        'organization_snapshot',
+        'document_version',
     ];
 
     protected function casts(): array
@@ -42,6 +45,7 @@ class BookingApproval extends Model
             'decided_at' => 'datetime',
             'last_reminded_at' => 'datetime',
             'escalated_at' => 'datetime',
+            'document_version' => 'integer',
         ];
     }
 

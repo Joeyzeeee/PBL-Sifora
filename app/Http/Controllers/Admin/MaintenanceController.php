@@ -166,7 +166,8 @@ class MaintenanceController extends Controller
         }
         $tz = config('app.timezone', 'Asia/Jakarta');
         $monthParam = (string) $request->query('month', now($tz)->format('Y-m'));
-        $viewMode = $request->query('view', 'month') === 'week' ? 'week' : 'month';
+        $rawView = (string) $request->query('view', 'month');
+        $viewMode = in_array($rawView, ['month', 'week', 'list'], true) ? $rawView : 'month';
         $facilityId = $request->query('facility');
         $activity = in_array($request->query('activity'), ['booking', 'maintenance', 'block'], true)
             ? $request->query('activity') : '';
@@ -177,13 +178,14 @@ class MaintenanceController extends Controller
             $monthStart = now($tz)->toImmutable()->startOfMonth();
         }
 
+        $refDate = (string) $request->query('ref_date', now($tz)->toDateString());
+        try {
+            $anchor = CarbonImmutable::parse($refDate, $tz);
+        } catch (\Throwable) {
+            $anchor = now($tz)->toImmutable();
+        }
+
         if ($viewMode === 'week') {
-            $refDate = (string) $request->query('ref_date', now($tz)->toDateString());
-            try {
-                $anchor = CarbonImmutable::parse($refDate, $tz);
-            } catch (\Throwable) {
-                $anchor = now($tz)->toImmutable();
-            }
             $rangeStart = $anchor->startOfWeek();
             $rangeEnd = $anchor->endOfWeek();
         } else {
@@ -195,7 +197,7 @@ class MaintenanceController extends Controller
         $statusMap = FacilityAvailability::statusMap($facilities, now($tz));
 
         $bookings = Booking::query()
-            ->with(['facility', 'sessions' => fn ($q) => $q->where('status', 'active')])
+            ->with(['facility', 'sessions' => fn ($q) => $q->where('status', 'active'), 'user', 'guestApplicant', 'organization'])
             ->whereIn('status', ['submitted', 'under_review', 'approved', 'awaiting_payment', 'completed'])
             ->where(function ($q) {
                 $q->where('status', '!=', 'awaiting_payment')
@@ -204,17 +206,17 @@ class MaintenanceController extends Controller
             })
             ->when($activity && $activity !== 'booking', fn ($q) => $q->whereRaw('1 = 0'))
             ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
-            ->where('start_at', '<=', $rangeEnd)
-            ->where('end_at', '>=', $rangeStart)
+            ->where('start_at', '<=', $rangeEnd->endOfDay())
+            ->where('end_at', '>=', $rangeStart->startOfDay())
             ->orderBy('start_at')
             ->get();
 
         $tasks = MaintenanceTask::query()
-            ->with(['facility', 'activeAssignments.staff'])
+            ->with(['facility'])
             ->when($activity && $activity !== 'maintenance', fn ($q) => $q->whereRaw('1 = 0'))
             ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
-            ->where('scheduled_start_at', '<=', $rangeEnd)
-            ->where('scheduled_end_at', '>=', $rangeStart)
+            ->where('scheduled_start_at', '<=', $rangeEnd->endOfDay())
+            ->where('scheduled_end_at', '>=', $rangeStart->startOfDay())
             ->orderBy('scheduled_start_at')
             ->get();
 
@@ -224,8 +226,8 @@ class MaintenanceController extends Controller
             ->where('is_active', true)
             ->whereNull('released_at')
             ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
-            ->where('start_at', '<=', $rangeEnd)
-            ->where('end_at', '>=', $rangeStart)
+            ->where('start_at', '<=', $rangeEnd->endOfDay())
+            ->where('end_at', '>=', $rangeStart->startOfDay())
             ->orderBy('start_at')
             ->get();
 
@@ -241,13 +243,192 @@ class MaintenanceController extends Controller
             ->get()
             ->reject(fn (MaintenanceTask $task) => $this->isInvalidLegacyTask($task) && ! $task->assignments()->exists());
 
+        $blockTypes = config('maintenance.block_types', [
+            'cleaning' => 'Pembersihan',
+            'repair' => 'Perbaikan',
+            'manual' => 'Blokir Sementara BAU',
+            'maintenance' => 'Pemeliharaan Teknis',
+        ]);
+
         $reviewBlocks = FacilityBlock::query()->active()
             ->with(['facility', 'maintenanceTask.booking', 'maintenanceTask.assignments', 'maintenanceTask.reports'])
             ->when($facilityId, fn ($q) => $q->where('facility_id', $facilityId))
-            ->orderByDesc('end_at')->paginate(30, ['*'], 'blocks_page')->withQueryString();
+            ->orderByDesc('end_at')->paginate(20, ['*'], 'blocks_page')->withQueryString();
         $legacyReviewIds = $reviewBlocks->getCollection()->pluck('maintenanceTask')->filter()
             ->filter(fn (MaintenanceTask $task) => $this->isInvalidLegacyTask($task))
             ->pluck('id')->all();
+
+        // 3. Normalisasi semua event ke dalam satu daftar terpadu
+        $eventsByDay = [];
+        $unifiedList = [];
+
+        foreach ($bookings as $b) {
+            $isPending = in_array($b->status, ['submitted', 'under_review', 'awaiting_payment'], true);
+            $applicantName = $b->guestApplicant?->name ?? $b->user?->name ?? 'Pemohon';
+            $orgName = $b->organization?->name ?? ($b->guestApplicant?->institution_name ?: 'Mahasiswa Pribadi');
+
+            $eventSessions = $b->sessions->isNotEmpty()
+                ? $b->sessions
+                : collect([[
+                    'id' => $b->id,
+                    'start_at' => $b->start_at,
+                    'end_at' => $b->end_at,
+                    'session_number' => 1,
+                ]]);
+
+            foreach ($eventSessions as $s) {
+                $sStart = is_array($s) ? $s['start_at'] : $s->start_at;
+                $sEnd = is_array($s) ? $s['end_at'] : $s->end_at;
+                if (! $sStart || ! $sEnd) continue;
+
+                $dayKey = $sStart->copy()->timezone($tz)->format('Y-m-d');
+                $ev = [
+                    'id' => 'booking_'.$b->id.'_'.($s['session_number'] ?? $s->session_number ?? 1),
+                    'kind' => 'booking',
+                    'kind_label' => $isPending ? 'Pengajuan / Hold' : 'Peminjaman Disetujui',
+                    'color_type' => $isPending ? 'amber' : 'blue',
+                    'bg_class' => $isPending ? 'bg-amber-50 text-amber-900 border-amber-200' : 'bg-blue-50 text-blue-900 border-blue-200',
+                    'badge_pill' => $isPending ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800',
+                    'title' => $b->event_name,
+                    'facility_name' => $b->facility?->name,
+                    'facility_id' => $b->facility_id,
+                    'location' => $b->facility?->location,
+                    'start_at' => $sStart,
+                    'end_at' => $sEnd,
+                    'time_str' => $sStart->copy()->timezone($tz)->format('H:i').' - '.$sEnd->copy()->timezone($tz)->format('H:i').' WIB',
+                    'date_str' => $sStart->copy()->timezone($tz)->translatedFormat('l, d F Y'),
+                    'day_key' => $dayKey,
+                    'applicant' => $applicantName,
+                    'institution' => $orgName,
+                    'code' => $b->booking_code,
+                    'status_label' => str_replace('_', ' ', $b->status),
+                    'notes' => $b->purpose,
+                    'detail_url' => route('admin.pengajuan.show', $b),
+                    'can_release' => false,
+                    'release_url' => null,
+                    'can_verify' => false,
+                ];
+                $eventsByDay[$dayKey][] = $ev;
+                $unifiedList[] = $ev;
+            }
+        }
+
+        foreach ($tasks as $t) {
+            if (! $t->scheduled_start_at || ! $t->scheduled_end_at) continue;
+            $dayKey = $t->scheduled_start_at->copy()->timezone($tz)->format('Y-m-d');
+            $ev = [
+                'id' => 'task_'.$t->id,
+                'kind' => 'maintenance',
+                'kind_label' => 'Maintenance Pasca Acara',
+                'color_type' => 'violet',
+                'bg_class' => 'bg-violet-50 text-violet-900 border-violet-200',
+                'badge_pill' => 'bg-violet-100 text-violet-800',
+                'title' => $t->title,
+                'facility_name' => $t->facility?->name,
+                'facility_id' => $t->facility_id,
+                'location' => $t->facility?->location,
+                'start_at' => $t->scheduled_start_at,
+                'end_at' => $t->scheduled_end_at,
+                'time_str' => $t->scheduled_start_at->copy()->timezone($tz)->format('H:i').' - '.$t->scheduled_end_at->copy()->timezone($tz)->format('H:i').' WIB',
+                'date_str' => $t->scheduled_start_at->copy()->timezone($tz)->translatedFormat('l, d F Y'),
+                'day_key' => $dayKey,
+                'applicant' => 'Sistem SIFORA',
+                'institution' => 'Bagian Administrasi Umum',
+                'code' => $t->task_code,
+                'status_label' => str_replace('_', ' ', $t->status),
+                'notes' => $t->notes ?: ($t->handover_minutes > 0 ? "Pengosongan: {$t->handover_minutes} menit" : 'Pemeliharaan rutin setelah kegiatan.'),
+                'detail_url' => route('admin.maintenance.automatic', ['facility' => $t->facility_id]),
+                'can_release' => false,
+                'release_url' => null,
+                'can_verify' => $t->isOpen(),
+                'verify_url' => route('admin.maintenance.automatic.ready', $t),
+            ];
+            $eventsByDay[$dayKey][] = $ev;
+            $unifiedList[] = $ev;
+        }
+
+        foreach ($blocks as $bl) {
+            if (! $bl->start_at || ! $bl->end_at) continue;
+            $dayKey = $bl->start_at->copy()->timezone($tz)->format('Y-m-d');
+            $typeName = $blockTypes[$bl->block_type] ?? ucfirst($bl->block_type);
+            $canRelease = $bl->is_active && (! $bl->maintenanceTask || ! $bl->maintenanceTask->isOpen());
+            $ev = [
+                'id' => 'block_'.$bl->id,
+                'kind' => 'block',
+                'kind_label' => 'Blokir Manual ('.$typeName.')',
+                'color_type' => 'rose',
+                'bg_class' => 'bg-rose-50 text-rose-900 border-rose-200',
+                'badge_pill' => 'bg-rose-100 text-rose-800',
+                'title' => $bl->reason ?: 'Blokir Jadwal '.$bl->facility?->name,
+                'facility_name' => $bl->facility?->name,
+                'facility_id' => $bl->facility_id,
+                'location' => $bl->facility?->location,
+                'start_at' => $bl->start_at,
+                'end_at' => $bl->end_at,
+                'time_str' => $bl->start_at->copy()->timezone($tz)->format('H:i').' - '.$bl->end_at->copy()->timezone($tz)->format('H:i').' WIB',
+                'date_str' => $bl->start_at->copy()->timezone($tz)->translatedFormat('l, d F Y'),
+                'day_key' => $dayKey,
+                'applicant' => 'Admin BAU',
+                'institution' => 'Kunci Slot Manual',
+                'code' => 'BLK-'.substr($bl->id, 0, 8),
+                'status_label' => $bl->is_active ? 'Aktif' : 'Dilepas',
+                'notes' => $bl->reason,
+                'detail_url' => null,
+                'can_release' => $canRelease,
+                'release_url' => route('admin.maintenance.blocks.release', $bl),
+                'can_verify' => false,
+            ];
+            $eventsByDay[$dayKey][] = $ev;
+            $unifiedList[] = $ev;
+        }
+
+        // Urutkan unified list berdasarkan waktu mulai
+        usort($unifiedList, fn ($a, $b) => $a['start_at'] <=> $b['start_at']);
+
+        // 4. Bangun Matriks Grid Kalender (Bulan & Minggu)
+        $todayStr = now($tz)->toDateString();
+        $gridDays = [];
+
+        if ($viewMode === 'week') {
+            $cursor = $rangeStart->copy();
+            while ($cursor->lte($rangeEnd)) {
+                $dk = $cursor->format('Y-m-d');
+                $gridDays[] = [
+                    'date' => $cursor,
+                    'date_str' => $dk,
+                    'day_num' => $cursor->format('j'),
+                    'day_name' => $cursor->translatedFormat('D'),
+                    'is_current_month' => true,
+                    'is_today' => ($dk === $todayStr),
+                    'events' => $eventsByDay[$dk] ?? [],
+                ];
+                $cursor = $cursor->addDay();
+            }
+        } else {
+            // Month grid (Senin s.d. Minggu mencakup buffer awal & akhir bulan)
+            $gridStart = $monthStart->startOfWeek();
+            $gridEnd = $monthStart->endOfMonth()->endOfWeek();
+            $cursor = $gridStart->copy();
+            while ($cursor->lte($gridEnd)) {
+                $dk = $cursor->format('Y-m-d');
+                $gridDays[] = [
+                    'date' => $cursor,
+                    'date_str' => $dk,
+                    'day_num' => $cursor->format('j'),
+                    'day_name' => $cursor->translatedFormat('D'),
+                    'is_current_month' => ($cursor->month === $monthStart->month),
+                    'is_today' => ($dk === $todayStr),
+                    'events' => $eventsByDay[$dk] ?? [],
+                ];
+                $cursor = $cursor->addDay();
+            }
+        }
+
+        // Navigasi prev/next
+        $prevMonth = $monthStart->subMonth()->format('Y-m');
+        $nextMonth = $monthStart->addMonth()->format('Y-m');
+        $prevWeek = $anchor->subWeek()->toDateString();
+        $nextWeek = $anchor->addWeek()->toDateString();
 
         return view('admin.maintenance.calendar', [
             'facilities' => $facilities,
@@ -261,11 +442,20 @@ class MaintenanceController extends Controller
             'rangeStart' => $rangeStart,
             'rangeEnd' => $rangeEnd,
             'selectedFacilityId' => $facilityId,
-            'blockTypes' => config('maintenance.block_types', []),
+            'blockTypes' => $blockTypes,
             'reviewBlocks' => $reviewBlocks,
             'legacyReviewIds' => $legacyReviewIds,
             'activity' => $activity,
-            'refDate' => $viewMode === 'week' ? ($refDate ?? now($tz)->toDateString()) : now($tz)->toDateString(),
+            'refDate' => $anchor->toDateString(),
+            'gridDays' => $gridDays,
+            'unifiedList' => $unifiedList,
+            'prevMonth' => $prevMonth,
+            'nextMonth' => $nextMonth,
+            'prevWeek' => $prevWeek,
+            'nextWeek' => $nextWeek,
+            'currentPeriodLabel' => $viewMode === 'week'
+                ? $rangeStart->translatedFormat('d M').' - '.$rangeEnd->translatedFormat('d M Y')
+                : $monthStart->translatedFormat('F Y'),
         ]);
     }
 

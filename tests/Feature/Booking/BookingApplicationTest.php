@@ -134,6 +134,7 @@ class BookingApplicationTest extends BookingTestCase
     public function test_student_can_create_personal_booking(): void
     {
         $this->actingAs($this->studentLeader);
+        $this->internalOnlyLab->update(['requires_payment' => true, 'rental_price' => 1000000]);
 
         $date = Carbon::tomorrow()->format('Y-m-d');
 
@@ -158,11 +159,12 @@ class BookingApplicationTest extends BookingTestCase
             'applicant_type' => 'student',
             'organization_id' => null,
             'status' => 'submitted',
+            'price_amount' => 0,
         ]);
     }
 
     /**
-     * 2. Mahasiswa yang memenuhi posisi (Ketua/PJ) dapat mewakili organisasi.
+     * 2. Form lama tidak boleh melewati verifikasi mandat organisasi.
      */
     public function test_student_with_leadership_position_can_apply_for_organization(): void
     {
@@ -183,14 +185,15 @@ class BookingApplicationTest extends BookingTestCase
             ->set('activity_context', 'organization')
             ->set('terms_accepted', true)
             ->call('submit')
-            ->assertHasNoErrors();
+            ->assertHasErrors(['organization_id']);
 
-        $this->assertDatabaseHas('bookings', [
-            'user_id' => $this->studentLeader->id,
-            'organization_id' => $this->hmti->id,
-            'applicant_type' => 'organization',
-            'status' => 'submitted',
-        ]);
+        $this->assertDatabaseCount('bookings', 0);
+
+        Livewire::test(BookingCreate::class)
+            ->set('applicant_type', 'external')
+            ->call('submit')
+            ->assertHasErrors(['applicant_type']);
+        $this->assertDatabaseCount('bookings', 0);
     }
 
     /**
@@ -294,11 +297,13 @@ class BookingApplicationTest extends BookingTestCase
             ->set('end_time', '12:00')
             ->set('participant_count', 100)
             ->call('nextStep')->assertSet('step', 3)
+            ->set('applicant_type', 'student') // Manipulasi Livewire harus diabaikan oleh backend.
             ->set('terms_accepted', true)
             ->call('submit')->assertHasNoErrors();
 
         $booking = Booking::where('event_name', 'Seminar Mitra Eksternal')->firstOrFail();
         $this->assertSame('external', $booking->applicant_type);
+        $this->assertGreaterThan(0, (float) $booking->price_amount);
 
         $form = $booking->documents()->where('document_type', 'application_form')->firstOrFail();
         Storage::disk('local')->assertExists($form->file_path);
@@ -307,6 +312,19 @@ class BookingApplicationTest extends BookingTestCase
         $approvals = $booking->approvals()->orderBy('step_order')->get();
         $this->assertSame(['bau', 'leadership'], $approvals->pluck('role_name')->all());
         $this->assertSame(['pending', 'waiting'], $approvals->pluck('status')->all());
+
+        // Jalur akun eksternal lama belum memiliki invoice Graha; keputusan akhir
+        // tidak boleh berubah menjadi izin gratis atau commit approval parsial.
+        $bau = User::create(['name' => 'BAU Uji', 'login_id' => 'BAU-EXT-LEGACY',
+            'password' => 'test-password', 'account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::create(['name' => 'Pimpinan Uji', 'login_id' => 'LEAD-EXT-LEGACY',
+            'password' => 'test-password', 'account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($bau)->postJson(route('approval.process', $approvals[0]), ['status' => 'approved'])->assertOk();
+        $this->actingAs($leader)->postJson(route('approval.process', $approvals[1]), ['status' => 'approved'])->assertStatus(409);
+        $this->assertSame('pending', $approvals[1]->fresh()->status);
+        $this->assertSame('under_review', $booking->fresh()->status);
     }
 
     public function test_external_partner_adds_advisor_after_bau(): void
@@ -475,8 +493,7 @@ class BookingApplicationTest extends BookingTestCase
 
         Livewire::test(BookingCreate::class)
             ->set('facility_id', $this->auditorium->id)
-            ->set('applicant_type', 'organization')
-            ->set('organization_id', $this->hmti->id)
+            ->set('applicant_type', 'student')
             ->set('event_name', 'Dies Natalis HMTI Polinema')
             ->set('purpose', 'Perayaan tahunan')
             ->set('booking_date', $date)
@@ -490,10 +507,10 @@ class BookingApplicationTest extends BookingTestCase
         $booking = Booking::where('event_name', 'Dies Natalis HMTI Polinema')->first();
         $this->assertNotNull($booking);
 
-        // Verifikasi approvals terbuat sesuai alur organisasi (advisor -> bau -> leadership)
+        // Jalur pribadi tetap membuat approval BAU lalu pimpinan.
         $approvals = BookingApproval::where('booking_id', $booking->id)->orderBy('step_order')->get();
-        $this->assertCount(3, $approvals);
-        $this->assertEquals('advisor', $approvals[0]->role_name);
+        $this->assertCount(2, $approvals);
+        $this->assertEquals('bau', $approvals[0]->role_name);
         $this->assertEquals('pending', $approvals[0]->status);
         $this->assertNotNull($approvals[0]->assigned_at);
 

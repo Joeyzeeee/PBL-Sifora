@@ -67,16 +67,114 @@
             @endif
 
             @if($editFacility?->code === config('sifora.graha_facility_code'))
-                <section class="mt-6 rounded-xl border border-outline-variant/50 bg-surface-container-low p-5" aria-labelledby="graha-rate-title">
-                    <h3 id="graha-rate-title" class="font-bold">Tarif harian resmi Graha</h3>
-                    <p class="mt-1 text-sm text-on-surface-variant">BAU mengusulkan tarif dan tanggal berlaku; Pimpinan mengesahkannya. Tarif pada formulir fasilitas hanya estimasi awal. Invoice memakai versi tarif resmi yang berlaku saat diterbitkan.</p>
-                    <form method="POST" action="{{ route('admin.graha.rates.store', $editFacility) }}" class="mt-4 grid gap-3 md:grid-cols-3">@csrf
-                        <label class="text-sm font-semibold">Tarif per hari (Rp)<input name="daily_amount" inputmode="numeric" required placeholder="1.000.000" class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3"></label>
-                        <label class="text-sm font-semibold">Berlaku mulai<input type="date" name="effective_date" value="{{ now()->format('Y-m-d') }}" required class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3"></label>
-                        <label class="text-sm font-semibold">Dasar penetapan<input name="note" required maxlength="1000" class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3"></label>
-                        <button type="submit" class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary md:col-span-3">Ajukan Tarif kepada Pimpinan</button>
-                    </form>
-                    <div class="mt-4 space-y-2">@forelse($editFacility->dailyRates as $rate)<p class="rounded-lg bg-white p-3 text-sm">{{ $rate->effective_date->format('d M Y') }} · Rp {{ number_format((float)$rate->daily_amount, 0, ',', '.') }}/hari · {{ $rate->status }} @if($rate->approved_at) · disahkan {{ $rate->approved_at->format('d M Y H:i') }} @endif</p>@empty<p class="text-sm text-amber-800">Belum ada tarif harian resmi yang disahkan. Invoice tidak dapat diterbitkan.</p>@endforelse</div>
+                @php
+                    $todayStr = now()->toDateString();
+                    $activeOfficialRate = $editFacility->dailyRates
+                        ->where('status', 'approved')
+                        ->filter(fn ($r) => \Carbon\CarbonImmutable::parse($r->effective_date)->lte($todayStr))
+                        ->sortByDesc('effective_date')
+                        ->first();
+                @endphp
+                <section id="tarif-graha" class="mt-6 rounded-2xl border border-secondary/20 bg-surface-container-low p-5 shadow-sm" aria-labelledby="graha-rate-title">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 pb-4">
+                        <div class="flex items-center gap-2.5">
+                            <span class="grid h-10 w-10 place-items-center rounded-xl bg-secondary/10 text-secondary">
+                                <span class="material-symbols-outlined text-2xl">payments</span>
+                            </span>
+                            <div>
+                                <h3 id="graha-rate-title" class="text-base font-bold text-on-surface">Tarif Sewa Resmi Graha Polinema</h3>
+                                <p class="text-xs text-on-surface-variant">Penetapan tarif komersial harian untuk penyewaan pihak eksternal. Invoice otomatis menggunakan tarif resmi yang berlaku.</p>
+                            </div>
+                        </div>
+                        @if($activeOfficialRate)
+                            <div class="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900">
+                                <span class="material-symbols-outlined text-sm text-emerald-600">verified</span>
+                                <span>Tarif Aktif: <strong>Rp {{ number_format((float)$activeOfficialRate->daily_amount, 0, ',', '.') }}</strong> / hari (sejak {{ $activeOfficialRate->effective_date->format('d M Y') }})</span>
+                            </div>
+                        @else
+                            <div class="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+                                <span class="material-symbols-outlined text-sm text-amber-600">warning</span>
+                                <span>Belum ada tarif harian resmi aktif. Invoice eksternal tidak dapat diterbitkan.</span>
+                            </div>
+                        @endif
+                    </div>
+
+                    <div class="mt-5 grid gap-6 lg:grid-cols-5">
+                        <div class="lg:col-span-2 rounded-xl border border-outline-variant/60 bg-white p-4">
+                            <h4 class="text-sm font-bold text-on-surface">Usulkan Perubahan Tarif</h4>
+                            <p class="mt-1 text-xs text-on-surface-variant">BAU mengajukan usulan tarif harian beserta dasar pertimbangan untuk disahkan oleh Wakil Direktur II.</p>
+                            <form method="POST" action="{{ route('admin.graha.rates.store', $editFacility) }}" class="mt-4 space-y-3">
+                                @csrf
+                                <div>
+                                    <label class="block text-xs font-semibold text-on-surface">Tarif per hari (Rp)</label>
+                                    <input name="daily_amount" inputmode="numeric" required placeholder="Contoh: 15.000.000" data-rupiah-input class="mt-1 h-10 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-on-surface">Berlaku mulai tanggal</label>
+                                    <input type="date" name="effective_date" value="{{ now()->format('Y-m-d') }}" required class="mt-1 h-10 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-on-surface">Dasar penetapan / SK Pimpinan</label>
+                                    <textarea name="note" required rows="2" maxlength="1000" placeholder="SK Direktur / Keputusan tarif sewa" class="mt-1 w-full rounded-xl border border-outline-variant bg-surface-container-low p-2.5 text-xs"></textarea>
+                                </div>
+                                <button type="submit" class="w-full rounded-xl bg-secondary py-2.5 text-xs font-bold text-on-secondary hover:opacity-90">
+                                    Ajukan Usulan ke Wadir II
+                                </button>
+                            </form>
+                        </div>
+
+                        <div class="lg:col-span-3 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <h4 class="text-sm font-bold text-on-surface">Riwayat Tarif Resmi &amp; Usulan</h4>
+                                <span class="text-xs text-on-surface-variant">{{ $editFacility->dailyRates->count() }} catatan</span>
+                            </div>
+                            <div class="overflow-x-auto rounded-xl border border-outline-variant/50 bg-white">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="bg-surface-container-low uppercase text-[10px] tracking-wider text-on-surface-variant">
+                                        <tr>
+                                            <th class="p-3 font-semibold">Mulai Berlaku</th>
+                                            <th class="p-3 font-semibold">Tarif / Hari</th>
+                                            <th class="p-3 font-semibold">Status</th>
+                                            <th class="p-3 font-semibold">Keterangan</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-outline-variant/40">
+                                        @forelse($editFacility->dailyRates as $rate)
+                                            <tr class="hover:bg-surface-container-low/50">
+                                                <td class="p-3 font-medium">{{ $rate->effective_date->format('d M Y') }}</td>
+                                                <td class="p-3 font-bold text-on-surface">Rp {{ number_format((float)$rate->daily_amount, 0, ',', '.') }}</td>
+                                                <td class="p-3">
+                                                    @if($rate->status === 'approved')
+                                                        <span class="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                                            <span class="material-symbols-outlined text-[13px]">check_circle</span> Disahkan
+                                                        </span>
+                                                    @elseif($rate->status === 'pending')
+                                                        <span class="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                                                            <span class="material-symbols-outlined text-[13px]">schedule</span> Menunggu
+                                                        </span>
+                                                    @else
+                                                        <span class="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                                                            <span class="material-symbols-outlined text-[13px]">cancel</span> Ditolak
+                                                        </span>
+                                                    @endif
+                                                </td>
+                                                <td class="p-3 text-on-surface-variant">
+                                                    <p class="truncate max-w-[200px]" title="{{ $rate->note }}">{{ $rate->note }}</p>
+                                                    @if($rate->approved_at)
+                                                        <span class="text-[10px] text-outline">Disahkan: {{ $rate->approved_at->format('d M Y H:i') }}</span>
+                                                    @endif
+                                                </td>
+                                            </tr>
+                                        @empty
+                                            <tr>
+                                                <td colspan="4" class="p-4 text-center text-on-surface-variant">Belum ada riwayat usulan tarif harian.</td>
+                                            </tr>
+                                        @endforelse
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
                 </section>
             @endif
 
@@ -95,22 +193,48 @@
                             <div class="mt-3 flex flex-wrap gap-2">@foreach($editFacility->images as $image)<img src="{{ $image->url() }}" alt="Gambar {{ $editFacility->name }}" class="h-16 w-20 rounded-lg object-cover {{ $image->is_primary ? 'ring-2 ring-secondary' : '' }}">@endforeach</div>
                         @endif
                     </div>
-                    <div>
-                        <h3 class="font-bold">Blokir slot manual</h3>
-                        <p class="mb-3 text-xs text-on-surface-variant">Blokir hanya untuk waktu yang belum dimulai. Blokir maintenance otomatis dikelola dari modul Operasional & Maintenance.</p>
-                        <form action="{{ route('admin.fasilitas.blocks.store', $editFacility) }}" method="POST" class="grid gap-3 sm:grid-cols-2">
-                            @csrf
-                            <label class="text-sm font-semibold">Mulai<input type="datetime-local" name="start_at" required class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>
-                            <label class="text-sm font-semibold">Selesai<input type="datetime-local" name="end_at" required class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>
-                            <label class="text-sm font-semibold sm:col-span-2">Alasan<input name="reason" maxlength="1000" required class="mt-1 h-10 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>
-                            <button type="submit" class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary sm:col-span-2">Kunci Slot</button>
-                        </form>
-                        @foreach($editFacility->blocks as $block)
-                            <div class="mt-3 flex items-center justify-between gap-3 rounded-lg bg-surface-container p-3 text-xs">
-                                <span>{{ $block->start_at->format('d M Y H:i') }} – {{ $block->end_at->format('d M Y H:i') }}<br>{{ $block->reason }}</span>
-                                <form action="{{ route('admin.fasilitas.blocks.release', [$editFacility, $block]) }}" method="POST">@csrf<button type="submit" class="font-semibold text-secondary">Lepas</button></form>
+                    <div class="rounded-xl border border-outline-variant/60 bg-surface-container-low p-5">
+                        <div class="flex items-start gap-3">
+                            <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-secondary/10 text-secondary">
+                                <span class="material-symbols-outlined text-2xl">event_busy</span>
+                            </span>
+                            <div class="space-y-3">
+                                <div>
+                                    <h3 class="font-bold text-on-surface text-sm">Blokir Jadwal Terpusat</h3>
+                                    <p class="mt-1 text-xs text-on-surface-variant leading-relaxed">
+                                        Pengecekan konflik dan penambahan blokir manual telah dipusatkan pada <strong>Kalender Fasilitas</strong>. Anda dapat melihat ketersediaan slot secara visual serta menambahkan atau melepas blokir langsung dari kalender.
+                                    </p>
+                                </div>
+                                @if($editFacility->blocks->isNotEmpty())
+                                    <div class="rounded-xl bg-white p-3 border border-outline-variant/50 space-y-2">
+                                        <p class="text-xs font-semibold text-rose-700 flex items-center gap-1">
+                                            <span class="material-symbols-outlined text-sm">lock</span>
+                                            {{ $editFacility->blocks->count() }} slot blokir manual aktif saat ini
+                                        </p>
+                                        <div class="space-y-2 divide-y divide-outline-variant/30">
+                                            @foreach($editFacility->blocks as $block)
+                                                <div class="pt-2 first:pt-0 flex items-center justify-between gap-2 text-xs">
+                                                    <div>
+                                                        <span class="font-medium text-on-surface">{{ $block->reason }}</span>
+                                                        <span class="block text-[11px] text-on-surface-variant">{{ $block->start_at->format('d M Y H:i') }} – {{ $block->end_at->format('H:i') }}</span>
+                                                    </div>
+                                                    <form action="{{ route('admin.fasilitas.blocks.release', [$editFacility, $block]) }}" method="POST">
+                                                        @csrf
+                                                        <button type="submit" class="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100">Lepas</button>
+                                                    </form>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+                                <div>
+                                    <a href="{{ route('admin.maintenance.calendar', ['facility' => $editFacility->id]) }}" class="inline-flex items-center gap-1.5 rounded-xl bg-secondary px-4 py-2 text-xs font-semibold text-on-secondary hover:opacity-90">
+                                        <span class="material-symbols-outlined text-sm">calendar_month</span>
+                                        Kunci Slot di Kalender Fasilitas
+                                    </a>
+                                </div>
                             </div>
-                        @endforeach
+                        </div>
                     </div>
                 </div>
                 <div class="mt-6 border-t border-outline-variant/50 pt-5">

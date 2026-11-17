@@ -43,4 +43,19 @@ class Organization extends Model
     {
         return $this->hasMany(Booking::class);
     }
+
+    public function terms(): HasMany
+    {
+        return $this->hasMany(OrganizationTerm::class);
+    }
+
+    public function positions(): HasMany
+    {
+        return $this->hasMany(OrganizationPosition::class);
+    }
+
+    public function mandates(): HasMany
+    {
+        return $this->hasMany(OrganizationMandate::class);
+    }
 }

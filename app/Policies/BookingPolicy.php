@@ -14,6 +14,9 @@ class BookingPolicy
      */
     public function view(User $user, Booking $booking): bool
     {
+        if ($booking->applicant_type === 'organization') {
+            return app(\App\Services\Booking\OrganizationApprovalService::class)->canViewBooking($booking, $user);
+        }
         // 1. Pemilik booking pribadi
         if ($booking->user_id === $user->id) {
             return true;
@@ -22,6 +25,10 @@ class BookingPolicy
         // 2. Admin BAU
         if ($user->hasRole('bau')) {
             return true;
+        }
+
+        if ($booking->status === 'draft') {
+            return false;
         }
 
         // 3. Pimpinan kampus (Hanya melihat jika booking sudah mencapai tahap pimpinan ATAU sudah pernah diproses olehnya)
@@ -104,6 +111,11 @@ class BookingPolicy
      */
     public function downloadPermit(User $user, Booking $booking): bool
     {
+        if ($booking->applicant_type === 'organization'
+            && ($booking->status !== 'approved'
+                || ! app(\App\Services\Booking\OrganizationApprovalService::class)->isComplete($booking))) {
+            return false;
+        }
         return $this->view($user, $booking);
     }
 }

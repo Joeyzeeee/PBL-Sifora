@@ -181,6 +181,9 @@ class GuestBookingFlowTest extends TestCase
         $leader->assignRole('leadership');
         $this->actingAs($leader)->postJson('/approvals/'.$first->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $this->assertSame('awaiting_payment', $first->fresh()->status);
+        $this->assertSame(1, $first->invoices()->count());
+        $this->assertNull(app(\App\Services\Booking\PermitService::class)->issueIfReady($first));
+        $this->assertDatabaseMissing('generated_documents', ['booking_id' => $first->id]);
         $this->assertSame(FacilityAvailability::REASON_HELD,
             FacilityAvailability::reason($facility, $first->start_at, $first->end_at));
         $this->actingAs($bau)->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])

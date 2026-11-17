@@ -26,6 +26,8 @@ class User extends Authenticatable implements MustVerifyEmail
     public function memberships(): HasMany { return $this->hasMany(OrganizationMember::class); }
     public function bookings(): HasMany { return $this->hasMany(Booking::class); }
     public function advisedOrganizations(): HasMany { return $this->hasMany(Organization::class, 'advisor_user_id'); }
+    public function organizationPositions(): HasMany { return $this->hasMany(OrganizationPosition::class); }
+    public function receivedMandates(): HasMany { return $this->hasMany(OrganizationMandate::class, 'recipient_id'); }
 
     public function activeMemberships(): HasMany
     {

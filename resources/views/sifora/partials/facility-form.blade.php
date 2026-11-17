@@ -1,8 +1,18 @@
 @php
+    $isGraha = ($facility?->code === config('sifora.graha_facility_code'));
+    $grahaApprovedRate = null;
+    if ($isGraha && $facility) {
+        $grahaApprovedRate = $facility->dailyRates
+            ?->where('status', 'approved')
+            ?->filter(fn ($r) => \Carbon\CarbonImmutable::parse($r->effective_date)->lte(now()->toDateString()))
+            ?->sortByDesc('effective_date')
+            ?->first();
+    }
+    $derivedGrahaPrice = $grahaApprovedRate ? (int) $grahaApprovedRate->daily_amount : (int) ($facility?->rental_price ?? 0);
     $oldPrice = old('rental_price');
     $priceDisplay = $oldPrice !== null
         ? $oldPrice
-        : ((float) ($facility?->rental_price ?? 0) > 0 ? number_format((float) $facility->rental_price, 0, ',', '.') : '');
+        : ((float) ($isGraha ? $derivedGrahaPrice : ($facility?->rental_price ?? 0)) > 0 ? number_format((float) ($isGraha ? $derivedGrahaPrice : $facility->rental_price), 0, ',', '.') : '');
 @endphp
 <form method="POST" action="{{ $facility ? route('admin.fasilitas.update', $facility) : route('admin.fasilitas.store') }}" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
     @csrf
@@ -23,10 +33,23 @@
         <input type="number" name="handover_minutes" value="{{ old('handover_minutes', $facility?->handover_minutes) }}" min="0" max="240" placeholder="0 jika tidak diperlukan" class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">
         <span class="mt-1 block text-xs font-normal text-on-surface-variant">Jeda dimulai saat acara selesai, lalu maintenance dimulai setelahnya. Kosong berarti tanpa jeda.</span>
     </label>
+    @if($isGraha)
+    <div class="space-y-1">
+        <label class="text-sm font-semibold text-on-surface">Tarif sewa harian resmi (Rp)</label>
+        <div class="relative">
+            <input type="text" readonly disabled value="{{ $derivedGrahaPrice > 0 ? 'Rp '.number_format($derivedGrahaPrice, 0, ',', '.').' / hari' : 'Belum ditetapkan' }}" class="mt-1 h-11 w-full rounded-xl border border-outline-variant bg-surface-container px-3 font-semibold text-secondary cursor-not-allowed">
+            <input type="hidden" name="rental_price" value="{{ $derivedGrahaPrice }}">
+        </div>
+        <span class="mt-1 block text-xs text-on-surface-variant">
+            Tarif sewa Graha disinkronkan langsung dari <strong>Tarif Harian Resmi</strong> yang disahkan Pimpinan. Perubahan tarif diajukan melalui kartu tarif resmi di bawah form.
+        </span>
+    </div>
+    @else
     <label class="text-sm font-semibold">Tarif sewa (Rp)
-        <input type="text" inputmode="numeric" name="rental_price" value="{{ $priceDisplay }}" placeholder="Contoh: 1.000.000" maxlength="17" data-rupiah-input aria-describedby="rental-price-help" class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">
-        <span id="rental-price-help" class="mt-1 block text-xs font-normal text-on-surface-variant">Ketik angka tanpa desimal; titik ribuan ditambahkan otomatis. @if($facility?->code === config('sifora.graha_facility_code'))Nilai ini hanya estimasi katalog. Tarif invoice memakai versi tarif harian yang disahkan Pimpinan di bawah form.@else Isi tarif untuk fasilitas berbayar, kosongkan jika gratis. @endif</span>
+        <input type="text" inputmode="numeric" name="rental_price" value="{{ $priceDisplay }}" placeholder="0" maxlength="17" data-rupiah-input aria-describedby="rental-price-help" class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">
+        <span id="rental-price-help" class="mt-1 block text-xs font-normal text-on-surface-variant">Peminjaman mahasiswa/organisasi internal selalu <strong>Gratis (Rp 0)</strong>. Isi tarif hanya jika fasilitas ini diizinkan untuk disewa pihak eksternal.</span>
     </label>
+    @endif
     <div class="flex flex-wrap items-center gap-5 text-sm md:col-span-2 xl:col-span-3"><label class="flex items-center gap-2"><input type="checkbox" name="allow_external" value="1" @checked(old('allow_external', $facility?->allow_external ?? false))>Boleh dipinjam pihak eksternal</label></div>
     <label class="text-sm font-semibold md:col-span-2 xl:col-span-3">Deskripsi<textarea name="description" rows="3" maxlength="5000" class="mt-1 w-full rounded-xl border border-outline-variant p-3 font-normal">{{ old('description', $facility?->description) }}</textarea></label>
     <label class="text-sm font-semibold md:col-span-2 xl:col-span-3">Ketentuan peminjaman<textarea name="terms" rows="3" maxlength="5000" class="mt-1 w-full rounded-xl border border-outline-variant p-3 font-normal">{{ old('terms', $facility?->terms) }}</textarea></label>

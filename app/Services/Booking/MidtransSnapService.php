@@ -23,15 +23,17 @@ class MidtransSnapService
                 return $payment;
             }
             $booking = $payment->booking->loadMissing('guestApplicant');
+            if (! $booking->isGuestExternalRental()
+                || $booking->facility?->code !== config('sifora.graha_facility_code')) {
+                throw new \RuntimeException('Checkout hanya tersedia untuk penyewaan eksternal Graha.');
+            }
             if ($booking->status !== 'awaiting_payment' || ! $booking->payment_due_at?->isFuture()) {
                 throw new \RuntimeException('Batas pembayaran sudah berakhir.');
             }
-            if ($booking->user_id === null && $booking->applicant_type === 'external') {
-                $invoice = $payment->invoice;
-                if (! $invoice || $invoice->status !== 'issued' || ! $invoice->due_at->isFuture()
-                    || (int) $invoice->total !== (int) $payment->amount) {
-                    throw new \RuntimeException('Invoice belum sah atau telah kedaluwarsa.');
-                }
+            $invoice = $payment->invoice;
+            if (! $invoice || $invoice->status !== 'issued' || ! $invoice->due_at->isFuture()
+                || (int) $invoice->total !== (int) $payment->amount) {
+                throw new \RuntimeException('Invoice belum sah atau telah kedaluwarsa.');
             }
 
             $base = config('services.midtrans.production')

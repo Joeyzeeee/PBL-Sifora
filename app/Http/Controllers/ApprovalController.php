@@ -11,6 +11,7 @@ use App\Services\Booking\ApprovalNotificationService;
 use App\Services\Booking\PermitService;
 use App\Services\Booking\MidtransSnapService;
 use App\Services\Booking\GrahaInvoiceService;
+use App\Services\Booking\OrganizationApprovalService;
 use App\Support\FacilityAvailability;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,16 +27,24 @@ class ApprovalController extends Controller
     public function show(BookingApproval $approval): View
     {
         $booking = $approval->booking;
-        Gate::authorize('view', $booking);
-
-        if (! auth()->user()->hasRole($approval->role_name)) {
-            abort(403);
+        if ($booking->applicant_type === 'organization') {
+            abort_unless(app(OrganizationApprovalService::class)->canReview($approval, auth()->user()), 403);
+        } else {
+            Gate::authorize('view', $booking);
+            abort_unless(auth()->user()->hasRole($approval->role_name), 403);
         }
 
         $booking->load(['user', 'guestApplicant', 'facility', 'organization', 'partnerOrganization', 'documents', 'approvals.approver', 'statusHistories']);
         $conflicts = $booking->guestApplicant ? FacilityAvailability::conflictCounts($booking) : null;
+        $organizationWorkflow = $booking->applicant_type === 'organization' ? app(OrganizationApprovalService::class) : null;
+        $canDecide = $organizationWorkflow
+            ? $organizationWorkflow->canDecide($approval, auth()->user())
+            : $approval->status === 'pending' && $approval->assigned_at;
+        $officerMissing = $organizationWorkflow && $approval->status === 'pending'
+            && ! $organizationWorkflow->hasEligibleOfficer($approval);
+        $legacyWorkflow = $organizationWorkflow && ! $organizationWorkflow->isCanonical($booking);
 
-        return view('dashboard.approval-review', compact('approval', 'booking', 'conflicts'));
+        return view('dashboard.approval-review', compact('approval', 'booking', 'conflicts', 'canDecide', 'officerMissing', 'legacyWorkflow'));
     }
 
     /**
@@ -51,6 +60,12 @@ class ApprovalController extends Controller
         /** @var \App\Models\User $user */
         $user = Auth::user();
         $booking = $approval->booking;
+        if ($booking->applicant_type === 'organization') {
+            app(OrganizationApprovalService::class)->process($approval, $user, $request->status, $request->notes);
+            return $request->expectsJson()
+                ? response()->json(['message' => 'Keputusan persetujuan organisasi tersimpan.'])
+                : back()->with('status', 'Keputusan persetujuan organisasi tersimpan.');
+        }
         Gate::authorize('view', $booking);
 
         // 1. Validasi Urutan (Pastikan tahap ini adalah tahap yang sedang aktif/pending)
@@ -188,7 +203,14 @@ class ApprovalController extends Controller
                             }
                         });
                     } else {
-                        $newBookingStatus = (float) $booking->price_amount > 0 ? 'awaiting_payment' : 'approved';
+                        if ($booking->isInternalStudent()) {
+                            $booking->price_amount = 0;
+                            $booking->payment_due_at = null;
+                            $newBookingStatus = 'approved';
+                        } else {
+                            // Hanya jalur tamu Graha menerbitkan tagihan melalui GrahaInvoiceService.
+                            abort(409, 'Jalur pembayaran untuk jenis pemohon ini tidak tersedia.');
+                        }
                     }
                     if ($newBookingStatus === 'approved') {
                         $booking->approved_at = $now;
@@ -207,7 +229,7 @@ class ApprovalController extends Controller
             if ($newBookingStatus !== $booking->status) {
                 $oldStatus = $booking->status; // Simpan status lama jika ingin dicatat
                 $booking->update(['status' => $newBookingStatus, 'approved_at' => $booking->approved_at,
-                    'payment_due_at' => $booking->payment_due_at]);
+                    'payment_due_at' => $booking->payment_due_at, 'price_amount' => $booking->price_amount]);
 
                 // Catat ke booking_status_histories
                 DB::table('booking_status_histories')->insert([

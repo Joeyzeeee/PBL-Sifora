@@ -8,6 +8,7 @@ use App\Models\Facility;
 use App\Models\FacilityDailyRate;
 use App\Models\MaintenanceTask;
 use App\Models\Organization;
+use App\Services\Booking\OrganizationApprovalService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -59,6 +60,8 @@ class DashboardController extends Controller
             'recentBookings' => collect(),
             'memberships' => collect(),
             'isLeader' => false,
+            'canApproveOrganization' => false,
+            'canApproveBem' => false,
             'catalogShortcuts' => collect(),
             'dbError' => false,
         ];
@@ -88,6 +91,9 @@ class DashboardController extends Controller
 
             $data['memberships'] = $user->activeMemberships()->with('organization')->get();
             $data['isLeader'] = $user->isOrganizationLead();
+            $authority = app(OrganizationApprovalService::class);
+            $data['canApproveOrganization'] = $authority->hasActiveAppointment($user, ['chair', 'vice_chair']);
+            $data['canApproveBem'] = $authority->hasActiveAppointment($user, ['bem_president', 'bem_vice_president']);
 
             $data['catalogShortcuts'] = Facility::where('status', 'available')
                 ->limit(4)
@@ -112,10 +118,12 @@ class DashboardController extends Controller
             'pendingBookings' => collect(),
             'recentBookings' => collect(),
             'recentDecisions' => collect(),
+            'canApproveOrganization' => false,
             'dbError' => false,
         ];
 
         try {
+            $data['canApproveOrganization'] = app(OrganizationApprovalService::class)->hasActiveAppointment($user, ['advisor']);
             $organizations = Organization::where('advisor_user_id', $user->id)
                 ->withCount('members')
                 ->get();
@@ -172,55 +180,47 @@ class DashboardController extends Controller
     public function bau(Request $request): View
     {
         $user = $request->user();
+        $period = $request->query('period', '30d');
+        if (! in_array($period, ['7d', '30d', '90d', 'semester'], true)) {
+            $period = '30d';
+        }
+
+        $metricsService = app(\App\Services\Dashboard\BauDashboardMetricsService::class);
         $data = [
             'user' => $user,
-            'totalFacilities' => 0,
-            'availableFacilities' => 0,
-            'maintenanceFacilities' => 0,
-            'totalBookings' => 0,
-            'pendingBauQueue' => 0,
-            'approvedBookings' => 0,
-            'maintenanceOpenCount' => 0,
-            'maintenanceUnassignedCount' => 0,
-            'maintenancePendingVerificationCount' => 0,
-            'maintenanceNeedsBauCount' => 0,
-            'missingMaintenanceConfigCount' => 0,
+            'period' => $period,
+            'kpi' => [
+                'active_bookings' => 0,
+                'pending_bau' => 0,
+                'available_facilities' => 0,
+                'total_facilities' => 0,
+                'needs_action' => 0,
+                'graha_rate_issue' => false,
+                'missing_config_count' => 0,
+                'overdue_maintenance_count' => 0,
+            ],
+            'trendChart' => ['labels' => [], 'internal' => [], 'external' => [], 'max' => 5, 'total' => 0],
+            'statusChart' => ['pending' => 0, 'approved' => 0, 'rejected' => 0, 'cancelled' => 0, 'total' => 0, 'items' => []],
+            'facilityChart' => ['items' => [], 'total_sessions' => 0],
+            'actionItems' => collect(),
             'recentQueue' => collect(),
+            'pendingBauQueue' => 0,
             'grahaRateIssue' => false,
             'dbError' => false,
         ];
 
         try {
-            $data['totalFacilities'] = Facility::count();
-            $data['availableFacilities'] = Facility::where('status', 'available')->count();
-            $data['maintenanceFacilities'] = Facility::where('status', '!=', 'available')->count();
-            $data['missingMaintenanceConfigCount'] = Facility::query()->active()->whereNull('maintenance_duration_minutes')->count();
-            $data['totalBookings'] = Booking::count();
-            $data['pendingBauQueue'] = BookingApproval::where('role_name', 'bau')
-                ->where('status', 'pending')->whereNotNull('assigned_at')->count();
-            $data['approvedBookings'] = Booking::where('status', 'approved')->count();
-            $graha = Facility::where('code', config('sifora.graha_facility_code'))->first();
-            $data['grahaRateIssue'] = $graha && ! FacilityDailyRate::where('facility_id', $graha->id)
-                ->where('status', 'approved')->whereDate('effective_date', '<=', now()->toDateString())->exists();
-
-            if (Schema::hasTable('maintenance_tasks')) {
-                $data['maintenanceOpenCount'] = MaintenanceTask::query()->open()->count();
-                $data['maintenanceUnassignedCount'] = MaintenanceTask::query()
-                    ->open()
-                    ->where('assignment_status', 'unassigned')
-                    ->count();
-                $data['maintenancePendingVerificationCount'] = MaintenanceTask::query()
-                    ->where('status', 'pending_verification')
-                    ->count();
-                $data['maintenanceNeedsBauCount'] = MaintenanceTask::query()->open()
-                    ->where('scheduled_end_at', '<=', now())->count();
-            }
+            $metrics = $metricsService->getMetrics($period);
+            $data = array_merge($data, $metrics);
+            $data['pendingBauQueue'] = $metrics['kpi']['pending_bau'];
+            $data['grahaRateIssue'] = $metrics['kpi']['graha_rate_issue'];
 
             $data['recentQueue'] = Booking::with([
                 'user:id,name,login_id,email',
                 'facility:id,code,name,location',
-                'organization:id,name,abbreviation'
-            ])->latest()->limit(10)->get();
+                'organization:id,name,abbreviation',
+                'guestApplicant:id,booking_id,name,institution_name',
+            ])->latest()->limit(8)->get();
         } catch (QueryException $e) {
             report($e);
             $data['dbError'] = true;
@@ -240,13 +240,21 @@ class DashboardController extends Controller
             'pendingApprovals' => collect(),
             'recentDecisions' => collect(),
             'pendingGrahaRates' => collect(),
+            'canApproveWadirIII' => false,
+            'canApproveWadirII' => false,
             'dbError' => false,
         ];
 
         try {
+            $authority = app(OrganizationApprovalService::class);
+            $data['canApproveWadirIII'] = $authority->hasActiveAppointment($user, ['wadir_iii']);
+            $data['canApproveWadirII'] = $authority->hasActiveAppointment($user, ['wadir_ii']);
             $data['totalCampusBookings'] = Booking::count();
 
-            $leadershipApprovals = BookingApproval::where('role_name', 'leadership')
+            // Antrean pimpinan mencakup:
+            // 1. Tahap 'leadership' (alur lama / eksternal / mahasiswa personal)
+            // 2. Tahap 'wadir_iii' dan 'wadir_ii' (alur organisasi canonical Fase 4)
+            $leadershipApprovals = BookingApproval::whereIn('role_name', ['leadership', 'wadir_iii', 'wadir_ii'])
                 ->where('status', 'pending')
                 ->whereNotNull('assigned_at')
                 ->whereHas('booking', fn ($booking) => $booking->whereIn('status', ['submitted', 'under_review'])
@@ -256,12 +264,23 @@ class DashboardController extends Controller
                     }))
                 ->with(['booking.facility', 'booking.organization', 'booking.user', 'booking.guestApplicant'])
                 ->latest()
-                ->get();
+                ->get()
+                // Filter: hanya tampilkan antrean yang bisa diputuskan oleh user ini
+                ->filter(function (BookingApproval $approval) use ($user) {
+                    // Untuk antrean organisasi canonical (wadir_iii/wadir_ii), gunakan OrganizationApprovalService
+                    if (in_array($approval->role_name, ['wadir_iii', 'wadir_ii'], true)) {
+                        return app(OrganizationApprovalService::class)->canReview($approval, $user);
+                    }
+                    // Untuk leadership lama, cukup periksa role
+                    return $user->hasRole('leadership');
+                })
+                ->values();
 
             $data['pendingLeadershipCount'] = $leadershipApprovals->count();
             $data['pendingApprovals'] = $leadershipApprovals;
 
-            $ownDecisions = BookingApproval::where('role_name', 'leadership')->where('approver_id', $user->id)
+            $ownDecisions = BookingApproval::whereIn('role_name', ['leadership', 'wadir_iii', 'wadir_ii'])
+                ->where('approver_id', $user->id)
                 ->whereIn('status', ['approved', 'rejected']);
             $data['decidedCount'] = (clone $ownDecisions)->where('status', 'approved')
                 ->where('decided_at', '>=', now()->startOfMonth())->count();

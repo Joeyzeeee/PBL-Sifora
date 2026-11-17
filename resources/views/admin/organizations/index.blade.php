@@ -3,7 +3,7 @@
 @section('breadcrumb', 'Organisasi dan Pembina')
 @section('content')
 <div class="max-w-6xl mx-auto space-y-6">
-    <div><h1 class="text-2xl font-bold">Organisasi dan Dosen Pembina</h1><p class="text-sm text-on-surface-variant">Kelola UKM, dosen pembina, serta keanggotaan yang dipakai dalam pengajuan.</p></div>
+    <div class="flex flex-wrap items-start justify-between gap-4"><div><h1 class="text-2xl font-bold">Organisasi dan Dosen Pembina</h1><p class="text-sm text-on-surface-variant">Kelola UKM, dosen pembina, serta keanggotaan yang dipakai dalam pengajuan.</p></div><a href="{{ route('admin.organizations.authorities.index') }}" class="rounded-xl bg-secondary px-4 py-3 text-sm font-semibold text-white">Kelola periode, jabatan & mandat</a></div>
     @if(session('status'))<div role="status" class="rounded-xl bg-emerald-50 p-4 text-emerald-800">{{ session('status') }}</div>@endif
     @if($errors->any())<div role="alert" class="rounded-xl bg-red-50 p-4 text-red-800"><ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <details class="rounded-2xl bg-white border border-slate-200 p-5"><summary class="cursor-pointer font-bold text-secondary">Tambah organisasi</summary>

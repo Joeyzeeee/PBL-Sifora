@@ -29,7 +29,7 @@ class PaymentWebhookTest extends TestCase
         ]);
     }
 
-    public function test_payment_webhook_settlement_berhasil_memproses_pembayaran()
+    public function test_webhook_rejects_internal_booking_even_with_valid_signature()
     {
         // 1. Setup Data Dummy (User, Kategori, Fasilitas, Organisasi, Booking, Payment)
         $userId = User::factory()->create()->id;
@@ -61,15 +61,15 @@ class PaymentWebhookTest extends TestCase
         $bookingId = (string) Str::uuid();
         $orderId = 'ORDER-TEST-' . rand(1000, 9999);
 
-        // Buat data booking dengan status waiting_payment
+        // Kasus historis: payment internal tidak boleh diproses walau order ID dan signature cocok.
         DB::table('bookings')->insert([
             'id' => $bookingId,
             'user_id' => $userId,
             'facility_id' => $facilityId,
-            'organization_id' => $orgId,
+            'organization_id' => null,
             'booking_code' => 'BK-TEST-PAY',
             'status' => 'waiting_payment',
-            'applicant_type' => 'organization',
+            'applicant_type' => 'student',
             'event_name' => 'Event Pembayaran',
             'start_at' => now()->addDay(),
             'end_at' => now()->addDay()->addHours(2),
@@ -125,30 +125,26 @@ class PaymentWebhookTest extends TestCase
 
         $notSuccessful = array_replace($payload, ['status_code' => '201']);
         $notSuccessful['signature_key'] = hash('sha512', $orderId.'201'.$grossAmount.$serverKey);
-        $this->postJson('/midtrans/webhook', $notSuccessful)->assertOk();
+        $this->postJson('/midtrans/webhook', $notSuccessful)->assertStatus(409);
         $this->assertSame('pending', Payment::findOrFail($paymentId)->status);
 
         $fraudReview = array_replace($payload, ['transaction_status' => 'capture', 'fraud_status' => 'challenge']);
-        $this->postJson('/midtrans/webhook', $fraudReview)->assertOk();
+        $this->postJson('/midtrans/webhook', $fraudReview)->assertStatus(409);
         $this->assertSame('pending', Payment::findOrFail($paymentId)->status);
 
-        // 4. Kirim POST request ke endpoint webhook
+        // Kirim POST request ke endpoint webhook.
         $response = $this->postJson('/midtrans/webhook', $payload);
 
-        // 5. Pastikan respons sukses (200)
-        $response->assertStatus(200)
-                 ->assertJson(['message' => 'Webhook processed successfully']);
-
-        // 6. Pastikan status payment berubah menjadi 'paid' di database
+        // Tanda tangan sah tidak boleh menjadikan booking internal berbayar.
+        $response->assertStatus(409);
         $this->assertDatabaseHas('payments', [
             'order_id' => $orderId,
-            'status' => 'paid',
+            'status' => 'pending',
         ]);
-
-        // 7. Pastikan status booking berubah menjadi 'approved'
         $this->assertDatabaseHas('bookings', [
             'id' => $bookingId,
-            'status' => 'approved',
+            'status' => 'waiting_payment',
         ]);
+        $this->assertDatabaseCount('payment_webhook_events', 0);
     }
 }

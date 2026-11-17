@@ -365,15 +365,15 @@ class MaintenanceModuleTest extends TestCase
             'assigned_at' => now(),
         ]);
 
-        // Menunggu pembayaran belum menjadi booking terkonfirmasi.
+        // Tarif Graha tidak berlaku bagi pemohon mahasiswa internal.
         $booking->update(['price_amount' => 5000000]);
         $this->actingAs($this->bauAdmin)
             ->postJson("/approvals/{$approval->id}/process", ['status' => 'approved'])
             ->assertOk();
 
-        $this->assertSame('awaiting_payment', $booking->fresh()->status);
-        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
-        app(BookingWorkflowService::class)->changeStatus($booking->fresh(), 'approved', null, 'Lunas Midtrans');
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertSame('0.00', $booking->fresh()->price_amount);
+        $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->count());
         $task = MaintenanceTask::where('booking_id', $booking->id)->firstOrFail();
         $this->assertEquals(60, $task->handover_minutes);
         $this->assertEquals(240, $task->duration_minutes);

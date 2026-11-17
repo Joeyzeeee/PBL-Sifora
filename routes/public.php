@@ -33,6 +33,7 @@ Route::post('/lacak/tagihan/{invoice}/bayar', [GuestInvoiceController::class, 'p
 Route::post('/lacak/{token}/pembayaran', [GuestBookingController::class, 'preparePayment'])->middleware('throttle:3,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.payment.prepare');
 Route::get('/lacak/{token}/dokumen/{document}', [GuestBookingController::class, 'download'])->middleware('throttle:30,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.document.download');
 Route::get('/dokumen/verifikasi/{token}', [\App\Http\Controllers\DocumentVerificationController::class, 'verify'])
+    ->middleware('throttle:30,1')
     ->where('token', '[A-Za-z0-9]{32,64}')
     ->name('document.verify');
 Route::get('/fasilitas', [SiforaController::class, 'fasilitasIndex'])->name('fasilitas.index');
