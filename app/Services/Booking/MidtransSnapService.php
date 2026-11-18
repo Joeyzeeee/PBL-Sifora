@@ -41,10 +41,9 @@ class MidtransSnapService
             $request = Http::timeout(15)->withBasicAuth($serverKey, '')->acceptJson();
             if ($bundle = config('services.midtrans.ca_bundle')) {
                 $path = preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $bundle) ? $bundle : base_path($bundle);
-                if (! is_file($path) || ! is_readable($path)) {
-                    throw new \RuntimeException('CA bundle Midtrans tidak ditemukan. Periksa MIDTRANS_CA_BUNDLE.');
+                if (is_file($path) && is_readable($path)) {
+                    $request = $request->withOptions(['verify' => $path]);
                 }
-                $request = $request->withOptions(['verify' => $path]);
             }
             $response = $request->post($base.'/snap/v1/transactions', [
                     'transaction_details' => [
@@ -70,6 +69,110 @@ class MidtransSnapService
             ]);
 
             return $payment;
+        });
+    }
+
+    public function checkStatus(Payment $payment): ?array
+    {
+        $serverKey = config('services.midtrans.server_key');
+        if (! $serverKey) {
+            return null;
+        }
+
+        $base = config('services.midtrans.production')
+            ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
+
+        $request = Http::timeout(10)->withBasicAuth($serverKey, '')->acceptJson();
+        if ($bundle = config('services.midtrans.ca_bundle')) {
+            $path = preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $bundle) ? $bundle : base_path($bundle);
+            if (is_file($path) && is_readable($path)) {
+                $request = $request->withOptions(['verify' => $path]);
+            }
+        }
+
+        try {
+            $response = $request->get($base.'/v2/'.$payment->order_id.'/status');
+            if ($response->successful()) {
+                return $response->json();
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return null;
+    }
+
+    public function syncPaymentStatus(Payment $payment): bool
+    {
+        if ($payment->status === 'paid') {
+            return true;
+        }
+
+        $data = $this->checkStatus($payment);
+        if (! $data) {
+            return false;
+        }
+
+        $transactionStatus = $data['transaction_status'] ?? null;
+        $statusCode = (string) ($data['status_code'] ?? '');
+        $fraudStatus = $data['fraud_status'] ?? null;
+
+        $isSuccessful = in_array($transactionStatus, ['settlement', 'capture'], true)
+            && $statusCode === '200'
+            && ($fraudStatus === null || $fraudStatus === 'accept');
+
+        if (! $isSuccessful) {
+            return false;
+        }
+
+        return DB::transaction(function () use ($payment, $data) {
+            $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
+            if ($payment->status === 'paid') {
+                return true;
+            }
+
+            $payment->update([
+                'status' => 'paid',
+                'transaction_id' => $data['transaction_id'] ?? null,
+                'payment_type' => $data['payment_type'] ?? null,
+                'fraud_status' => $data['fraud_status'] ?? null,
+                'paid_at' => now(),
+            ]);
+
+            $invoice = $payment->invoice;
+            if ($invoice && $invoice->status !== 'paid') {
+                $invoice->update(['status' => 'paid', 'paid_at' => now()]);
+            }
+
+            $booking = $payment->booking;
+            if ($booking && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
+                app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus(
+                    $booking,
+                    'approved',
+                    null,
+                    'Pembayaran terverifikasi via sinkronisasi status Midtrans.'
+                );
+                $booking->update(['approved_at' => now()]);
+
+                $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
+                $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
+
+                if ($fresh->guestApplicant?->email) {
+                    $paidInvoice = $fresh->invoices()->where('status', 'paid')->latest()->first();
+                    if ($paidInvoice) {
+                        \Illuminate\Support\Facades\Notification::route('mail', $fresh->guestApplicant->email)->notify(
+                            new \App\Notifications\GuestPaymentConfirmed(
+                                $fresh->booking_code,
+                                $paidInvoice->invoice_number,
+                                (string) $paidInvoice->total,
+                                $permit !== null,
+                            )
+                        );
+                    }
+                }
+            }
+
+            return true;
         });
     }
 }

@@ -1,5 +1,14 @@
 @php
     $invoice = $invoice ?? null;
+    if ($invoice && $invoice->pdf_path && ! \Illuminate\Support\Facades\Storage::disk('local')->exists($invoice->pdf_path)) {
+        try {
+            $invoice->loadMissing(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment']);
+            $pdf = \App\Support\SimplePdf::renderInvoice(app(\App\Services\Booking\OfficialDocumentDataFactory::class)->invoice($invoice));
+            \Illuminate\Support\Facades\Storage::disk('local')->put($invoice->pdf_path, $pdf);
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
     $canPay = $invoice && $invoice->status === 'issued' && $invoice->due_at?->isFuture()
         && $invoice->booking->status === 'awaiting_payment' && $invoice->payment?->status === 'pending';
     $canDownload = $invoice && $invoice->pdf_path && \Illuminate\Support\Facades\Storage::disk('local')->exists($invoice->pdf_path);

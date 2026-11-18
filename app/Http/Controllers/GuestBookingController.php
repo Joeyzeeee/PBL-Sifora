@@ -22,13 +22,44 @@ use Illuminate\View\View;
 
 class GuestBookingController extends Controller
 {
+    /**
+     * Mengambil data fasilitas Graha secara konsisten.
+     */
+    protected function resolveGrahaFacility(): ?Facility
+    {
+        $grahaCode = (string) (config('sifora.graha_facility_code') ?: 'GRH-01');
+
+        $graha = Facility::query()
+            ->where(function ($q) use ($grahaCode) {
+                $q->where('code', $grahaCode)
+                    ->orWhereRaw('UPPER(code) = ?', [strtoupper($grahaCode)]);
+            })
+            ->first();
+
+        if (! $graha) {
+            $graha = Facility::query()
+                ->where('code', 'LIKE', '%GRH%')
+                ->orWhere('name', 'LIKE', '%Graha%')
+                ->first();
+        }
+
+        if ($graha && ! $graha->allow_external) {
+            $graha->update(['allow_external' => true]);
+        }
+
+        return $graha;
+    }
+
     public function create(Request $request): View
     {
         $request->session()->put('guest_submission_key', (string) Str::uuid());
-        $facilities = Facility::query()->active()->where('allow_external', true)
-            ->where('code', config('sifora.graha_facility_code'))->get();
+        $graha = $this->resolveGrahaFacility();
+        $facilities = ($graha && $graha->status === Facility::STATUS_ACTIVE && $graha->allow_external)
+            ? collect([$graha])
+            : collect();
 
         return view('public.guest-booking', [
+            'graha' => $graha,
             'facilities' => $facilities,
             'submissionKey' => $request->session()->get('guest_submission_key'),
         ]);
@@ -36,6 +67,11 @@ class GuestBookingController extends Controller
 
     public function availability(Request $request): \Illuminate\Http\JsonResponse
     {
+        $graha = $this->resolveGrahaFacility();
+        if (! $request->filled('facility_id') && $graha) {
+            $request->merge(['facility_id' => $graha->id]);
+        }
+
         $data = $request->validate([
             'facility_id' => ['required', 'uuid', 'exists:facilities,id'],
             'booking_date' => ['required', 'date_format:Y-m-d'],
@@ -43,8 +79,10 @@ class GuestBookingController extends Controller
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
         ]);
-        $facility = Facility::query()->active()->where('allow_external', true)
-            ->where('code', config('sifora.graha_facility_code'))->findOrFail($data['facility_id']);
+        $facility = Facility::query()->active()->where('allow_external', true)->findOrFail($data['facility_id']);
+        if (! $facility->isGraha()) {
+            return response()->json(['status' => 'invalid', 'message' => 'Peminjaman eksternal hanya diperbolehkan untuk gedung Graha.'], 422);
+        }
         try {
             $windows = GuestBookingWindows::fromInput($data);
         } catch (\Illuminate\Validation\ValidationException $exception) {
@@ -73,8 +111,43 @@ class GuestBookingController extends Controller
         ]);
     }
 
+    protected function validationMessages(): array
+    {
+        return [
+            'name.required' => 'Nama lengkap / PIC wajib diisi.',
+            'name.min' => 'Nama lengkap / PIC minimal 3 karakter.',
+            'name.max' => 'Nama lengkap / PIC maksimal 150 karakter.',
+            'email.required' => 'Alamat email aktif wajib diisi.',
+            'email.email' => 'Format alamat email tidak valid.',
+            'phone.required' => 'Nomor telepon / WhatsApp wajib diisi.',
+            'identity_type.required' => 'Jenis identitas wajib dipilih.',
+            'identity_number.required' => 'Nomor identitas wajib diisi.',
+            'identity_number.min' => 'Nomor identitas minimal 3 karakter.',
+            'institution_name.required' => 'Nama instansi / lembaga wajib diisi.',
+            'facility_id.required' => 'Fasilitas Graha belum dipilih.',
+            'facility_id.exists' => 'Fasilitas yang dipilih tidak terdaftar di sistem.',
+            'event_name.required' => 'Nama kegiatan wajib diisi.',
+            'event_name.min' => 'Nama kegiatan minimal 3 karakter.',
+            'purpose.required' => 'Tujuan penggunaan wajib diisi.',
+            'purpose.min' => 'Tujuan penggunaan minimal 5 karakter.',
+            'participant_count.required' => 'Jumlah peserta wajib diisi.',
+            'participant_count.min' => 'Jumlah peserta minimal 1 orang.',
+            'booking_date.required' => 'Tanggal mulai peminjaman wajib diisi.',
+            'booking_date.date_format' => 'Format tanggal mulai harus YYYY-MM-DD.',
+            'end_date.after_or_equal' => 'Tanggal selesai harus sama atau setelah tanggal mulai.',
+            'start_time.required' => 'Jam mulai kegiatan wajib diisi.',
+            'end_time.required' => 'Jam selesai kegiatan wajib diisi.',
+            'terms_accepted.accepted' => 'Anda harus menyetujui ketentuan dan tata tertib penggunaan fasilitas Graha.',
+        ];
+    }
+
     public function store(Request $request, GuestBookingService $service): RedirectResponse
     {
+        $graha = $this->resolveGrahaFacility();
+        if (! $request->filled('facility_id') && $graha) {
+            $request->merge(['facility_id' => $graha->id]);
+        }
+
         $data = $request->validate([
             'submission_key' => ['required', 'uuid'],
             'name' => ['required', 'string', 'min:3', 'max:150'],
@@ -94,7 +167,7 @@ class GuestBookingController extends Controller
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
             'terms_accepted' => ['accepted'],
-        ]);
+        ], $this->validationMessages());
 
         if (! hash_equals((string) $request->session()->get('guest_submission_key'), $data['submission_key'])) {
             abort(419, 'Form telah digunakan. Buka kembali halaman pengajuan.');
@@ -122,13 +195,27 @@ class GuestBookingController extends Controller
         $searched = $input !== null;
         $invalid = $searched && ! preg_match('/^EXT-\d{8}-[A-Z0-9]{6}$/D', $code);
         $booking = $searched && ! $invalid
-            ? Booking::with(['facility', 'invoices:id,booking_id,status'])->where('booking_code', $code)
+            ? Booking::with(['facility', 'invoices:id,booking_id,status', 'payments'])->where('booking_code', $code)
                 ->where('applicant_type', 'external')->whereNull('user_id')->first()
             : null;
+
+        // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
+        if ($booking && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
+            $pendingPayment = $booking->payments()->where('status', 'pending')->latest()->first();
+            if ($pendingPayment && app(\App\Services\Booking\MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
+                $booking = $booking->fresh(['facility', 'invoices:id,booking_id,status']);
+            }
+        }
         $permit = $booking?->documents()->where('document_type', 'surat_izin')->first();
         $permitAvailable = $permit && Storage::disk('local')->exists($permit->file_path);
+        $permitDownloadUrl = ($booking && $booking->status === 'approved' && $permitAvailable)
+            ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.public.permit.download', now()->addDays(7), [
+                'booking' => $booking->id,
+                'document' => $permit->id,
+            ])
+            : null;
 
-        return response()->view('public.guest-track-index', compact('code', 'searched', 'invalid', 'booking', 'permitAvailable'))
+        return response()->view('public.guest-track-index', compact('code', 'searched', 'invalid', 'booking', 'permitAvailable', 'permitDownloadUrl'))
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -189,8 +276,15 @@ class GuestBookingController extends Controller
         $guest = $this->findGuest($token);
         abort_unless($guest->booking->status === 'revision_required', 409);
         $request->session()->put('guest_revision_key', (string) Str::uuid());
+
+        $graha = $guest->booking->facility ?: $this->resolveGrahaFacility();
+        $facilities = ($graha && $graha->status === Facility::STATUS_ACTIVE && $graha->allow_external)
+            ? collect([$graha])
+            : collect();
+
         return view('public.guest-booking', [
-            'facilities' => Facility::query()->active()->whereKey($guest->booking->facility_id)->get(),
+            'graha' => $graha,
+            'facilities' => $facilities,
             'submissionKey' => $request->session()->get('guest_revision_key'),
             'revisionBooking' => $guest->booking->load('guestApplicant'),
             'revisionToken' => $token,
@@ -200,6 +294,11 @@ class GuestBookingController extends Controller
     public function updateRevision(Request $request, string $token, GuestBookingRevisionService $service): RedirectResponse
     {
         $guest = $this->findGuest($token);
+        $graha = $guest->booking->facility ?: $this->resolveGrahaFacility();
+        if (! $request->filled('facility_id') && $graha) {
+            $request->merge(['facility_id' => $graha->id]);
+        }
+
         $data = $request->validate([
             'submission_key' => ['required', 'uuid'],
             'name' => ['required', 'string', 'min:3', 'max:150'],
@@ -219,7 +318,7 @@ class GuestBookingController extends Controller
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
             'terms_accepted' => ['accepted'],
-        ]);
+        ], $this->validationMessages());
         if (! hash_equals((string) $request->session()->get('guest_revision_key'), $data['submission_key'])) {
             abort(419, 'Form revisi telah digunakan. Buka kembali tautan pribadi pengajuan.');
         }
@@ -242,8 +341,27 @@ class GuestBookingController extends Controller
     public function track(string $token): \Illuminate\Http\Response
     {
         $guest = $this->findGuest($token);
-        $booking = $guest->booking->load(['facility', 'documents', 'statusHistories', 'payments', 'invoices.payment']);
+        $booking = $guest->booking;
+
+        // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
+        if (in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
+            $pendingPayment = $booking->payments()->where('status', 'pending')->latest()->first();
+            if ($pendingPayment && app(\App\Services\Booking\MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
+                $booking = $guest->booking->fresh();
+            }
+        }
+
+        $booking = $booking->load(['facility', 'documents', 'statusHistories', 'payments', 'invoices.payment']);
         $invoice = $booking->invoices->first();
+        if ($invoice && $invoice->pdf_path && ! \Illuminate\Support\Facades\Storage::disk('local')->exists($invoice->pdf_path)) {
+            try {
+                $invoice->loadMissing(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment']);
+                $pdf = \App\Support\SimplePdf::renderInvoice(app(\App\Services\Booking\OfficialDocumentDataFactory::class)->invoice($invoice));
+                \Illuminate\Support\Facades\Storage::disk('local')->put($invoice->pdf_path, $pdf);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
         $downloadUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
         $payUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
 
@@ -264,6 +382,19 @@ class GuestBookingController extends Controller
         ]);
     }
 
+    public function downloadPublicPermit(Booking $booking, BookingDocument $document): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        abort_unless($document->booking_id === $booking->id, 404);
+        abort_unless($document->document_type === 'surat_izin', 403);
+        abort_unless($booking->status === 'approved', 403);
+        abort_unless(Storage::disk('local')->exists($document->file_path), 404);
+
+        return response()->download(Storage::disk('local')->path($document->file_path), $document->original_name, [
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
+
     public function preparePayment(string $token, MidtransSnapService $gateway): RedirectResponse
     {
         $guest = $this->findGuest($token);
@@ -275,11 +406,52 @@ class GuestBookingController extends Controller
             && $booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists(), 409);
         $payment = $booking->payments()->whereKey($invoice->payment_id)->where('status', 'pending')->firstOrFail();
         abort_unless((int) $payment->amount === (int) $invoice->total, 409);
+
+        // Jika MIDTRANS_SERVER_KEY belum diisi (lingkungan development lokal)
+        if (! config('services.midtrans.server_key')) {
+            return \Illuminate\Support\Facades\DB::transaction(function () use ($invoice, $payment, $booking) {
+                $payment->update([
+                    'status' => 'paid',
+                    'transaction_id' => 'SIMULATED-' . time(),
+                    'payment_type' => 'bank_transfer_simulation',
+                    'paid_at' => now(),
+                ]);
+                $invoice->update([
+                    'status' => 'paid',
+                    'paid_at' => now(),
+                ]);
+
+                app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus(
+                    $booking,
+                    'approved',
+                    null,
+                    'Pembayaran diverifikasi secara otomatis (Simulasi Pembayaran Lokal).'
+                );
+                $booking->update(['approved_at' => now()]);
+
+                $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
+                $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
+
+                if ($fresh->guestApplicant?->email) {
+                    \Illuminate\Support\Facades\Notification::route('mail', $fresh->guestApplicant->email)->notify(
+                        new \App\Notifications\GuestPaymentConfirmed(
+                            $fresh->booking_code,
+                            $invoice->invoice_number,
+                            (string) $invoice->total,
+                            $permit !== null,
+                        )
+                    );
+                }
+
+                return back()->with('status', 'Pembayaran berhasil diselesaikan (Simulasi Lokal)! Surat Izin telah resmi diterbitkan.');
+            });
+        }
+
         try {
             $gateway->initiate($payment);
         } catch (\Throwable $exception) {
             report($exception);
-            return back()->withErrors(['payment' => 'Tautan pembayaran belum dapat dibuat. Silakan coba lagi beberapa saat.']);
+            return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: ' . $exception->getMessage()]);
         }
 
         return back();

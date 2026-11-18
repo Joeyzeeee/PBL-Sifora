@@ -56,14 +56,23 @@
                                 @elseif($booking->invoices->contains('status', 'issued'))Invoice sudah terbit. Gunakan tautan pribadi dari email PIC untuk melihat PDF dan membayar.
                                 @else Invoice belum terbit. Hubungi BAU untuk meninjau penerbitan tagihan.
                                 @endif
+                                Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
                             @elseif($booking->status === 'approved' && $permitAvailable)
-                                Surat Izin sudah terbit. Unduh PDF melalui tautan lacak pribadi dari email PIC.
-                            @else Untuk melihat dokumen pribadi, gunakan tautan dari email PIC.
+                                Surat Izin resmi telah diterbitkan. Silakan unduh dokumen di bawah ini.
+                            @else
+                                Untuk melihat dokumen pribadi, gunakan tautan dari email PIC. Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
                             @endif
-                            Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
                         </p>
                         @if($booking->status === 'approved' && $permitAvailable)
-                            <a class="sf-button sf-button-primary sf-track-document-action" href="#tautan-pribadi">Minta tautan dokumen</a>
+                            <div class="sf-guest-alert is-success" role="status" style="margin-top: 1rem; margin-bottom: 1rem;">
+                                <strong>Surat Izin Resmi Siap Diunduh</strong>
+                                <p>Pengajuan peminjaman fasilitas Anda telah disetujui dan pembayaran terverifikasi.</p>
+                                @if(!empty($permitDownloadUrl))
+                                    <div style="margin-top: 0.75rem;">
+                                        <a class="sf-button sf-button-primary" href="{{ $permitDownloadUrl }}">Unduh Surat Izin PDF</a>
+                                    </div>
+                                @endif
+                            </div>
                         @endif
                     </section>
                 @else

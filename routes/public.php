@@ -29,9 +29,10 @@ Route::get('/lacak/{token}/revisi', [GuestBookingController::class, 'revisionFor
 Route::post('/lacak/{token}/revisi', [GuestBookingController::class, 'updateRevision'])->middleware('throttle:5,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.revision.update');
 Route::get('/lacak/tagihan/{invoice}', [GuestInvoiceController::class, 'show'])->middleware(['signed', 'throttle:30,1'])->name('guest.invoice.show');
 Route::get('/lacak/tagihan/{invoice}/pdf', [GuestInvoiceController::class, 'download'])->middleware(['signed', 'throttle:20,1'])->name('guest.invoice.download');
-Route::post('/lacak/tagihan/{invoice}/bayar', [GuestInvoiceController::class, 'pay'])->middleware(['signed', 'throttle:3,1'])->name('guest.invoice.pay');
-Route::post('/lacak/{token}/pembayaran', [GuestBookingController::class, 'preparePayment'])->middleware('throttle:3,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.payment.prepare');
+Route::post('/lacak/tagihan/{invoice}/bayar', [GuestInvoiceController::class, 'pay'])->middleware(['signed', 'throttle:15,1'])->name('guest.invoice.pay');
+Route::post('/lacak/{token}/pembayaran', [GuestBookingController::class, 'preparePayment'])->middleware('throttle:15,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.payment.prepare');
 Route::get('/lacak/{token}/dokumen/{document}', [GuestBookingController::class, 'download'])->middleware('throttle:30,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.document.download');
+Route::get('/lacak/dokumen/{booking}/{document}/unduh', [GuestBookingController::class, 'downloadPublicPermit'])->middleware(['signed', 'throttle:30,1'])->name('guest.public.permit.download');
 Route::get('/dokumen/verifikasi/{token}', [\App\Http\Controllers\DocumentVerificationController::class, 'verify'])
     ->middleware('throttle:30,1')
     ->where('token', '[A-Za-z0-9]{32,64}')

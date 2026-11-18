@@ -38,7 +38,7 @@ return [
     'midtrans' => [
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'signature_secret_key' => env('MIDTRANS_SIGNATURE_SECRET_KEY'),
-        'production' => env('MIDTRANS_PRODUCTION', false),
+        'production' => env('MIDTRANS_PRODUCTION', env('MIDTRANS_IS_PRODUCTION', false)),
         'ca_bundle' => env('MIDTRANS_CA_BUNDLE'),
     ],
 ];

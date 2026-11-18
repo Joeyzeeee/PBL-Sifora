@@ -22,6 +22,17 @@ class GuestInvoiceController extends Controller
     public function show(RentalInvoice $invoice): \Illuminate\Http\Response
     {
         $this->guestInvoice($invoice);
+        $this->ensureInvoicePdfExists($invoice);
+
+        // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
+        if (in_array($invoice->booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
+            $pendingPayment = $invoice->booking->payments()->where('status', 'pending')->latest()->first();
+            if ($pendingPayment) {
+                app(\App\Services\Booking\MidtransSnapService::class)->syncPaymentStatus($pendingPayment);
+                $invoice = $invoice->fresh(['booking.facility', 'booking.guestApplicant', 'payment']);
+            }
+        }
+
         $invoice->load(['booking.facility', 'booking.guestApplicant', 'payment']);
         $downloadUrl = URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]);
         $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]);
@@ -33,6 +44,7 @@ class GuestInvoiceController extends Controller
     public function download(RentalInvoice $invoice): BinaryFileResponse
     {
         $this->guestInvoice($invoice);
+        $this->ensureInvoicePdfExists($invoice);
         abort_unless(Storage::disk('local')->exists($invoice->pdf_path), 404);
         return response()->download(Storage::disk('local')->path($invoice->pdf_path), $invoice->invoice_number.'.pdf', [
             'Cache-Control' => 'private, no-store',
@@ -49,6 +61,52 @@ class GuestInvoiceController extends Controller
             && (int) $invoice->payment->amount === (int) $invoice->total, 409);
         abort_unless($invoice->booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()
             && $invoice->booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists(), 409);
+
+        // Jika MIDTRANS_SERVER_KEY belum dikonfigurasi di lokal, simulasikan pembayaran langsung
+        if (! config('services.midtrans.server_key')) {
+            return DB::transaction(function () use ($invoice) {
+                $payment = $invoice->payment;
+                if ($payment) {
+                    $payment->update([
+                        'status' => 'paid',
+                        'transaction_id' => 'SIMULATED-' . time(),
+                        'payment_type' => 'bank_transfer_simulation',
+                        'paid_at' => now(),
+                    ]);
+                }
+
+                $invoice->update([
+                    'status' => 'paid',
+                    'paid_at' => now(),
+                ]);
+
+                $booking = $invoice->booking;
+                app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus(
+                    $booking,
+                    'approved',
+                    null,
+                    'Pembayaran diverifikasi secara otomatis (Simulasi Pembayaran Lokal).'
+                );
+                $booking->update(['approved_at' => now()]);
+
+                $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
+                $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
+
+                if ($fresh->guestApplicant?->email) {
+                    \Illuminate\Support\Facades\Notification::route('mail', $fresh->guestApplicant->email)->notify(
+                        new \App\Notifications\GuestPaymentConfirmed(
+                            $fresh->booking_code,
+                            $invoice->invoice_number,
+                            (string) $invoice->total,
+                            $permit !== null,
+                        )
+                    );
+                }
+
+                return back()->with('status', 'Pembayaran sebesar Rp ' . number_format((float) $invoice->total, 0, ',', '.') . ' berhasil diselesaikan (Simulasi Lokal)! Surat Izin telah resmi diterbitkan.');
+            });
+        }
+
         try {
             $gateway->initiate($invoice->payment);
         } catch (RequestException $exception) {
@@ -59,10 +117,23 @@ class GuestInvoiceController extends Controller
             return back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia. Coba lagi atau hubungi BAU.']);
         } catch (\Throwable $exception) {
             report($exception);
-            return back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia. Coba lagi atau hubungi BAU.']);
+            return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: ' . $exception->getMessage()]);
         }
         $url = $invoice->payment->fresh()->redirect_url;
         return $url ? redirect()->away($url) : back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia.']);
+    }
+
+    private function ensureInvoicePdfExists(RentalInvoice $invoice): void
+    {
+        if ($invoice->pdf_path && ! Storage::disk('local')->exists($invoice->pdf_path)) {
+            try {
+                $invoice->loadMissing(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment']);
+                $pdf = \App\Support\SimplePdf::renderInvoice(app(\App\Services\Booking\OfficialDocumentDataFactory::class)->invoice($invoice));
+                Storage::disk('local')->put($invoice->pdf_path, $pdf);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
     }
 
     public function resend(RentalInvoice $invoice): RedirectResponse
