@@ -181,16 +181,55 @@
             @if($editFacility)
                 <div class="mt-6 grid gap-5 border-t border-outline-variant/50 pt-5 lg:grid-cols-2">
                     <div>
-                        <h3 class="font-bold">Gambar fasilitas</h3>
-                        <p class="mb-3 text-xs text-on-surface-variant">Unggah JPG, PNG, atau WebP hingga 4 MB. Gambar pertama otomatis menjadi utama.</p>
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="font-bold text-on-surface">Kelola Foto Fasilitas</h3>
+                            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-surface-container text-secondary">Semua Format</span>
+                        </div>
+                        <p class="mb-3 text-xs text-on-surface-variant">Unggah JPG, PNG, WebP, GIF, SVG, BMP, atau AVIF hingga 15 MB per foto.</p>
                         <form action="{{ route('admin.fasilitas.images.store', $editFacility) }}" method="POST" enctype="multipart/form-data" class="space-y-3">
                             @csrf
-                            <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required class="block w-full rounded-xl border border-outline-variant p-2 text-sm">
-                            <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="is_primary" value="1">Jadikan gambar utama</label>
-                            <button type="submit" class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary">Unggah Gambar</button>
+                            <input type="file" name="image" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.svg,.bmp,.avif" required class="block w-full rounded-xl border border-outline-variant p-2 text-sm">
+                            <div class="flex items-center justify-between">
+                                <label class="flex items-center gap-2 text-xs font-medium text-on-surface"><input type="checkbox" name="is_primary" value="1">Jadikan foto utama</label>
+                                <button type="submit" class="rounded-xl bg-secondary px-4 py-2 text-xs font-semibold text-on-secondary shadow-xs hover:bg-secondary/90">Unggah Gambar</button>
+                            </div>
                         </form>
                         @if($editFacility->images->isNotEmpty())
-                            <div class="mt-3 flex flex-wrap gap-2">@foreach($editFacility->images as $image)<img src="{{ $image->url() }}" alt="Gambar {{ $editFacility->name }}" class="h-16 w-20 rounded-lg object-cover {{ $image->is_primary ? 'ring-2 ring-secondary' : '' }}">@endforeach</div>
+                            <div class="mt-4 pt-3 border-t border-outline-variant/30">
+                                <span class="text-xs font-bold uppercase tracking-wider text-on-surface-variant block mb-2">Daftar Foto Terpasang ({{ $editFacility->images->count() }}):</span>
+                                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                    @foreach($editFacility->images as $image)
+                                        <div class="relative group rounded-xl overflow-hidden border border-outline-variant/60 bg-surface-container-low shadow-2xs">
+                                            <img src="{{ $image->url() }}" alt="Gambar {{ $editFacility->name }}" class="h-20 w-full object-cover">
+                                            @if($image->is_primary)
+                                                <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-secondary text-on-secondary text-[9px] font-bold shadow-xs">
+                                                    Utama
+                                                </span>
+                                            @endif
+                                            <div class="p-1.5 bg-surface-container-lowest flex items-center justify-between gap-1 border-t border-outline-variant/30">
+                                                @if(! $image->is_primary)
+                                                    <form method="POST" action="{{ route('admin.fasilitas.images.primary', [$editFacility, $image]) }}">
+                                                        @csrf
+                                                        <button type="submit" title="Jadikan foto utama" class="text-[11px] font-semibold text-secondary hover:underline flex items-center gap-0.5">
+                                                            <span class="material-symbols-outlined text-[13px]">star</span>
+                                                            <span>Utama</span>
+                                                        </button>
+                                                    </form>
+                                                @else
+                                                    <span class="text-[10px] text-secondary font-bold">Foto Utama</span>
+                                                @endif
+                                                <form method="POST" action="{{ route('admin.fasilitas.images.destroy', [$editFacility, $image]) }}" onsubmit="return confirm('Hapus foto fasilitas ini?')">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" title="Hapus foto" class="text-rose-600 hover:text-rose-800 p-0.5">
+                                                        <span class="material-symbols-outlined text-[15px]">delete</span>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
                         @endif
                     </div>
                     <div class="rounded-xl border border-outline-variant/60 bg-surface-container-low p-5">

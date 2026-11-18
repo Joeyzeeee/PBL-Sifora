@@ -52,8 +52,57 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->roles->first()?->name;
     }
 
+    public function getLeadershipTitle(): ?string
+    {
+        if (! $this->hasRole('leadership')) {
+            return null;
+        }
+        if (! \Illuminate\Support\Facades\Schema::hasTable('organization_positions')) {
+            return 'Pimpinan Kampus';
+        }
+        $authority = app(\App\Services\Booking\OrganizationApprovalService::class);
+        $w2 = $authority->hasActiveAppointment($this, ['wadir_ii']);
+        $w3 = $authority->hasActiveAppointment($this, ['wadir_iii']);
+
+        if ($w2 && $w3) {
+            return 'Wakil Direktur II & III';
+        }
+        if ($w2) {
+            return 'Wakil Direktur II';
+        }
+        if ($w3) {
+            return 'Wakil Direktur III';
+        }
+        return 'Pimpinan Kampus';
+    }
+
+    public function getStudentPositionTitle(): ?string
+    {
+        if (! $this->hasRole('student')) {
+            return null;
+        }
+        if (! \Illuminate\Support\Facades\Schema::hasTable('organization_positions')) {
+            return null;
+        }
+        $authority = app(\App\Services\Booking\OrganizationApprovalService::class);
+        if ($authority->hasActiveAppointment($this, ['bem_president'])) {
+            return 'Presiden BEM';
+        }
+        if ($authority->hasActiveAppointment($this, ['bem_vice_president'])) {
+            return 'Wakil Presiden BEM';
+        }
+        return null;
+    }
+
     public function getRoleDisplayName(): string
     {
+        if ($this->hasRole('leadership') && ($title = $this->getLeadershipTitle())) {
+            return $title;
+        }
+        if ($this->hasRole('student') && ($pos = $this->getStudentPositionTitle())) {
+            return $pos;
+        }
+
         return match ($this->primaryRole()) {
             'student' => 'Mahasiswa',
             'advisor' => 'Dosen Pembina',

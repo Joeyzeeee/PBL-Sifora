@@ -107,6 +107,103 @@
         </a>
     </div>
 
+    @if($canApproveBem)
+        <!-- Section Otoritas & Persetujuan Presiden BEM -->
+        <div class="rounded-2xl border border-blue-200 bg-surface-container-lowest p-5 shadow-xs flex flex-col gap-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-surface-container-high/60">
+                <div class="flex items-center gap-3">
+                    <span class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center font-bold">
+                        <span class="material-symbols-outlined text-[24px]">how_to_vote</span>
+                    </span>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-base font-bold text-on-surface">Persetujuan BEM</h2>
+                            <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-100 text-blue-800">Presiden BEM</span>
+                        </div>
+                        <p class="text-xs text-on-surface-variant mt-0.5">Penelaahan permohonan fasilitas dari seluruh UKM dan Ormawa sebelum diajukan ke Wakil Direktur III.</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200/60">
+                        {{ $bemPendingCount }} menunggu keputusan
+                    </span>
+                    <a href="{{ route('organization.approvals.index') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary text-on-secondary text-xs font-semibold hover:bg-secondary/90 transition-colors shadow-xs">
+                        <span>Buka Antrean BEM</span>
+                        <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Daftar Pengajuan UKM/Ormawa Tahap BEM -->
+            @if($bemPendingApprovals->isEmpty())
+                <div class="py-6 text-center text-xs text-on-surface-variant">
+                    <span class="material-symbols-outlined text-2xl text-slate-400 block mb-1">task_alt</span>
+                    <p class="font-medium text-slate-700">Tidak ada pengajuan UKM/Ormawa yang menunggu keputusan BEM saat ini.</p>
+                </div>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="border-b border-surface-container-high/60 text-on-surface-variant uppercase text-[10px] tracking-wider font-semibold">
+                                <th class="py-2.5 px-3">Kode / Ormawa</th>
+                                <th class="py-2.5 px-3">Kegiatan &amp; Fasilitas</th>
+                                <th class="py-2.5 px-3">Jadwal</th>
+                                <th class="py-2.5 px-3">Pengaju</th>
+                                <th class="py-2.5 px-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-surface-container-high/40">
+                            @foreach($bemPendingApprovals as $approval)
+                                @php($booking = $approval->booking)
+                                <tr class="hover:bg-surface-container-low/50 transition-colors">
+                                    <td class="py-3 px-3">
+                                        <div class="font-mono font-bold text-secondary">{{ $booking->booking_code }}</div>
+                                        <div class="text-[11px] text-on-surface font-medium mt-0.5">{{ $booking->organization?->name ?? 'Ormawa' }}</div>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <div class="font-semibold text-on-surface">{{ $booking->event_name }}</div>
+                                        <div class="text-[11px] text-on-surface-variant mt-0.5">{{ $booking->facility?->name }}</div>
+                                    </td>
+                                    <td class="py-3 px-3 whitespace-nowrap text-on-surface-variant">
+                                        {{ $booking->start_at?->format('d M Y · H:i') }}
+                                    </td>
+                                    <td class="py-3 px-3 text-on-surface-variant">
+                                        {{ $booking->user?->name }}
+                                    </td>
+                                    <td class="py-3 px-3 text-right">
+                                        <a href="{{ route('approval.review', $approval) }}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-secondary text-on-secondary text-xs font-semibold hover:bg-secondary/90 transition-colors shadow-xs">
+                                            <span>Tinjau Pengajuan</span>
+                                            <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                                        </a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if($bemRecentDecisions->isNotEmpty())
+                <div class="pt-3 border-t border-surface-container-high/60">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">Riwayat Keputusan BEM Terakhir</span>
+                    <div class="mt-2 divide-y divide-surface-container-high/40">
+                        @foreach($bemRecentDecisions as $dec)
+                            <div class="py-2 flex items-center justify-between text-xs">
+                                <div>
+                                    <a href="{{ route('approval.review', $dec) }}" class="font-mono font-bold text-secondary hover:underline">{{ $dec->booking?->booking_code }}</a>
+                                    <span class="text-on-surface ml-1">{{ $dec->booking?->event_name }} ({{ $dec->booking?->organization?->name }})</span>
+                                    <span class="text-[11px] text-on-surface-variant ml-2">{{ $dec->decided_at?->format('d M Y H:i') }}</span>
+                                </div>
+                                <x-admin.status-badge :status="$dec->status" />
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            @endif
+        </div>
+    @endif
+
     <!-- Main Content Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
@@ -249,10 +346,23 @@
 
                 <div class="flex flex-col gap-2">
                     @forelse($catalogShortcuts as $facility)
+                        @php($img = $facility->primaryImageUrl())
                         <a href="{{ route('fasilitas.show', $facility->code) }}" class="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container transition-all flex items-center justify-between group">
-                            <div class="flex flex-col min-w-0">
-                                <span class="text-xs font-bold text-on-surface group-hover:text-secondary transition-colors truncate">{{ $facility->name }}</span>
-                                <span class="text-[11px] text-on-surface-variant truncate">{{ $facility->location ?: 'Politeknik Negeri Malang' }} · Kapasitas {{ number_format($facility->capacity, 0, ',', '.') }}</span>
+                            <div class="flex items-center gap-3 min-w-0">
+                                @if($img)
+                                    <img src="{{ $img }}" alt="{{ $facility->name }}" class="w-10 h-10 rounded-lg object-cover flex-shrink-0" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+                                    <div class="w-10 h-10 rounded-lg bg-surface-container-high text-secondary items-center justify-center flex-shrink-0" style="display: none;">
+                                        <span class="material-symbols-outlined text-[20px]">apartment</span>
+                                    </div>
+                                @else
+                                    <div class="w-10 h-10 rounded-lg bg-surface-container-high text-secondary flex items-center justify-center flex-shrink-0">
+                                        <span class="material-symbols-outlined text-[20px]">apartment</span>
+                                    </div>
+                                @endif
+                                <div class="flex flex-col min-w-0">
+                                    <span class="text-xs font-bold text-on-surface group-hover:text-secondary transition-colors truncate">{{ $facility->name }}</span>
+                                    <span class="text-[11px] text-on-surface-variant truncate">{{ $facility->location ?: 'Politeknik Negeri Malang' }} · Kapasitas {{ number_format($facility->capacity, 0, ',', '.') }}</span>
+                                </div>
                             </div>
                             <span class="material-symbols-outlined text-[16px] text-outline group-hover:text-secondary flex-shrink-0 ml-2">arrow_forward</span>
                         </a>

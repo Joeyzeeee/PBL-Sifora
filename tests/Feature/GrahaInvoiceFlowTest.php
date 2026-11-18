@@ -9,6 +9,7 @@ use App\Models\Booking;
 use App\Models\BookingSession;
 use App\Models\Facility;
 use App\Models\FacilityDailyRate;
+use App\Models\OrganizationPosition;
 use App\Models\RentalInvoice;
 use App\Models\User;
 use App\Services\Booking\GuestBookingService;
@@ -55,6 +56,13 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->bau->assignRole('bau');
         $this->leader = User::factory()->create(['account_status' => 'active']);
         $this->leader->assignRole('leadership');
+        OrganizationPosition::create([
+            'user_id' => $this->leader->id,
+            'position' => 'wadir_ii',
+            'starts_on' => now()->subDay(),
+            'ends_on' => now()->addYear(),
+            'recorded_by' => $this->bau->id,
+        ]);
     }
 
     private function rate(int $amount, ?string $date = null): FacilityDailyRate

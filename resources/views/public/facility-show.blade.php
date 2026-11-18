@@ -34,7 +34,12 @@
             <div class="sf-detail-main">
                 <section class="sf-detail-card sf-detail-gallery" aria-labelledby="facility-heading">
                     <div class="sf-detail-cover">
-                        @if ($primary)<img src="{{ $primary }}" alt="{{ $facility->name }}" onerror="this.remove()">@else<span class="sf-building-placeholder" aria-hidden="true">▦</span>@endif
+                        @if ($primary)
+                            <img src="{{ $primary }}" alt="{{ $facility->name }}" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+                            <span class="sf-building-placeholder" style="display: none;" aria-hidden="true">▦</span>
+                        @else
+                            <span class="sf-building-placeholder" aria-hidden="true">▦</span>
+                        @endif
                         <span class="sf-detail-status"><i></i> Fasilitas aktif</span>
                     </div>
                     @if ($images->count() > 1)<div class="sf-detail-thumbs">@foreach ($images->skip(1)->take(4) as $img)<img src="{{ $img->url() }}" alt="Foto {{ $facility->name }}" loading="lazy" onerror="this.remove()">@endforeach</div>@endif

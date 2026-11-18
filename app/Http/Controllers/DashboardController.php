@@ -62,6 +62,9 @@ class DashboardController extends Controller
             'isLeader' => false,
             'canApproveOrganization' => false,
             'canApproveBem' => false,
+            'bemPendingApprovals' => collect(),
+            'bemPendingCount' => 0,
+            'bemRecentDecisions' => collect(),
             'catalogShortcuts' => collect(),
             'dbError' => false,
         ];
@@ -99,6 +102,32 @@ class DashboardController extends Controller
             $data['canApproveOrganization'] = $authority->hasActiveAppointment($user, ['chair', 'vice_chair']);
             $data['canApproveBem'] = $authority->hasActiveAppointment($user, ['bem_president', 'bem_vice_president']);
 
+            if ($data['canApproveBem']) {
+                $bemPending = BookingApproval::where('role_name', OrganizationApprovalService::BEM)
+                    ->where('status', 'pending')
+                    ->whereNotNull('assigned_at')
+                    ->whereHas('booking', fn ($query) => $query->where('applicant_type', 'organization')
+                        ->whereIn('status', ['submitted', 'under_review']))
+                    ->with(['booking.organization', 'booking.facility', 'booking.user'])
+                    ->latest()
+                    ->get()
+                    ->filter(fn ($approval) => $authority->canReview($approval, $user)
+                        && (int) $approval->document_version === (int) $approval->booking->document_version
+                        && $authority->isCanonical($approval->booking))
+                    ->values();
+
+                $data['bemPendingApprovals'] = $bemPending;
+                $data['bemPendingCount'] = $bemPending->count();
+
+                $data['bemRecentDecisions'] = BookingApproval::where('role_name', OrganizationApprovalService::BEM)
+                    ->where('approver_id', $user->id)
+                    ->whereIn('status', ['approved', 'rejected', 'revision'])
+                    ->with(['booking.facility', 'booking.organization'])
+                    ->latest('decided_at')
+                    ->limit(5)
+                    ->get();
+            }
+
             $data['catalogShortcuts'] = Facility::where('status', 'available')
                 ->limit(3)
                 ->get(['id', 'code', 'name', 'capacity', 'location']);
@@ -117,8 +146,8 @@ class DashboardController extends Controller
             'user' => $user,
             'advisedOrganizations' => collect(),
             'pendingReviewsCount' => 0,
-            'approvedBookingsCount' => 0,
-            'totalBookingsCount' => 0,
+            'approvedThisMonthCount' => 0,
+            'advisedOrganizationsCount' => 0,
             'pendingBookings' => collect(),
             'recentBookings' => collect(),
             'recentDecisions' => collect(),
@@ -127,51 +156,87 @@ class DashboardController extends Controller
         ];
 
         try {
-            $data['canApproveOrganization'] = app(OrganizationApprovalService::class)->hasActiveAppointment($user, ['advisor']);
-            $organizations = Organization::where('advisor_user_id', $user->id)
+            $authority = app(OrganizationApprovalService::class);
+            $data['canApproveOrganization'] = $authority->hasActiveAppointment($user, ['advisor']);
+
+            // Dosen pembina organisasi binaan: cek melalui relasi organisasi (advisor_user_id)
+            // dan penugasan aktif pada organization_positions
+            $assignedOrgIds = collect();
+            if (Schema::hasTable('organization_positions')) {
+                $assignedOrgIds = \App\Models\OrganizationPosition::query()
+                    ->where('user_id', $user->id)
+                    ->where('position', 'advisor')
+                    ->whereNull('revoked_at')
+                    ->whereDate('starts_on', '<=', now()->toDateString())
+                    ->whereDate('ends_on', '>=', now()->toDateString())
+                    ->pluck('organization_id')
+                    ->filter();
+            }
+
+            $organizations = Organization::query()
+                ->where(function ($query) use ($user, $assignedOrgIds) {
+                    $query->where('advisor_user_id', $user->id)
+                        ->orWhereIn('id', $assignedOrgIds);
+                })
+                ->where('is_active', true)
                 ->withCount('members')
+                ->orderBy('name')
                 ->get();
 
             $data['advisedOrganizations'] = $organizations;
+            $data['advisedOrganizationsCount'] = $organizations->count();
             $orgIds = $organizations->pluck('id');
 
             if ($orgIds->isNotEmpty()) {
+                // Antrean persetujuan dosen: maksimal 5 permohonan yang sedang menunggu keputusan
                 $advisorQueue = Booking::whereNotNull('user_id')
                     ->where(function ($query) use ($orgIds) {
-                        $query->whereIn('organization_id', $orgIds)->orWhereIn('partner_organization_id', $orgIds);
+                        $query->whereIn('organization_id', $orgIds)
+                            ->orWhereIn('partner_organization_id', $orgIds);
                     })
                     ->whereIn('status', ['submitted', 'under_review'])
                     ->whereHas('approvals', fn ($approval) => $approval->where('role_name', 'advisor')
                         ->where('status', 'pending')->whereNotNull('assigned_at'));
+
                 $data['pendingReviewsCount'] = (clone $advisorQueue)->count();
 
-                $data['approvedBookingsCount'] = Booking::whereIn('organization_id', $orgIds)
-                    ->whereNotNull('user_id')
-                    ->where('status', 'approved')
-                    ->count();
-
-                $data['totalBookingsCount'] = Booking::whereIn('organization_id', $orgIds)->whereNotNull('user_id')->count();
-
                 $data['pendingBookings'] = (clone $advisorQueue)
-                    ->with(['organization:id,name,abbreviation', 'partnerOrganization:id,name,abbreviation', 'facility:id,code,name,location', 'user:id,name,login_id', 'approvals'])
+                    ->with([
+                        'organization:id,name,abbreviation',
+                        'partnerOrganization:id,name,abbreviation',
+                        'facility:id,code,name,location',
+                        'user:id,name,login_id',
+                        'approvals',
+                    ])
                     ->latest()
-                    ->limit(8)
+                    ->limit(5)
                     ->get();
 
+                // Disetujui Bulan Ini: keputusan dosen yang disetujui pada bulan berjalan
+                $data['approvedThisMonthCount'] = BookingApproval::where('role_name', 'advisor')
+                    ->where('approver_id', $user->id)
+                    ->where('status', 'approved')
+                    ->where('decided_at', '>=', now()->startOfMonth())
+                    ->count();
+
+                // Riwayat Keputusan: daftar ringkas keputusan dosen (maksimal 5)
+                $data['recentDecisions'] = BookingApproval::where('role_name', 'advisor')
+                    ->where('approver_id', $user->id)
+                    ->whereIn('status', ['approved', 'rejected', 'revision'])
+                    ->with(['booking.facility', 'booking.organization'])
+                    ->latest('decided_at')
+                    ->limit(5)
+                    ->get();
+
+                // Variabel kompatibilitas
+                $data['approvedBookingsCount'] = $data['approvedThisMonthCount'];
+                $data['totalBookingsCount'] = Booking::whereIn('organization_id', $orgIds)->whereNotNull('user_id')->count();
                 $data['recentBookings'] = Booking::whereIn('organization_id', $orgIds)
                     ->whereNotNull('user_id')
                     ->with(['organization:id,name,abbreviation', 'facility:id,code,name,location', 'user:id,name'])
                     ->latest()
-                    ->limit(6)
+                    ->limit(5)
                     ->get();
-                $data['recentDecisions'] = BookingApproval::where('role_name', 'advisor')
-                    ->where('approver_id', $user->id)->whereIn('status', ['approved', 'rejected', 'revision'])
-                    ->whereHas('booking', fn ($booking) => $booking->whereNotNull('user_id')
-                        ->where(function ($query) use ($orgIds) {
-                            $query->whereIn('organization_id', $orgIds)->orWhereIn('partner_organization_id', $orgIds);
-                        }))
-                    ->with(['booking.facility', 'booking.organization'])
-                    ->latest('decided_at')->limit(6)->get();
             }
         } catch (QueryException $e) {
             report($e);
@@ -236,67 +301,158 @@ class DashboardController extends Controller
     public function leadership(Request $request): View
     {
         $user = $request->user();
+        $authority = app(OrganizationApprovalService::class);
+        $isWadirII = $authority->hasActiveAppointment($user, ['wadir_ii']);
+        $isWadirIII = $authority->hasActiveAppointment($user, ['wadir_iii']);
+
         $data = [
             'user' => $user,
-            'pendingLeadershipCount' => 0,
-            'decidedCount' => 0,
-            'totalCampusBookings' => 0,
-            'pendingApprovals' => collect(),
-            'recentDecisions' => collect(),
+            'isWadirII' => $isWadirII,
+            'isWadirIII' => $isWadirIII,
+            'isDualRole' => $isWadirII && $isWadirIII,
+            'isUnassigned' => ! $isWadirII && ! $isWadirIII,
+            'canApproveWadirII' => $isWadirII,
+            'canApproveWadirIII' => $isWadirIII,
+            // Wadir II Stats & Data
+            'wadirIIPendingCount' => 0,
+            'wadirIIPendingApprovals' => collect(),
             'pendingGrahaRates' => collect(),
-            'canApproveWadirIII' => false,
-            'canApproveWadirII' => false,
+            'pendingGrahaRatesCount' => 0,
+            'wadirIIApprovedThisMonthCount' => 0,
+            'wadirIIRejectedThisMonthCount' => 0,
+            'wadirIIRecentDecisions' => collect(),
+            // Wadir III Stats & Data
+            'wadirIIIPendingCount' => 0,
+            'wadirIIIPendingApprovals' => collect(),
+            'wadirIIIApprovedThisMonthCount' => 0,
+            'wadirIIIRejectedThisMonthCount' => 0,
+            'wadirIIIRevisionThisMonthCount' => 0,
+            'wadirIIIRecentDecisions' => collect(),
+            'relevantActivities' => collect(),
+            // Legacy compatibility vars
+            'pendingLeadershipCount' => 0,
+            'pendingApprovals' => collect(),
+            'decidedCount' => 0,
+            'rejectedCount' => 0,
+            'recentDecisions' => collect(),
+            'totalCampusBookings' => 0,
             'dbError' => false,
         ];
 
         try {
-            $authority = app(OrganizationApprovalService::class);
-            $data['canApproveWadirIII'] = $authority->hasActiveAppointment($user, ['wadir_iii']);
-            $data['canApproveWadirII'] = $authority->hasActiveAppointment($user, ['wadir_ii']);
             $data['totalCampusBookings'] = Booking::count();
 
-            // Antrean pimpinan mencakup:
-            // 1. Tahap 'leadership' (alur lama / eksternal / mahasiswa personal)
-            // 2. Tahap 'wadir_iii' dan 'wadir_ii' (alur organisasi canonical Fase 4)
-            $leadershipApprovals = BookingApproval::whereIn('role_name', ['leadership', 'wadir_iii', 'wadir_ii'])
-                ->where('status', 'pending')
-                ->whereNotNull('assigned_at')
-                ->whereHas('booking', fn ($booking) => $booking->whereIn('status', ['submitted', 'under_review'])
-                    ->where(function ($query) {
-                        $query->whereNotNull('user_id')->orWhereHas('approvals', fn ($bau) => $bau
-                            ->where('role_name', 'bau')->where('status', 'approved'));
-                    }))
-                ->with(['booking.facility', 'booking.organization', 'booking.user', 'booking.guestApplicant'])
-                ->latest()
-                ->get()
-                // Filter: hanya tampilkan antrean yang bisa diputuskan oleh user ini
-                ->filter(function (BookingApproval $approval) use ($user) {
-                    // Untuk antrean organisasi canonical (wadir_iii/wadir_ii), gunakan OrganizationApprovalService
-                    if (in_array($approval->role_name, ['wadir_iii', 'wadir_ii'], true)) {
-                        return app(OrganizationApprovalService::class)->canReview($approval, $user);
-                    }
-                    // Untuk leadership lama, cukup periksa role
-                    return $user->hasRole('leadership');
-                })
-                ->values();
+            // WADIR II SECTION: Persetujuan Fasilitas & Tarif
+            if ($isWadirII) {
+                // 1. Antrean persetujuan fasilitas untuk Wadir II:
+                // a. Tamu eksternal yang sudah disetujui BAU (tahap 'leadership')
+                // b. Organisasi mahasiswa kanonik yang memerlukan pengesahan Wadir II (tahap 'wadir_ii')
+                $externalWadirII = BookingApproval::where('role_name', 'leadership')
+                    ->where('status', 'pending')
+                    ->whereNotNull('assigned_at')
+                    ->whereHas('booking', fn ($booking) => $booking->where('applicant_type', 'external')
+                        ->whereIn('status', ['submitted', 'under_review'])
+                        ->whereHas('approvals', fn ($bau) => $bau->where('role_name', 'bau')->where('status', 'approved')))
+                    ->with(['booking.facility', 'booking.guestApplicant'])
+                    ->latest()
+                    ->get();
 
-            $data['pendingLeadershipCount'] = $leadershipApprovals->count();
-            $data['pendingApprovals'] = $leadershipApprovals;
+                $orgWadirII = BookingApproval::where('role_name', OrganizationApprovalService::WADIR_II)
+                    ->where('status', 'pending')
+                    ->whereNotNull('assigned_at')
+                    ->whereHas('booking', fn ($booking) => $booking->where('applicant_type', 'organization')
+                        ->whereIn('status', ['submitted', 'under_review']))
+                    ->with(['booking.facility', 'booking.organization', 'booking.user'])
+                    ->latest()
+                    ->get()
+                    ->filter(fn ($approval) => $authority->canReview($approval, $user))
+                    ->values();
 
-            $ownDecisions = BookingApproval::whereIn('role_name', ['leadership', 'wadir_iii', 'wadir_ii'])
-                ->where('approver_id', $user->id)
-                ->whereIn('status', ['approved', 'rejected']);
-            $data['decidedCount'] = (clone $ownDecisions)->where('status', 'approved')
-                ->where('decided_at', '>=', now()->startOfMonth())->count();
-            $data['rejectedCount'] = (clone $ownDecisions)->where('status', 'rejected')
-                ->where('decided_at', '>=', now()->startOfMonth())->count();
-            $data['recentDecisions'] = $ownDecisions->with(['booking.facility', 'booking.organization', 'booking.guestApplicant'])
-                ->latest('decided_at')
-                ->limit(6)
-                ->get();
-            $data['pendingGrahaRates'] = FacilityDailyRate::where('status', 'pending')
-                ->whereHas('facility', fn ($facility) => $facility->where('code', config('sifora.graha_facility_code')))
-                ->with(['facility', 'proposer'])->orderBy('created_at')->get();
+                $wadirIIQueue = $externalWadirII->concat($orgWadirII)->sortByDesc('created_at')->values();
+                $data['wadirIIPendingApprovals'] = $wadirIIQueue;
+                $data['wadirIIPendingCount'] = $wadirIIQueue->count();
+
+                // 2. Tarif Menunggu Pengesahan (hanya untuk Wadir II)
+                $pendingRates = FacilityDailyRate::where('status', 'pending')
+                    ->whereHas('facility', fn ($facility) => $facility->where('code', config('sifora.graha_facility_code')))
+                    ->with(['facility', 'proposer'])
+                    ->orderBy('created_at')
+                    ->get();
+                $data['pendingGrahaRates'] = $pendingRates;
+                $data['pendingGrahaRatesCount'] = $pendingRates->count();
+
+                // 3. Keputusan Wadir II bulan ini
+                $wadirIIDecisions = BookingApproval::whereIn('role_name', ['leadership', OrganizationApprovalService::WADIR_II])
+                    ->where('approver_id', $user->id);
+
+                $data['wadirIIApprovedThisMonthCount'] = (clone $wadirIIDecisions)->where('status', 'approved')
+                    ->where('decided_at', '>=', now()->startOfMonth())->count();
+                $data['wadirIIRejectedThisMonthCount'] = (clone $wadirIIDecisions)->where('status', 'rejected')
+                    ->where('decided_at', '>=', now()->startOfMonth())->count();
+
+                $data['wadirIIRecentDecisions'] = (clone $wadirIIDecisions)
+                    ->whereIn('status', ['approved', 'rejected'])
+                    ->with(['booking.facility', 'booking.organization', 'booking.guestApplicant'])
+                    ->latest('decided_at')
+                    ->limit(5)
+                    ->get();
+            }
+
+            // WADIR III SECTION: Persetujuan Kegiatan Kemahasiswaan
+            if ($isWadirIII) {
+                // 1. Antrean persetujuan organisasi untuk Wadir III:
+                // Hanya pengajuan yang telah disetujui Ketua, Pembina, dan BEM
+                $wadirIIIQueue = BookingApproval::where('role_name', OrganizationApprovalService::WADIR_III)
+                    ->where('status', 'pending')
+                    ->whereNotNull('assigned_at')
+                    ->whereHas('booking', fn ($booking) => $booking->where('applicant_type', 'organization')
+                        ->whereIn('status', ['submitted', 'under_review']))
+                    ->with(['booking.facility', 'booking.organization', 'booking.user'])
+                    ->latest()
+                    ->get()
+                    ->filter(fn ($approval) => $authority->canReview($approval, $user)
+                        && (int) $approval->document_version === (int) $approval->booking->document_version
+                        && $authority->isCanonical($approval->booking))
+                    ->values();
+
+                $data['wadirIIIPendingApprovals'] = $wadirIIIQueue;
+                $data['wadirIIIPendingCount'] = $wadirIIIQueue->count();
+
+                // 2. Keputusan Wadir III bulan ini
+                $wadirIIIDecisions = BookingApproval::where('role_name', OrganizationApprovalService::WADIR_III)
+                    ->where('approver_id', $user->id);
+
+                $data['wadirIIIApprovedThisMonthCount'] = (clone $wadirIIIDecisions)->where('status', 'approved')
+                    ->where('decided_at', '>=', now()->startOfMonth())->count();
+                $data['wadirIIIRejectedThisMonthCount'] = (clone $wadirIIIDecisions)->where('status', 'rejected')
+                    ->where('decided_at', '>=', now()->startOfMonth())->count();
+                $data['wadirIIIRevisionThisMonthCount'] = (clone $wadirIIIDecisions)->where('status', 'revision')
+                    ->where('decided_at', '>=', now()->startOfMonth())->count();
+
+                $data['wadirIIIRecentDecisions'] = (clone $wadirIIIDecisions)
+                    ->whereIn('status', ['approved', 'rejected', 'revision'])
+                    ->with(['booking.facility', 'booking.organization'])
+                    ->latest('decided_at')
+                    ->limit(5)
+                    ->get();
+
+                // 3. Informasi kegiatan organisasi yang relevan
+                $data['relevantActivities'] = Booking::where('applicant_type', 'organization')
+                    ->whereIn('status', ['approved', 'under_review'])
+                    ->with(['organization:id,name,abbreviation', 'facility:id,code,name,location'])
+                    ->latest('start_at')
+                    ->limit(5)
+                    ->get();
+            }
+
+            // Sync legacy variables for backwards compatibility
+            $combinedPending = $data['wadirIIPendingApprovals']->concat($data['wadirIIIPendingApprovals'])->sortByDesc('created_at')->values();
+            $data['pendingApprovals'] = $combinedPending;
+            $data['pendingLeadershipCount'] = $combinedPending->count();
+            $data['decidedCount'] = $data['wadirIIApprovedThisMonthCount'] + $data['wadirIIIApprovedThisMonthCount'];
+            $data['rejectedCount'] = $data['wadirIIRejectedThisMonthCount'] + $data['wadirIIIRejectedThisMonthCount'];
+            $data['recentDecisions'] = $data['wadirIIRecentDecisions']->concat($data['wadirIIIRecentDecisions'])->sortByDesc('decided_at')->take(5);
+
         } catch (QueryException $e) {
             report($e);
             $data['dbError'] = true;
