@@ -75,18 +75,30 @@ class FacilityCatalogController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $facility = Facility::create($this->validatedFacility($request));
+        $data = $this->validatedFacility($request);
+
+        $facility = DB::transaction(function () use ($request, $data): Facility {
+            $facility = Facility::create($data);
+            $this->handleUploadedImages($request, $facility);
+
+            return $facility;
+        });
 
         return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
-            ->with('success', 'Fasilitas berhasil ditambahkan. Anda dapat mengunggah gambar dan mengatur blokir jadwal.');
+            ->with('success', 'Fasilitas dan foto berhasil ditambahkan. Anda dapat memeriksa data dan mengatur blokir jadwal.');
     }
 
     public function update(Request $request, Facility $facility): RedirectResponse
     {
-        $facility->update($this->validatedFacility($request, $facility));
+        $data = $this->validatedFacility($request, $facility);
+
+        DB::transaction(function () use ($request, $facility, $data): void {
+            $facility->update($data);
+            $this->handleUploadedImages($request, $facility);
+        });
 
         return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
-            ->with('success', 'Data fasilitas berhasil diperbarui.');
+            ->with('success', 'Data fasilitas dan foto berhasil diperbarui.');
     }
 
     public function destroy(Request $request, Facility $facility): RedirectResponse
@@ -142,8 +154,12 @@ class FacilityCatalogController extends Controller
     public function uploadImage(Request $request, Facility $facility): RedirectResponse
     {
         $request->validate([
-            'image' => ['required', 'image', 'mimes:jpeg,png,webp', 'max:4096'],
+            'image' => ['required', 'file', 'mimes:jpeg,jpg,png,webp,gif,svg,bmp,avif,heic,heif,ico,tiff,tif', 'max:15360'],
             'is_primary' => ['nullable', 'boolean'],
+        ], [
+            'image.required' => 'Pilih berkas gambar terlebih dahulu.',
+            'image.mimes' => 'Format berkas harus berupa gambar (JPG, PNG, WebP, GIF, SVG, BMP, AVIF).',
+            'image.max' => 'Ukuran gambar maksimal 15 MB.',
         ]);
 
         $path = $request->file('image')->store('facilities', 'public');
@@ -162,6 +178,37 @@ class FacilityCatalogController extends Controller
 
         return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
             ->with('success', 'Gambar fasilitas berhasil diunggah.');
+    }
+
+    public function destroyImage(Facility $facility, FacilityImage $image): RedirectResponse
+    {
+        abort_unless($image->facility_id === $facility->id, 404);
+
+        DB::transaction(function () use ($facility, $image): void {
+            $wasPrimary = $image->is_primary;
+            Storage::disk('public')->delete($image->image_path);
+            $image->delete();
+
+            if ($wasPrimary) {
+                $facility->images()->first()?->update(['is_primary' => true]);
+            }
+        });
+
+        return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
+            ->with('success', 'Gambar fasilitas berhasil dihapus.');
+    }
+
+    public function setPrimaryImage(Facility $facility, FacilityImage $image): RedirectResponse
+    {
+        abort_unless($image->facility_id === $facility->id, 404);
+
+        DB::transaction(function () use ($facility, $image): void {
+            $facility->images()->update(['is_primary' => false]);
+            $image->update(['is_primary' => true]);
+        });
+
+        return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
+            ->with('success', 'Gambar utama fasilitas berhasil diperbarui.');
     }
 
     public function storeBlock(Request $request, Facility $facility, MaintenanceSchedulingService $schedulingService): RedirectResponse
@@ -256,7 +303,22 @@ class FacilityCatalogController extends Controller
             'terms' => ['nullable', 'string', 'max:5000'],
             'handover_minutes' => ['nullable', 'integer', 'min:0', 'max:240'],
             'maintenance_duration_minutes' => ['nullable', 'integer', 'min:15', 'max:1440'],
+            'image' => ['nullable', 'file', 'mimes:jpeg,jpg,png,webp,gif,svg,bmp,avif,heic,heif,ico,tiff,tif', 'max:15360'],
+            'images' => ['nullable', 'array'],
+            'images.*' => ['file', 'mimes:jpeg,jpg,png,webp,gif,svg,bmp,avif,heic,heif,ico,tiff,tif', 'max:15360'],
+            'is_primary' => ['nullable', 'boolean'],
+        ], [
+            'facility_category_id.required' => 'Kategori fasilitas wajib dipilih.',
+            'code.required' => 'Kode fasilitas wajib diisi.',
+            'name.required' => 'Nama fasilitas wajib diisi.',
+            'capacity.required' => 'Kapasitas orang wajib diisi.',
+            'image.mimes' => 'Format berkas harus berupa gambar (JPG, PNG, WebP, GIF, SVG, BMP, AVIF).',
+            'image.max' => 'Ukuran berkas gambar maksimal 15 MB.',
+            'images.*.mimes' => 'Setiap berkas harus berupa gambar (JPG, PNG, WebP, GIF, SVG, BMP, AVIF).',
+            'images.*.max' => 'Ukuran setiap gambar maksimal 15 MB.',
         ]);
+
+        unset($data['image'], $data['images'], $data['is_primary']);
 
         $data['code'] = strtoupper($data['code']);
         $data['allow_external'] = $request->boolean('allow_external');
@@ -288,5 +350,39 @@ class FacilityCatalogController extends Controller
         }
 
         return $data;
+    }
+
+    protected function handleUploadedImages(Request $request, Facility $facility): void
+    {
+        $files = [];
+        if ($request->hasFile('images')) {
+            $uploaded = $request->file('images');
+            $files = is_array($uploaded) ? $uploaded : [$uploaded];
+        } elseif ($request->hasFile('image')) {
+            $files = [$request->file('image')];
+        }
+
+        $files = array_filter($files, fn ($file) => $file && $file->isValid());
+
+        if (empty($files)) {
+            return;
+        }
+
+        $hasPrimary = $facility->images()->where('is_primary', true)->exists();
+
+        foreach ($files as $index => $file) {
+            $path = $file->store('facilities', 'public');
+            $isPrimary = (! $hasPrimary && $index === 0) || $request->boolean('is_primary');
+            if ($isPrimary) {
+                $facility->images()->update(['is_primary' => false]);
+                $hasPrimary = true;
+            }
+
+            FacilityImage::create([
+                'facility_id' => $facility->id,
+                'image_path' => $path,
+                'is_primary' => $isPrimary,
+            ]);
+        }
     }
 }

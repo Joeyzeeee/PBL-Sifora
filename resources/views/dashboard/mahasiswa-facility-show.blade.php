@@ -66,7 +66,8 @@
             <section class="sf-detail-card sf-detail-gallery" aria-labelledby="facility-heading">
                 <div class="sf-detail-cover">
                     @if ($primary)
-                        <img src="{{ $primary }}" alt="{{ $facility->name }}" onerror="this.remove()">
+                        <img src="{{ $primary }}" alt="{{ $facility->name }}" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+                        <span class="sf-building-placeholder" style="display: none;" aria-hidden="true">▦</span>
                     @else
                         <span class="sf-building-placeholder" aria-hidden="true">▦</span>
                     @endif

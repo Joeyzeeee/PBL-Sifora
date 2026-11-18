@@ -20,3 +20,12 @@ Route::post('/approvals/{approval}/process', [ApprovalController::class, 'proces
 Route::post('/midtrans/webhook', [PaymentWebhookController::class, 'handle']);
 
 Route::get('surat-izin/{id?}', fn () => redirect()->route('guest.track.index'))->name('surat-izin.show');
+
+// Fallback penyajian berkas publik storage
+Route::get('/storage/{path}', function (string $path) {
+    if (! \Illuminate\Support\Facades\Storage::disk('public')->exists($path)) {
+        abort(404);
+    }
+    return \Illuminate\Support\Facades\Storage::disk('public')->response($path);
+})->where('path', '.*')->name('storage.local');
+

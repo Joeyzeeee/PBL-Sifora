@@ -64,34 +64,11 @@
                 @if($authUser?->hasRole('student'))
                     @include('dashboard.partials.student-navigation')
                 @elseif($authUser?->hasRole('advisor'))
-                    @php
-                        $navAdvisorCanApprove = app(\App\Services\Booking\OrganizationApprovalService::class)->hasActiveAppointment($authUser, ['advisor']);
-                    @endphp
-                    <a href="{{ route('advisor.dashboard') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('advisor.dashboard') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">fact_check</span>
-                        <span>Antrean Binaan</span>
-                    </a>
-                    @if($navAdvisorCanApprove)
-                    <a href="{{ route('organization.approvals.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('organization.approvals.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">assignment_turned_in</span>
-                        <span>Antrean Persetujuan</span>
-                    </a>
-                    @endif
-                    <a href="{{ route('fasilitas.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('fasilitas.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">apartment</span>
-                        <span>Katalog Fasilitas</span>
-                    </a>
+                    @include('dashboard.partials.advisor-navigation')
                 @elseif($authUser?->hasRole('bau'))
                     @include('dashboard.partials.bau-navigation')
                 @elseif($authUser?->hasRole('leadership'))
-                    <a href="{{ route('leadership.dashboard') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('leadership.dashboard') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">verified_user</span>
-                        <span>Antrean Pimpinan</span>
-                    </a>
-                    <a href="{{ route('fasilitas.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('fasilitas.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">apartment</span>
-                        <span>Katalog Fasilitas</span>
-                    </a>
+                    @include('dashboard.partials.leadership-navigation')
                 @elseif($authUser?->hasRole('external'))
                     <a href="{{ route('mitra.home') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('mitra.home') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">handshake</span>

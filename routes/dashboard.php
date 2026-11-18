@@ -78,6 +78,8 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
         Route::post('/pengajuan/{booking}/pulihkan-invoice', [\App\Http\Controllers\GuestInvoiceController::class, 'recover'])->name('admin.invoices.recover');
         Route::post('/tagihan/{invoice}/void', [\App\Http\Controllers\GuestInvoiceController::class, 'void'])->name('admin.invoices.void');
         Route::post('/fasilitas/{facility}/gambar', [FacilityCatalogController::class, 'uploadImage'])->name('admin.fasilitas.images.store');
+        Route::delete('/fasilitas/{facility}/gambar/{image}', [FacilityCatalogController::class, 'destroyImage'])->name('admin.fasilitas.images.destroy');
+        Route::post('/fasilitas/{facility}/gambar/{image}/utama', [FacilityCatalogController::class, 'setPrimaryImage'])->name('admin.fasilitas.images.primary');
         Route::post('/fasilitas/{facility}/blokir', [FacilityCatalogController::class, 'storeBlock'])->name('admin.fasilitas.blocks.store');
         Route::post('/fasilitas/{facility}/blokir/{block}/lepas', [FacilityCatalogController::class, 'releaseBlock'])->name('admin.fasilitas.blocks.release');
         Route::get('/maintenance', [SiforaController::class, 'adminMaintenance'])->name('admin.maintenance');

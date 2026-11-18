@@ -39,6 +39,14 @@ class GrahaRateController extends Controller
 
     public function decide(Request $request, FacilityDailyRate $rate): RedirectResponse
     {
+        $user = $request->user();
+        $authority = app(\App\Services\Booking\OrganizationApprovalService::class);
+        abort_unless(
+            $authority->hasActiveAppointment($user, ['wadir_ii']),
+            403,
+            'Hanya Wakil Direktur II dengan penugasan aktif yang berwenang mengesahkan tarif harian Graha.'
+        );
+
         $data = $request->validate([
             'decision' => ['required', Rule::in(['approved', 'rejected'])],
             'note' => ['nullable', 'string', 'max:1000'],

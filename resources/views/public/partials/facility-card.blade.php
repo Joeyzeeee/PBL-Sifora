@@ -6,7 +6,8 @@
 <article class="sf-catalog-card">
     <a class="sf-catalog-card-image" href="{{ $detailUrl }}" aria-label="Lihat detail {{ $facility->name }}">
         @if ($imageUrl)
-            <img src="{{ $imageUrl }}" alt="{{ $facility->name }}" loading="lazy" onerror="this.remove()">
+            <img src="{{ $imageUrl }}" alt="{{ $facility->name }}" loading="lazy" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+            <span class="sf-building-placeholder" style="display: none;" aria-hidden="true">▦</span>
         @else
             <span class="sf-building-placeholder" aria-hidden="true">▦</span>
         @endif

@@ -96,6 +96,12 @@ class ApprovalController extends Controller
             if (!$user->hasRole($roleName)) {
                 return response()->json(['message' => "Akses ditolak. Membutuhkan role {$roleName}."], 403);
             }
+            if ($roleName === 'leadership') {
+                $authority = app(\App\Services\Booking\OrganizationApprovalService::class);
+                if ($authority->hasActiveAppointment($user, ['wadir_iii']) && ! $authority->hasActiveAppointment($user, ['wadir_ii'])) {
+                    return response()->json(['message' => 'Akses ditolak. Persetujuan fasilitas dan sewa merupakan kewenangan Wakil Direktur II.'], 403);
+                }
+            }
         } else {
             return response()->json(['message' => 'Role approval tidak dikenali.'], 403);
         }
