@@ -62,39 +62,7 @@
 
             <nav class="px-3 space-y-1">
                 @if($authUser?->hasRole('student'))
-                    @php
-                        $orgSvc = app(\App\Services\Booking\OrganizationApprovalService::class);
-                        $navCanApproveOrg = $orgSvc->hasActiveAppointment($authUser, ['chair', 'vice_chair']);
-                        $navCanApproveBem = $orgSvc->hasActiveAppointment($authUser, ['bem_president', 'bem_vice_president']);
-                    @endphp
-                    <a href="{{ route('mahasiswa.dashboard') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('mahasiswa.dashboard') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">grid_view</span>
-                        <span>Dashboard</span>
-                    </a>
-                    <a href="{{ route('fasilitas.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('fasilitas.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">apartment</span>
-                        <span>Katalog Fasilitas</span>
-                    </a>
-                    <a href="{{ route('peminjaman.create') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('peminjaman.create') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">add_circle</span>
-                        <span>Buat Pengajuan</span>
-                    </a>
-                    <a href="{{ route('peminjaman.track') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('peminjaman.track') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">receipt_long</span>
-                        <span>Pengajuan Saya</span>
-                    </a>
-                    @if($navCanApproveOrg)
-                    <a href="{{ route('organization.approvals.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('organization.approvals.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">verified_user</span>
-                        <span>Persetujuan Organisasi</span>
-                    </a>
-                    @endif
-                    @if($navCanApproveBem)
-                    <a href="{{ route('organization.approvals.index') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('organization.approvals.*') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
-                        <span class="material-symbols-outlined text-[20px]">how_to_vote</span>
-                        <span>Persetujuan BEM</span>
-                    </a>
-                    @endif
+                    @include('dashboard.partials.student-navigation')
                 @elseif($authUser?->hasRole('advisor'))
                     @php
                         $navAdvisorCanApprove = app(\App\Services\Booking\OrganizationApprovalService::class)->hasActiveAppointment($authUser, ['advisor']);
@@ -145,12 +113,12 @@
                 <span class="text-[10px] font-bold uppercase tracking-wider text-outline px-2">Dukungan</span>
             </div>
             <nav class="px-3 space-y-1">
-                <a href="{{ route('home') }}" class="flex items-center gap-3 px-3 py-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface text-label-md transition-all">
-                    <span class="material-symbols-outlined text-[20px]">public</span>
+                <a href="{{ route('home') }}" class="sf-student-nav-link text-slate-600 hover:bg-slate-100 hover:text-slate-900 border-l-4 border-transparent flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-all">
+                    <span class="material-symbols-outlined text-[20px] text-slate-400">public</span>
                     <span>Halaman Publik</span>
                 </a>
-                <a href="{{ route('password.change') }}" class="flex items-center gap-3 px-3 py-2 rounded-xl text-on-surface-variant hover:bg-surface-container hover:text-on-surface text-label-md transition-all">
-                    <span class="material-symbols-outlined text-[20px]">lock_reset</span>
+                <a href="{{ route('password.change') }}" class="sf-student-nav-link flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition-all {{ request()->routeIs('password.change') ? 'is-active bg-[#EFF6FF] text-[#1D4ED8] font-semibold border-l-4 border-[#2563EB]' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium border-l-4 border-transparent' }}" @if(request()->routeIs('password.change')) aria-current="page" @endif>
+                    <span class="material-symbols-outlined text-[20px] {{ request()->routeIs('password.change') ? 'text-[#2563EB]' : 'text-slate-400' }}">lock_reset</span>
                     <span>Ganti Kata Sandi</span>
                 </a>
             </nav>
