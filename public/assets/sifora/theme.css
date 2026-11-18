@@ -178,6 +178,22 @@ header.fixed nav a:not([aria-current="page"]):hover{background:#f1f2fd}
   .sf-desktop-only{display:none!important}
 }
 
+/* ---------- Navigasi Mahasiswa Minimalis ---------- */
+.sf-student-nav-link{
+  display:flex!important; align-items:center; gap:12px; min-height:44px!important;
+  padding:0 12px!important; border-radius:12px; color:#5a5c7c;
+  font-size:13.5px; font-weight:550; border-left:4px solid transparent;
+  transition:background-color .18s ease,color .18s ease,border-color .18s ease;
+}
+.sf-student-nav-link:hover{background:#f1f5f9;color:#1e293b}
+.sf-student-nav-link.is-active{
+  background:#eff6ff!important; color:#1d4ed8!important; font-weight:650!important;
+  border-left-color:#2563eb!important; box-shadow:none!important;
+}
+.sf-student-nav-link .material-symbols-outlined{font-size:20px;color:#8b8dab;transition:color .18s ease}
+.sf-student-nav-link:hover .material-symbols-outlined{color:#1e293b}
+.sf-student-nav-link.is-active .material-symbols-outlined{color:#2563eb!important}
+
 /* ---------- Navigasi BAU terstruktur ---------- */
 .sf-bau-nav-link{
   display:flex!important; align-items:center; gap:12px; min-height:44px!important;
@@ -232,3 +248,18 @@ header.fixed nav a:not([aria-current="page"]):hover{background:#f1f2fd}
 .sf-bau-submenu>a.is-active .sf-bau-step{border-color:#c7d2fe;color:#4338ca;background:#fff}
 .sf-bau-submenu-compact>a>.material-symbols-outlined{font-size:18px;color:#777994}
 .sf-bau-submenu-compact>a.is-active>.material-symbols-outlined{color:#4f46e5}
+
+/* ---------- Student Catalog Grid (No External Filter) ---------- */
+.sf-filter-grid.sf-no-external {
+  grid-template-columns: repeat(3, 1fr) !important;
+}
+@media (max-width: 1050px) {
+  .sf-filter-grid.sf-no-external {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+@media (max-width: 700px) {
+  .sf-filter-grid.sf-no-external {
+    grid-template-columns: 1fr !important;
+  }
+}

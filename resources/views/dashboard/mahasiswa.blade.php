@@ -1,185 +1,181 @@
 @extends('layouts.dashboard')
 
-@section('title', 'Dashboard Mahasiswa - SIFORA Polinema')
-@section('breadcrumb', 'Dashboard Mahasiswa')
+@section('title', 'Dashboard - SIFORA Polinema')
+@section('breadcrumb', 'Dashboard')
 
 @section('content')
 <div class="flex flex-col gap-6">
 
-    <!-- Header Section -->
-    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-surface-container-high/60">
-        <div class="flex flex-col gap-1.5">
-            <div class="flex flex-wrap items-center gap-2">
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold">
-                    <span class="material-symbols-outlined text-[14px]">school</span>
-                    <span>Mahasiswa Aktif</span>
-                </span>
-                @if($isLeader)
-                    <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-xs font-semibold" title="Hak ketua/penanggung jawab ormawa aktif">
-                        <span class="material-symbols-outlined text-[14px]">verified</span>
-                        <span>Ketua / Penanggung Jawab Ormawa</span>
-                    </span>
-                @endif
-                <span class="text-xs text-on-surface-variant">• NIM: <strong class="text-on-surface">{{ $user->login_id }}</strong></span>
-            </div>
-            <h1 class="text-2xl font-bold tracking-tight text-on-surface">Pusat Layanan Peminjaman Sarpras</h1>
-            <p class="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
-                Pantau proses verifikasi reservasi gedung, surat izin kegiatan, dan status ormawa Anda secara transparan.
-            </p>
+    <!-- Header Section (Minimalis & Konsisten dengan Admin BAU) -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-surface-container-high/60">
+        <div>
+            <h1 class="text-2xl font-bold tracking-tight text-on-surface">Dashboard</h1>
+            <p class="mt-1 text-xs sm:text-sm text-on-surface-variant">Ringkasan pengajuan dan aktivitas Anda.</p>
         </div>
 
-        <div class="flex items-center gap-2.5 flex-shrink-0">
-            <a href="{{ route('fasilitas.index') }}" class="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl border border-outline-variant/60 bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container transition-all shadow-sm">
-                <span class="material-symbols-outlined text-[18px]">search</span>
-                <span>Katalog Fasilitas</span>
-            </a>
-            <a href="{{ route('peminjaman.create') }}" class="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-secondary text-on-secondary text-xs font-semibold hover:bg-secondary-container transition-all shadow-sm">
-                <span class="material-symbols-outlined text-[18px]">add_circle</span>
+        <div class="flex items-center gap-3">
+            <a href="{{ route('peminjaman.create') }}" class="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-secondary text-on-secondary text-xs sm:text-sm font-semibold hover:opacity-90 transition-all shadow-sm">
+                <span class="material-symbols-outlined text-[18px]">add</span>
                 <span>Buat Pengajuan</span>
             </a>
-            <a href="{{ route('student.organization-drafts.index') }}" class="inline-flex items-center h-10 rounded-xl border border-outline-variant/60 bg-surface-container-lowest px-4 text-xs font-semibold text-on-surface hover:bg-surface-container">Draf Mandat Organisasi</a>
         </div>
     </div>
 
     @if($canApproveOrganization || $canApproveBem)
-        <div class="flex flex-wrap gap-3">
-            @if($canApproveOrganization)<a href="{{ route('organization.approvals.index') }}" class="rounded-xl border border-secondary/40 bg-surface-container-lowest px-4 py-2.5 text-sm font-semibold text-secondary">Persetujuan Organisasi</a>@endif
-            @if($canApproveBem)<a href="{{ route('organization.approvals.index') }}" class="rounded-xl border border-secondary/40 bg-surface-container-lowest px-4 py-2.5 text-sm font-semibold text-secondary">Persetujuan BEM</a>@endif
-        </div>
-    @endif
-    @if($dbError)
-        <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-3">
-            <span class="material-symbols-outlined text-[20px] text-amber-600">cloud_off</span>
-            <span>Koneksi ringkasan data sedang lambat. Beberapa indikator mungkin menampilkan data sementara.</span>
+        <!-- Banner Otoritas Pejabat Mahasiswa -->
+        <div class="rounded-xl border border-secondary/20 bg-secondary/5 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex items-center gap-2.5 text-on-surface">
+                <span class="material-symbols-outlined text-secondary text-[20px]">verified_user</span>
+                <span>Anda memiliki mandat aktif untuk meninjau persetujuan kegiatan organisasi / BEM.</span>
+            </div>
+            <div class="flex items-center gap-2">
+                @if($canApproveOrganization)
+                    <a href="{{ route('organization.approvals.index') }}" class="rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-on-secondary hover:opacity-90">Persetujuan Organisasi &rarr;</a>
+                @endif
+                @if($canApproveBem)
+                    <a href="{{ route('organization.approvals.index') }}" class="rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-on-secondary hover:opacity-90">Persetujuan BEM &rarr;</a>
+                @endif
+            </div>
         </div>
     @endif
 
-    <!-- 4 Real KPI Metric Cards -->
+    @if($dbError)
+        <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-3">
+            <span class="material-symbols-outlined text-[20px] text-amber-600">cloud_off</span>
+            <span>Koneksi data operasional sedang lambat. Silakan muat ulang halaman.</span>
+        </div>
+    @endif
+
+    <!-- 4 Kartu Statistik Utama (Gaya Konsisten dengan Admin BAU) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- Metric 1: Aktif -->
-        <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3">
+        <!-- 1. Pengajuan Aktif -->
+        <a href="{{ route('peminjaman.track') }}" class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3 hover:border-secondary/40 transition-colors group">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Pengajuan Aktif</span>
-                <span class="w-8 h-8 rounded-xl bg-secondary-fixed/50 flex items-center justify-center text-secondary">
-                    <span class="material-symbols-outlined text-[18px]">pending_actions</span>
+                <span class="w-9 h-9 rounded-xl bg-secondary-fixed/50 flex items-center justify-center text-secondary group-hover:bg-secondary group-hover:text-on-secondary transition-colors">
+                    <span class="material-symbols-outlined text-[20px]">assignment</span>
                 </span>
             </div>
-            <div class="flex items-baseline justify-between">
+            <div class="flex items-baseline justify-between mt-1">
                 <div class="text-3xl font-extrabold tracking-tight text-on-surface leading-none">{{ $activeBookingsCount }}</div>
-                <span class="text-[11px] font-medium text-secondary bg-surface-container px-2 py-0.5 rounded-lg">Proses</span>
+                <span class="text-[11px] font-medium text-secondary bg-surface-container px-2 py-0.5 rounded-lg">Dalam Proses</span>
             </div>
-        </div>
+        </a>
 
-        <!-- Metric 2: Menunggu Review -->
-        <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3">
+        <!-- 2. Menunggu Persetujuan -->
+        <a href="{{ route('peminjaman.track') }}" class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3 hover:border-amber-300 transition-colors group">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Menunggu Review</span>
-                <span class="w-8 h-8 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600">
-                    <span class="material-symbols-outlined text-[18px]">hourglass_top</span>
+                <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Menunggu Persetujuan</span>
+                <span class="w-9 h-9 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600 group-hover:bg-amber-500 group-hover:text-white transition-colors">
+                    <span class="material-symbols-outlined text-[20px]">hourglass_top</span>
                 </span>
             </div>
-            <div class="flex items-baseline justify-between">
-                <div class="text-3xl font-extrabold tracking-tight text-on-surface leading-none">{{ $underReviewCount }}</div>
-                <span class="text-[11px] text-on-surface-variant">Tahap Verifikasi</span>
+            <div class="flex items-baseline justify-between mt-1">
+                <div class="text-3xl font-extrabold tracking-tight text-amber-600 leading-none">{{ $underReviewCount }}</div>
+                <span class="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-lg">Tahap Review</span>
             </div>
-        </div>
+        </a>
 
-        <!-- Metric 3: Disetujui -->
-        <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3">
+        <!-- 3. Izin Terbit -->
+        <a href="{{ route('peminjaman.track') }}" class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3 hover:border-emerald-300 transition-colors group">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Izin Terbit</span>
-                <span class="w-8 h-8 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600">
-                    <span class="material-symbols-outlined text-[18px]">verified</span>
+                <span class="w-9 h-9 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-600 group-hover:bg-emerald-500 group-hover:text-white transition-colors">
+                    <span class="material-symbols-outlined text-[20px]">verified</span>
                 </span>
             </div>
-            <div class="flex items-baseline justify-between">
+            <div class="flex items-baseline justify-between mt-1">
                 <div class="text-3xl font-extrabold tracking-tight text-emerald-600 leading-none">{{ $approvedCount }}</div>
-                <span class="text-[11px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg font-medium">Siap Digunakan</span>
+                <span class="text-[11px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-lg">Siap Digunakan</span>
             </div>
-        </div>
+        </a>
 
-        <!-- Metric 4: Revisi -->
-        <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3">
+        <!-- 4. Perlu Revisi -->
+        <a href="{{ route('peminjaman.track') }}" class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-sm flex flex-col justify-between gap-3 hover:border-rose-300 transition-colors group">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Perlu Revisi</span>
-                <span class="w-8 h-8 rounded-xl bg-rose-500/10 flex items-center justify-center text-rose-600">
-                    <span class="material-symbols-outlined text-[18px]">edit_note</span>
+                <span class="w-9 h-9 rounded-xl bg-rose-500/10 flex items-center justify-center text-rose-600 group-hover:bg-rose-500 group-hover:text-white transition-colors">
+                    <span class="material-symbols-outlined text-[20px]">edit_note</span>
                 </span>
             </div>
-            <div class="flex items-baseline justify-between">
-                <div class="text-3xl font-extrabold tracking-tight text-rose-600 leading-none">{{ $revisionCount }}</div>
-                <span class="text-[11px] text-rose-700 bg-rose-50 px-2 py-0.5 rounded-lg font-medium">Tindakan Diperlukan</span>
+            <div class="flex items-baseline justify-between mt-1">
+                <div class="text-3xl font-extrabold tracking-tight {{ $revisionCount > 0 ? 'text-rose-600' : 'text-slate-600' }} leading-none">{{ $revisionCount }}</div>
+                <span class="text-[11px] font-medium {{ $revisionCount > 0 ? 'text-rose-800 bg-rose-50 border border-rose-200/60' : 'text-slate-600 bg-slate-100' }} px-2 py-0.5 rounded-lg">
+                    {{ $revisionCount > 0 ? 'Tindakan Diperlukan' : 'Tertangani' }}
+                </span>
             </div>
-        </div>
+        </a>
     </div>
 
-    <!-- Main Grid: Recent Bookings & Organizations -->
+    <!-- Main Content Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
-        <!-- Column 1 & 2: Recent Bookings Table -->
+        <!-- Kolom Kiri (2 Kolom): Pengajuan Terbaru -->
         <div class="lg:col-span-2 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col gap-4">
             <div class="flex items-center justify-between border-b border-surface-container-high/60 pb-3">
                 <div class="flex items-center gap-2">
                     <span class="material-symbols-outlined text-[20px] text-secondary">history</span>
-                    <h2 class="text-base font-bold text-on-surface">Riwayat & Status Pengajuan Saya</h2>
+                    <h2 class="text-base font-bold text-on-surface">Pengajuan Terbaru</h2>
                 </div>
-                <a href="{{ route('peminjaman.track') }}" class="text-xs font-semibold text-secondary hover:underline">Lihat Semua</a>
+                <a href="{{ route('peminjaman.track') }}" class="text-xs font-semibold text-secondary hover:underline flex items-center gap-1">
+                    <span>Lihat Semua</span>
+                    <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                </a>
             </div>
 
             @if($recentBookings->isEmpty())
-                <!-- Empty State -->
-                <div class="py-12 px-4 flex flex-col items-center justify-center text-center gap-3">
-                    <div class="w-12 h-12 rounded-2xl bg-surface-container text-on-surface-variant flex items-center justify-center">
-                        <span class="material-symbols-outlined text-[28px]">calendar_today</span>
+                <!-- Empty State Ringkas & Minimalis -->
+                <div class="py-10 px-4 flex flex-col items-center justify-center text-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-surface-container text-on-surface-variant flex items-center justify-center">
+                        <span class="material-symbols-outlined text-[22px]">calendar_today</span>
                     </div>
-                    <div class="flex flex-col gap-1 max-w-sm">
+                    <div>
                         <h3 class="text-sm font-bold text-on-surface">Belum Ada Pengajuan Peminjaman</h3>
-                        <p class="text-xs text-on-surface-variant">Anda belum pernah mengajukan reservasi sarana atau prasarana kampus. Klik tombol di bawah untuk memulai.</p>
+                        <p class="text-xs text-on-surface-variant mt-0.5">Anda belum memiliki permohonan reservasi sarana atau prasarana kampus.</p>
                     </div>
-                    <a href="{{ route('peminjaman.create') }}" class="mt-2 inline-flex items-center gap-2 h-9 px-4 rounded-xl bg-secondary text-on-secondary text-xs font-semibold shadow hover:bg-secondary-container transition-all">
-                        <span class="material-symbols-outlined text-[16px]">add</span>
-                        <span>Buat Pengajuan Sekarang</span>
-                    </a>
+                    <div class="mt-2">
+                        <a href="{{ route('peminjaman.create') }}" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-secondary text-on-secondary text-xs font-semibold hover:opacity-90 transition-all shadow-sm">
+                            <span class="material-symbols-outlined text-[16px]">add</span>
+                            <span>Mulai Pengajuan</span>
+                        </a>
+                    </div>
                 </div>
             @else
-                <!-- Bookings Table -->
+                <!-- Tabel Pengajuan Terbaru Ringkas -->
                 <div class="overflow-x-auto">
                     <table class="w-full text-left border-collapse text-xs">
                         <thead>
-                            <tr class="border-b border-surface-container-high/60 text-on-surface-variant font-semibold">
-                                <th class="py-2.5 px-3">Kode Booking</th>
-                                <th class="py-2.5 px-3">Fasilitas / Ruang</th>
+                            <tr class="border-b border-surface-container-high/60 text-on-surface-variant uppercase text-[10px] tracking-wider font-semibold">
+                                <th class="py-2.5 px-3">Kode &amp; Tanggal</th>
                                 <th class="py-2.5 px-3">Kegiatan</th>
-                                <th class="py-2.5 px-3">Jadwal</th>
+                                <th class="py-2.5 px-3">Fasilitas</th>
                                 <th class="py-2.5 px-3">Status</th>
+                                <th class="py-2.5 px-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-surface-container-high/40">
                             @foreach($recentBookings as $booking)
                                 <tr class="hover:bg-surface-container-low/50 transition-colors">
-                                    <td class="py-3 px-3 font-mono font-semibold text-secondary">{{ $booking->booking_code }}</td>
                                     <td class="py-3 px-3">
-                                        <div class="font-bold text-on-surface">{{ $booking->facility?->name ?? 'Fasilitas Kampus' }}</div>
-                                        <div class="text-[11px] text-on-surface-variant">{{ $booking->facility?->location ?? 'Polinema' }}</div>
+                                        <div class="font-mono font-bold text-secondary">{{ $booking->booking_code }}</div>
+                                        <div class="text-[11px] text-outline mt-0.5">{{ $booking->created_at?->format('d M Y') }}</div>
                                     </td>
-                                    <td class="py-3 px-3 font-medium text-on-surface">{{ $booking->event_name }}</td>
-                                    <td class="py-3 px-3 text-[11px] text-on-surface-variant">
-                                        {{ $booking->start_at?->translatedFormat('d M Y, H:i') }}
+                                    <td class="py-3 px-3 max-w-[200px]">
+                                        <div class="font-semibold text-on-surface truncate" title="{{ $booking->event_name }}">{{ $booking->event_name }}</div>
+                                        <div class="text-[11px] text-on-surface-variant truncate">{{ $booking->organization?->name ?? 'Peminjaman Pribadi' }}</div>
                                     </td>
                                     <td class="py-3 px-3">
-                                        @php
-                                            $statusClasses = match($booking->status) {
-                                                'approved' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
-                                                'rejected' => 'bg-rose-50 text-rose-700 border-rose-200',
-                                                'under_review' => 'bg-amber-50 text-amber-700 border-amber-200',
-                                                'submitted' => 'bg-blue-50 text-blue-700 border-blue-200',
-                                                'revision_requested' => 'bg-purple-50 text-purple-700 border-purple-200',
-                                                default => 'bg-slate-50 text-slate-700 border-slate-200'
-                                            };
-                                        @endphp
-                                        <span class="inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border {{ $statusClasses }}">
-                                            {{ str_replace('_', ' ', $booking->status) }}
-                                        </span>
+                                        <div class="font-semibold text-on-surface">{{ $booking->facility?->name ?? 'Fasilitas Kampus' }}</div>
+                                        <div class="text-[11px] text-on-surface-variant">{{ $booking->start_at?->format('d M Y · H:i') }}</div>
+                                    </td>
+                                    <td class="py-3 px-3">
+                                        <x-admin.status-badge :status="$booking->status" />
+                                    </td>
+                                    <td class="py-3 px-3 text-right">
+                                        <a href="{{ route('peminjaman.track') }}" class="inline-flex items-center gap-1 text-xs font-semibold text-secondary hover:underline">
+                                            <span>Detail</span>
+                                            <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                                        </a>
                                     </td>
                                 </tr>
                             @endforeach
@@ -189,60 +185,83 @@
             @endif
         </div>
 
-        <!-- Column 3: Ormawa & Shortcuts -->
+        <!-- Kolom Kanan (1 Kolom): Organisasi & Fasilitas Populer -->
         <div class="flex flex-col gap-6">
 
-            <!-- Organization Card -->
+            <!-- Card Keanggotaan Organisasi -->
             <div class="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col gap-3">
-                <div class="flex items-center gap-2 border-b border-surface-container-high/60 pb-3">
-                    <span class="material-symbols-outlined text-[20px] text-secondary">groups</span>
-                    <h2 class="text-base font-bold text-on-surface">Keanggotaan Ormawa</h2>
+                <div class="flex items-center justify-between border-b border-surface-container-high/60 pb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[20px] text-secondary">groups</span>
+                        <h2 class="text-base font-bold text-on-surface">Keanggotaan Organisasi</h2>
+                    </div>
                 </div>
 
                 @if($memberships->isEmpty())
                     <div class="py-6 text-center text-xs text-on-surface-variant flex flex-col items-center gap-2">
                         <span class="material-symbols-outlined text-[24px] text-outline">group_off</span>
-                        <span>Anda belum terhubung dengan Ormawa atau UKM terdaftar di sistem Sarpras.</span>
+                        <p class="leading-relaxed">Belum terdaftar dalam kepengurusan Ormawa/UKM.</p>
+                        <p class="text-[11px] text-outline">Pengajuan mandiri mahasiswa tetap dapat dilakukan secara bebas biaya.</p>
                     </div>
                 @else
                     <div class="flex flex-col gap-2">
                         @foreach($memberships as $member)
-                            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/40 flex items-center justify-between">
-                                <div class="flex flex-col">
-                                    <span class="text-xs font-bold text-on-surface">{{ $member->organization?->name }}</span>
-                                    <span class="text-[11px] text-secondary font-medium">Jabatan: {{ $member->position ?? 'Anggota' }}</span>
+                            <div class="p-3 rounded-xl bg-surface-container-low border border-outline-variant/40 flex items-center justify-between gap-2">
+                                <div class="flex flex-col min-w-0">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span class="text-xs font-bold text-on-surface truncate">{{ $member->organization?->name }}</span>
+                                        @if(in_array(strtolower($member->position ?? ''), ['ketua', 'penanggung jawab', 'pj'], true))
+                                            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                                Ketua / Penanggung Jawab Ormawa
+                                            </span>
+                                        @endif
+                                    </div>
+                                    <span class="text-[11px] text-secondary font-medium mt-0.5">Jabatan: {{ ucfirst($member->position ?? 'Anggota') }}</span>
                                 </div>
-                                <span class="material-symbols-outlined text-[18px] text-emerald-600" title="Keanggotaan Aktif">check_circle</span>
+                                <span class="material-symbols-outlined text-[18px] text-emerald-600 flex-shrink-0" title="Keanggotaan Aktif">check_circle</span>
                             </div>
                         @endforeach
+                    </div>
+
+                    <!-- Akses Draf Mandat Organisasi -->
+                    <div class="pt-3 border-t border-outline-variant/40 flex items-center justify-between text-xs">
+                        <span class="text-on-surface-variant">Draf tersimpan: <strong>{{ $draftsCount ?? 0 }}</strong></span>
+                        <a href="{{ route('student.organization-drafts.index') }}" class="font-semibold text-secondary hover:underline flex items-center gap-1">
+                            <span>Buka Draf Mandat</span>
+                            <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                        </a>
                     </div>
                 @endif
             </div>
 
-            <!-- Facility Catalog Shortcuts -->
+            <!-- Card Fasilitas Populer (Maksimal 3) -->
             <div class="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col gap-3">
                 <div class="flex items-center justify-between border-b border-surface-container-high/60 pb-3">
                     <div class="flex items-center gap-2">
                         <span class="material-symbols-outlined text-[20px] text-secondary">apartment</span>
-                        <h2 class="text-base font-bold text-on-surface">Fasilitas Populer</h2>
+                        <h2 class="text-base font-bold text-on-surface">Fasilitas Kampus</h2>
                     </div>
-                    <a href="{{ route('fasilitas.index') }}" class="text-xs font-semibold text-secondary hover:underline">Semua</a>
+                    <a href="{{ route('fasilitas.index') }}" class="text-xs font-semibold text-secondary hover:underline flex items-center gap-1">
+                        <span>Katalog</span>
+                        <span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+                    </a>
                 </div>
 
                 <div class="flex flex-col gap-2">
                     @forelse($catalogShortcuts as $facility)
-                        <a href="{{ route('fasilitas.show', $facility->code) }}" class="p-2.5 rounded-xl bg-surface-container-low/60 hover:bg-surface-container transition-all flex items-center justify-between group">
-                            <div class="flex flex-col">
-                                <span class="text-xs font-bold text-on-surface group-hover:text-secondary transition-colors">{{ $facility->name }}</span>
-                                <span class="text-[11px] text-on-surface-variant">{{ $facility->location }} • Kapasitas {{ $facility->capacity }} orang</span>
+                        <a href="{{ route('fasilitas.show', $facility->code) }}" class="p-2.5 rounded-xl bg-surface-container-low hover:bg-surface-container transition-all flex items-center justify-between group">
+                            <div class="flex flex-col min-w-0">
+                                <span class="text-xs font-bold text-on-surface group-hover:text-secondary transition-colors truncate">{{ $facility->name }}</span>
+                                <span class="text-[11px] text-on-surface-variant truncate">{{ $facility->location ?: 'Politeknik Negeri Malang' }} · Kapasitas {{ number_format($facility->capacity, 0, ',', '.') }}</span>
                             </div>
-                            <span class="material-symbols-outlined text-[16px] text-outline group-hover:text-secondary">arrow_forward</span>
+                            <span class="material-symbols-outlined text-[16px] text-outline group-hover:text-secondary flex-shrink-0 ml-2">arrow_forward</span>
                         </a>
                     @empty
                         <span class="text-xs text-on-surface-variant text-center py-4">Data katalog fasilitas siap dijelajahi.</span>
                     @endforelse
                 </div>
             </div>
+
         </div>
     </div>
 </div>

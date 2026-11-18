@@ -76,17 +76,21 @@ class DashboardController extends Controller
                 ->count();
 
             $data['approvedCount'] = Booking::where('user_id', $user->id)
-                ->where('status', 'approved')
+                ->whereIn('status', ['approved', 'completed'])
                 ->count();
 
             $data['revisionCount'] = Booking::where('user_id', $user->id)
-                ->where('status', 'revision_requested')
+                ->whereIn('status', ['revision_required', 'revision_requested'])
+                ->count();
+
+            $data['draftsCount'] = Booking::where('user_id', $user->id)
+                ->where('status', 'draft')
                 ->count();
 
             $data['recentBookings'] = Booking::where('user_id', $user->id)
                 ->with(['facility:id,code,name,location', 'organization:id,name,abbreviation'])
-                ->latest()
-                ->limit(6)
+                ->latest('created_at')
+                ->limit(5)
                 ->get();
 
             $data['memberships'] = $user->activeMemberships()->with('organization')->get();
@@ -96,7 +100,7 @@ class DashboardController extends Controller
             $data['canApproveBem'] = $authority->hasActiveAppointment($user, ['bem_president', 'bem_vice_president']);
 
             $data['catalogShortcuts'] = Facility::where('status', 'available')
-                ->limit(4)
+                ->limit(3)
                 ->get(['id', 'code', 'name', 'capacity', 'location']);
         } catch (QueryException $e) {
             report($e);

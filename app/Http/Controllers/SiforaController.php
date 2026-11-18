@@ -95,6 +95,10 @@ class SiforaController
 
     public function fasilitasIndex(): View
     {
+        if (auth()->check() && auth()->user()->hasRole('student')) {
+            return view('dashboard.mahasiswa-katalog');
+        }
+
         return view('sifora.katalog');
     }
 
@@ -120,7 +124,7 @@ class SiforaController
         $day ??= Carbon::now();
         $busy = FacilityAvailability::busyRanges($model, $day);
 
-        return view('public.facility-show', [
+        $data = [
             'facility' => $model,
             'window' => $window,
             'windowErrors' => $errors,
@@ -128,7 +132,13 @@ class SiforaController
             'day' => $day,
             'busy' => $busy,
             'dailySlots' => FacilityAvailability::dailySlots($model, $day, $busy),
-        ]);
+        ];
+
+        if (auth()->check() && auth()->user()->hasRole('student')) {
+            return view('dashboard.mahasiswa-facility-show', $data);
+        }
+
+        return view('public.facility-show', $data);
     }
 
     public function peminjamanCreate(): View

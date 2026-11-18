@@ -171,8 +171,8 @@ class DashboardTest extends AuthTestCase
 
         $response->assertStatus(200);
         $response->assertSee('Petugas BAU Pusat');
-        $response->assertSee('Pusat Kendali Operasional Sarana');
-        $response->assertSee('Admin Sarpras & BAU');
+        $response->assertSee('Dashboard');
+        $response->assertSee('Admin Sarpras (BAU)');
     }
 
     public function test_leadership_dashboard_renders_approvals_queue(): void

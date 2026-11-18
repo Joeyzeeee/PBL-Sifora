@@ -161,6 +161,60 @@ abstract class AuthTestCase extends TestCase
             });
         }
 
+        // 8a. facility_blocks
+        if (! Schema::hasTable('facility_blocks')) {
+            Schema::create('facility_blocks', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->uuid('facility_id');
+                $table->string('reason')->nullable();
+                $table->timestamp('start_at');
+                $table->timestamp('end_at');
+                $table->string('status', 30)->default('active');
+                $table->boolean('is_active')->default(true);
+                $table->timestamp('released_at')->nullable();
+                $table->timestamps();
+            });
+        }
+
+        // 8b. facility_daily_rates
+        if (! Schema::hasTable('facility_daily_rates')) {
+            Schema::create('facility_daily_rates', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->uuid('facility_id');
+                $table->decimal('rate', 15, 2)->default(0);
+                $table->string('status', 30)->default('approved');
+                $table->date('effective_date')->nullable();
+                $table->timestamps();
+            });
+        }
+
+        // 8c. maintenance_tasks
+        if (! Schema::hasTable('maintenance_tasks')) {
+            Schema::create('maintenance_tasks', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->uuid('facility_id');
+                $table->string('task_code')->nullable();
+                $table->string('title')->nullable();
+                $table->string('status', 30)->default('scheduled');
+                $table->boolean('safety_hold')->default(false);
+                $table->timestamp('scheduled_start_at')->nullable();
+                $table->timestamp('scheduled_end_at')->nullable();
+                $table->timestamp('handover_start_at')->nullable();
+                $table->timestamps();
+            });
+        }
+
+        // 8d. facility_images
+        if (! Schema::hasTable('facility_images')) {
+            Schema::create('facility_images', function (Blueprint $table) {
+                $table->uuid('id')->primary();
+                $table->uuid('facility_id');
+                $table->string('image_path');
+                $table->boolean('is_primary')->default(false);
+                $table->timestamps();
+            });
+        }
+
         // 9. Spatie permissions tables
         if (! Schema::hasTable('permissions')) {
             Schema::create('permissions', function (Blueprint $table) {

@@ -42,6 +42,18 @@ class FacilityCatalog extends Component
     #[Url(as: 'eksternal', except: false)]
     public bool $external = false;
 
+    public bool $showExternalOption = true;
+
+    public function mount(bool $showExternalOption = true): void
+    {
+        if (auth()->check() && auth()->user()->hasRole('student')) {
+            $this->showExternalOption = false;
+            $this->external = false;
+        } else {
+            $this->showExternalOption = $showExternalOption;
+        }
+    }
+
     public function updated(): void
     {
         $this->resetPage();
@@ -49,7 +61,8 @@ class FacilityCatalog extends Component
 
     public function resetFilters(): void
     {
-        $this->reset(['search', 'category', 'minCapacity', 'date', 'startTime', 'endTime', 'external']);
+        $this->reset(['search', 'category', 'minCapacity', 'date', 'startTime', 'endTime']);
+        $this->external = false;
         $this->resetPage();
     }
 
@@ -112,6 +125,8 @@ class FacilityCatalog extends Component
             'window' => $window,
             'loadError' => $loadError,
             'capacityOptions' => Facility::CAPACITY_OPTIONS,
+            'showExternalOption' => $this->showExternalOption,
+            'isStudent' => auth()->check() && auth()->user()->hasRole('student'),
             'detailQuery' => $window ? array_filter([
                 'tanggal' => $this->date, 'mulai' => $this->startTime, 'selesai' => $this->endTime,
             ]) : [],

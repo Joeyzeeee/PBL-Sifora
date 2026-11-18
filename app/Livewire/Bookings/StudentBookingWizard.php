@@ -78,7 +78,15 @@ class StudentBookingWizard extends Component
             $this->additional_dates_input = $draft->sessions->skip(1)->map(fn ($session) => $session->start_at->format('Y-m-d'))->implode(', ');
         } else {
             $facility = request()->query('facility', request()->query('fasilitas'));
-            $this->facility_id = Facility::whereKey($facility)->orWhere('code', $facility)->value('id') ?? '';
+            if ($facility) {
+                $facilityQuery = Facility::query();
+                if (Str::isUuid($facility)) {
+                    $facilityQuery->whereKey($facility);
+                } else {
+                    $facilityQuery->where('code', $facility);
+                }
+                $this->facility_id = $facilityQuery->value('id') ?? '';
+            }
             if (request()->query('type') === 'organization') {
                 $organizationId = OrganizationMember::where('user_id', auth()->id())->where('is_active', true)
                     ->whereHas('organization', fn ($query) => $query->where('is_active', true))->value('organization_id');
