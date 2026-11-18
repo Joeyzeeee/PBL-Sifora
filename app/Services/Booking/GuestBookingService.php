@@ -35,7 +35,7 @@ class GuestBookingService
                 // dan keputusan reviewer melihat kondisi jadwal yang konsisten.
                 $facility = Facility::whereKey($data['facility_id'])->lockForUpdate()->firstOrFail();
                 if ($facility->status !== Facility::STATUS_ACTIVE || ! $facility->allow_external
-                    || $facility->code !== config('sifora.graha_facility_code')) {
+                    || ! $facility->isGraha()) {
                     throw ValidationException::withMessages(['facility_id' => 'Fasilitas tidak tersedia untuk pihak eksternal.']);
                 }
                 if ($data['participant_count'] > $facility->capacity) {

@@ -32,7 +32,7 @@ class GuestBookingRevisionService
                     throw ValidationException::withMessages(['revision' => 'Pengajuan ini tidak sedang menunggu revisi.']);
                 }
                 $facility = Facility::whereKey($booking->facility_id)->lockForUpdate()->firstOrFail();
-                if ($facility->code !== config('sifora.graha_facility_code') || ! $facility->allow_external
+                if (! $facility->isGraha() || ! $facility->allow_external
                     || $facility->status !== Facility::STATUS_ACTIVE) {
                     throw ValidationException::withMessages(['facility_id' => 'Graha tidak tersedia untuk pengajuan eksternal.']);
                 }

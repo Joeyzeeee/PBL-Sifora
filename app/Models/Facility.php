@@ -131,4 +131,13 @@ class Facility extends Model
 
         return 'Rp '.number_format((float) $this->rental_price, 0, ',', '.');
     }
+
+    /** Menentukan apakah fasilitas ini adalah gedung Graha. */
+    public function isGraha(): bool
+    {
+        $grahaCode = (string) (config('sifora.graha_facility_code') ?: 'GRH-01');
+
+        return strtoupper($this->code) === strtoupper($grahaCode)
+            || stripos($this->name, 'graha') !== false;
+    }
 }

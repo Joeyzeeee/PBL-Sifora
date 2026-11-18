@@ -22,8 +22,8 @@ class GuestPaymentConfirmed extends Notification
             ->line('Invoice: '.$this->invoiceNumber)
             ->line('Total dibayar: Rp'.number_format((float) $this->amount, 0, ',', '.'))
             ->line($this->permitIssued
-                ? 'Surat Izin telah diterbitkan. Unduh melalui tautan lacak pribadi dari email pengajuan. Jika tautan hilang, minta tautan baru di halaman Lacak.'
-                : 'Surat Izin belum tersedia. Status penerbitannya dapat diperiksa di halaman lacak.')
-            ->action('Lacak dan akses dokumen', route('guest.track.index', ['kode' => $this->bookingCode]).'#tautan-pribadi');
+                ? 'Surat Izin telah resmi diterbitkan. Anda dapat langsung mengunduhnya melalui tautan di bawah ini.'
+                : 'Surat Izin sedang diproses. Status penerbitannya dapat diperiksa di halaman lacak.')
+            ->action('Unduh Surat Izin & Dokumen', route('guest.track.index', ['kode' => $this->bookingCode]));
     }
 }

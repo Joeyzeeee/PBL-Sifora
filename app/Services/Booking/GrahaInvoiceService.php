@@ -78,6 +78,16 @@ class GrahaInvoiceService
             'pdf_path' => "private/invoices/{$booking->id}/invoice-{$booking->booking_code}.pdf",
         ]);
 
+        try {
+            if (! \Illuminate\Support\Facades\Storage::disk('local')->exists($invoice->pdf_path)) {
+                $invoice->loadMissing(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment']);
+                $pdf = \App\Support\SimplePdf::renderInvoice(app(\App\Services\Booking\OfficialDocumentDataFactory::class)->invoice($invoice));
+                \Illuminate\Support\Facades\Storage::disk('local')->put($invoice->pdf_path, $pdf);
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
         $invoiceId = $invoice->id;
         DB::afterCommit(function () use ($invoiceId): void {
             try {

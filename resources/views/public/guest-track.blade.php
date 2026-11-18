@@ -5,6 +5,7 @@
 @section('content')
 <div class="sf-public-shell">@include('public.partials.header', ['active'=>'lacak'])
 <main class="sf-guest-main">
+    @if(session('status'))<div class="sf-guest-alert is-success" role="status">{{ session('status') }}</div>@endif
     @if(request()->boolean('revised'))<div class="sf-guest-alert is-success" role="status">Revisi berhasil dikirim. BAU akan memeriksa kembali pengajuan Anda.</div>@endif
     @if(request()->boolean('submitted'))<div class="sf-guest-alert is-success"><strong>Pengajuan berhasil dikirim. PDF Form Permohonan sudah terbit.</strong><p>Kode lacak Anda: <strong>{{ $booking->booking_code }}</strong>. Kode ini juga dikirim ke email PIC. Simpan tautan pribadi halaman ini untuk PDF dan pembayaran.</p>@if($application = $booking->documents->firstWhere('document_type', 'application_form'))<a class="sf-button sf-button-primary" href="{{ route('guest.document.download', ['token' => $token, 'document' => $application]) }}">Unduh PDF Form Permohonan</a>@endif</div>@endif
     <div class="sf-guest-heading"><span class="sf-section-label">Kode lacak pengajuan</span><h1>{{ $booking->booking_code }}</h1><p>{{ $booking->event_name }} · <a href="{{ route('guest.track.index', ['kode' => $booking->booking_code]) }}">Cek status melalui halaman Lacak</a></p></div>
@@ -16,7 +17,7 @@
         @if($booking->status === 'approved' && $permit)
             <div class="sf-guest-alert is-success"><strong>Surat Izin telah terbit.</strong><p>Dokumen persetujuan peminjaman Anda siap diunduh.</p><a class="sf-button sf-button-primary" href="{{ route('guest.document.download', ['token' => $token, 'document' => $permit]) }}">Unduh Surat Izin PDF</a></div>
         @endif
-        <h2>Dokumen</h2><ul class="sf-guest-documents">@foreach($booking->documents->whereIn('document_type', ['application_form','surat_izin']) as $document)<li><span>{{ $document->document_type === 'application_form' ? 'Form Permohonan' : 'Surat Izin' }}</span><a href="{{ route('guest.document.download', ['token'=>$token,'document'=>$document]) }}">Unduh PDF</a></li>@endforeach</ul>
+        <h2>Dokumen</h2><ul class="sf-guest-documents">@foreach($booking->documents->whereIn('document_type', ['application_form','surat_izin']) as $document)<li><span>{{ $document->document_type === 'application_form' ? 'Form Permohonan' : 'Surat Izin' }}</span><a href="{{ route('guest.document.download', ['token'=>$token,'document'=>$document]) }}">Unduh PDF</a></li>@endforeach @if($invoice && $downloadUrl)<li><span>Tagihan / Invoice Graha ({{ $invoice->invoice_number }})</span><a href="{{ $downloadUrl }}">Unduh PDF</a></li>@endif</ul>
         <h2>Riwayat status</h2><ol class="sf-guest-history">@foreach($booking->statusHistories as $item)<li><time>{{ $item->created_at?->format('d M Y H:i') }}</time> {{ $item->note }}</li>@endforeach</ol>
     </div>
 </main>@include('public.partials.footer')</div>
