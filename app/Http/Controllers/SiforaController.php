@@ -93,9 +93,13 @@ class SiforaController
         return view('sifora.dashboard-mahasiswa');
     }
 
-    public function fasilitasIndex(): View
+    public function fasilitasIndex(): View|RedirectResponse
     {
-        if (auth()->check() && auth()->user()->hasRole('student')) {
+        if (auth()->check() && auth()->user()->hasRole('advisor')) {
+            return redirect()->route('facility.approvals.index');
+        }
+
+        if (auth()->check() && auth()->user()->hasAnyRole(['student', 'leadership'])) {
             return view('dashboard.mahasiswa-katalog');
         }
 
@@ -104,6 +108,10 @@ class SiforaController
 
     public function fasilitasShow(Request $request, ?string $facility = null): View|RedirectResponse
     {
+        if (auth()->check() && auth()->user()->hasRole('advisor')) {
+            return redirect()->route('facility.approvals.index');
+        }
+
         if ($facility === null) {
             return redirect()->route('fasilitas.index');
         }
@@ -134,7 +142,7 @@ class SiforaController
             'dailySlots' => FacilityAvailability::dailySlots($model, $day, $busy),
         ];
 
-        if (auth()->check() && auth()->user()->hasRole('student')) {
+        if (auth()->check() && auth()->user()->hasAnyRole(['student', 'leadership'])) {
             return view('dashboard.mahasiswa-facility-show', $data);
         }
 

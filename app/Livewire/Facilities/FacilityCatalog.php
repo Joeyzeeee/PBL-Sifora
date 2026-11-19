@@ -46,7 +46,7 @@ class FacilityCatalog extends Component
 
     public function mount(bool $showExternalOption = true): void
     {
-        if (auth()->check() && auth()->user()->hasRole('student')) {
+        if (auth()->check() && auth()->user()->hasAnyRole(['student', 'advisor', 'leadership'])) {
             $this->showExternalOption = false;
             $this->external = false;
         } else {
@@ -126,7 +126,7 @@ class FacilityCatalog extends Component
             'loadError' => $loadError,
             'capacityOptions' => Facility::CAPACITY_OPTIONS,
             'showExternalOption' => $this->showExternalOption,
-            'isStudent' => auth()->check() && auth()->user()->hasRole('student'),
+            'isStudent' => auth()->check() && auth()->user()->hasAnyRole(['student', 'advisor', 'leadership']),
             'detailQuery' => $window ? array_filter([
                 'tanggal' => $this->date, 'mulai' => $this->startTime, 'selesai' => $this->endTime,
             ]) : [],

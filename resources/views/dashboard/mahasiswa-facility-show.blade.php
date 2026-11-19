@@ -33,7 +33,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-surface-container-high/60">
         <div>
             <nav class="flex items-center gap-2 text-xs text-on-surface-variant mb-1">
-                <a href="{{ route('mahasiswa.dashboard') }}" class="hover:text-secondary hover:underline">Dashboard</a>
+                <a href="{{ route('dashboard') }}" class="hover:text-secondary hover:underline">Dashboard</a>
                 <span>›</span>
                 <a href="{{ route('fasilitas.index') }}" class="hover:text-secondary hover:underline">Katalog Fasilitas</a>
                 <span>›</span>

@@ -114,10 +114,10 @@
     </div>
 
     <!-- 3 Grafik Dashboard (Native SVG, Responsive, Zero CDN Dependency) -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 min-w-0">
 
         <!-- Grafik A: Tren Pengajuan (Internal vs Eksternal) -->
-        <div class="lg:col-span-2 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+        <div class="xl:col-span-7 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4 min-w-0 overflow-hidden">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-surface-container-high/60 pb-3">
                 <div>
                     <h2 class="text-sm font-bold text-on-surface">Tren Pengajuan Peminjaman</h2>
@@ -191,7 +191,7 @@
         </div>
 
         <!-- Grafik B: Distribusi Status Pengajuan -->
-        <div class="bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4">
+        <div class="xl:col-span-5 bg-surface-container-lowest border border-outline-variant/40 rounded-2xl p-5 shadow-sm flex flex-col justify-between gap-4 min-w-0 overflow-hidden">
             <div class="border-b border-surface-container-high/60 pb-3">
                 <h2 class="text-sm font-bold text-on-surface">Status Pengajuan</h2>
                 <p class="text-xs text-on-surface-variant">Proporsi status berkas dalam periode terpilih.</p>
@@ -203,9 +203,9 @@
                     <p class="text-xs">Tidak ada data status berkas.</p>
                 </div>
             @else
-                <!-- Donut Chart SVG -->
-                <div class="flex flex-col sm:flex-row items-center justify-around gap-4 py-2">
-                    <div class="relative w-32 h-32 flex-shrink-0">
+                <!-- Donut Chart SVG & Legend -->
+                <div class="flex flex-col sm:flex-row items-center justify-center sm:justify-around gap-4 sm:gap-6 py-2 my-auto w-full min-w-0">
+                    <div class="relative w-28 h-28 sm:w-32 sm:h-32 flex-shrink-0">
                         <svg viewBox="0 0 100 100" class="w-full h-full -rotate-90 transform">
                             @php
                                 $cumulative = 0;
@@ -229,14 +229,14 @@
                     </div>
 
                     <!-- Legend & Persentase -->
-                    <div class="flex flex-col gap-2 w-full text-xs">
+                    <div class="flex flex-col gap-2 w-full min-w-0 text-xs">
                         @foreach($statusChart['items'] as $item)
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="flex items-center gap-1.5 truncate">
+                            <div class="flex items-center justify-between gap-2 min-w-0">
+                                <span class="flex items-center gap-2 min-w-0 truncate" title="{{ $item['label'] }}">
                                     <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color: {{ $item['color'] }}"></span>
-                                    <span class="text-on-surface-variant truncate">{{ $item['label'] }}</span>
+                                    <span class="text-on-surface-variant truncate text-xs">{{ $item['label'] }}</span>
                                 </span>
-                                <span class="font-bold text-on-surface flex-shrink-0">{{ $item['count'] }} ({{ $item['pct'] }}%)</span>
+                                <span class="font-bold text-on-surface flex-shrink-0 text-xs whitespace-nowrap ml-auto pl-1">{{ $item['count'] }} ({{ $item['pct'] }}%)</span>
                             </div>
                         @endforeach
                     </div>

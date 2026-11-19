@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('assets/sifora/auth.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/auth.css') }}?v=1.2">
 </head>
 <body class="sf-auth-page">
     <a href="#auth-content" class="sf-auth-skip">Lewati ke formulir masuk</a>
@@ -37,12 +37,7 @@
 
                 <div class="sf-auth-art" aria-hidden="true">
                     <span class="sf-auth-orb one"></span><span class="sf-auth-orb two"></span>
-                    <img src="{{ asset('assets/sifora/landing/building-calendar.webp') }}" alt="">
-                </div>
-
-                <div class="sf-auth-benefits">
-                    <article><span aria-hidden="true">✓</span><div><h2>Jadwal transparan</h2><p>Lihat ketersediaan sebelum mengajukan.</p></div></article>
-                    <article><span aria-hidden="true">↗</span><div><h2>Status terarah</h2><p>Pantau proses sampai surat izin terbit.</p></div></article>
+                    <img src="{{ asset('assets/sifora/landing/graha-mascot.png') }}" alt="Ilustrasi Graha Polinema dan Maskot" width="943" height="476">
                 </div>
             </section>
 

@@ -5,7 +5,7 @@
     $isDual = $isWadirII && $isWadirIII;
 
     $isDashboardActive = request()->routeIs('leadership.dashboard') || (request()->routeIs('dashboard') && $authUser?->hasRole('leadership'));
-    $isApprovalActive = request()->routeIs('organization.approvals.*');
+    $isApprovalActive = request()->routeIs('organization.approvals.*') || request()->routeIs('facility.approvals.*');
     $isFasilitasActive = request()->routeIs('fasilitas.*');
 
     $linkBase = 'sf-student-nav-link group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all';
@@ -31,7 +31,7 @@
 </a>
 @elseif($isWadirII)
 <!-- Persetujuan Fasilitas (Wadir II) -->
-<a href="{{ route('organization.approvals.index') }}"
+<a href="{{ route('facility.approvals.index') }}"
    class="{{ $linkBase }} {{ $isApprovalActive ? $activeClass : $inactiveClass }}"
    @if($isApprovalActive) aria-current="page" @endif>
     <span class="material-symbols-outlined text-[20px] {{ $isApprovalActive ? 'text-[#2563EB]' : 'text-slate-400 group-hover:text-slate-700' }}">domain_verification</span>
