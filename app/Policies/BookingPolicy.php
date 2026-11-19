@@ -33,14 +33,20 @@ class BookingPolicy
 
         // 3. Pimpinan kampus (Hanya melihat jika booking sudah mencapai tahap pimpinan ATAU sudah pernah diproses olehnya)
         if ($user->hasRole('leadership')) {
+            $canReviewNow = $user->account_status === 'active'
+                && app(\App\Services\Booking\OrganizationApprovalService::class)
+                    ->hasActiveAppointment($user, ['wadir_ii']);
             return $booking->approvals()->where('role_name', 'leadership')
-                ->where(function ($query) use ($user, $booking) {
-                    $query->where(function ($active) use ($user, $booking) {
-                        $active->where('status', 'pending')->whereNotNull('assigned_at');
-                        if ($booking->applicant_type === 'external' && $booking->user_id === null) {
-                            $active->whereHas('booking.approvals', fn ($bau) => $bau->where('role_name', 'bau')->where('status', 'approved'));
-                        }
-                    })->orWhere('approver_id', $user->id);
+                ->where(function ($query) use ($user, $booking, $canReviewNow) {
+                    $query->where('approver_id', $user->id);
+                    if ($canReviewNow && in_array($booking->status, ['submitted', 'under_review'], true)) {
+                        $query->orWhere(function ($active) use ($booking) {
+                            $active->where('status', 'pending')->whereNotNull('assigned_at');
+                            if ($booking->applicant_type === 'external') {
+                                $active->whereHas('booking.approvals', fn ($bau) => $bau->where('role_name', 'bau')->where('status', 'approved'));
+                            }
+                        });
+                    }
                 })->exists();
         }
 

@@ -12,6 +12,7 @@ use App\Services\Booking\OrganizationApprovalService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
@@ -351,25 +352,57 @@ class DashboardController extends Controller
         ];
 
         try {
-            $data['totalCampusBookings'] = Booking::count();
+            // Only bookings with a current review stage or this officer's own decision
+            // may contribute to leadership lists and charts.
+            $activeReviewRoles = [];
+            if ($isWadirII) {
+                $activeReviewRoles = ['leadership', OrganizationApprovalService::WADIR_II];
+            }
+            if ($isWadirIII) {
+                $activeReviewRoles[] = OrganizationApprovalService::WADIR_III;
+            }
+            $visibleBookings = Booking::whereHas('approvals', fn ($query) => $query
+                ->whereIn('role_name', ['leadership', OrganizationApprovalService::WADIR_II, OrganizationApprovalService::WADIR_III])
+                ->where(function ($stage) use ($user, $activeReviewRoles): void {
+                    $stage->where('approver_id', $user->id);
+                    if ($activeReviewRoles !== []) {
+                        $stage->orWhere(fn ($active) => $active->whereIn('role_name', $activeReviewRoles)
+                            ->where('status', 'pending')->whereNotNull('assigned_at'));
+                    }
+                }))
+                ->with(['user:id,name,login_id,email', 'facility:id,code,name,location',
+                    'organization:id,name,abbreviation', 'guestApplicant:id,booking_id,name,institution_name', 'approvals'])
+                ->get()->filter(fn (Booking $booking) => Gate::forUser($user)->allows('view', $booking))
+                ->each(function (Booking $booking) use ($user, $authority, $isWadirII): void {
+                    $booking->setRelation('approvals', $booking->approvals->filter(function (BookingApproval $approval) use ($booking, $user, $authority, $isWadirII): bool {
+                        if ($booking->applicant_type === 'organization') {
+                            return in_array($approval->role_name, [OrganizationApprovalService::WADIR_II, OrganizationApprovalService::WADIR_III], true)
+                                && $authority->canReview($approval, $user);
+                        }
+                        return $approval->role_name === 'leadership'
+                            && ($approval->approver_id === $user->id
+                                || ($isWadirII && $approval->status === 'pending' && $approval->assigned_at !== null));
+                    })->sortBy(fn (BookingApproval $approval) => $approval->status === 'pending' ? 0 : 1)->values());
+                })->filter(fn (Booking $booking) => $booking->approvals->isNotEmpty());
+            $visibleBookingIds = $visibleBookings->pluck('id')->all();
+            $data['totalCampusBookings'] = $visibleBookings->count();
 
             // Metrik Grafik & Pengajuan Terkini
             $metricsService = app(\App\Services\Dashboard\BauDashboardMetricsService::class);
-            $metrics = $metricsService->getMetrics($period);
+            $metrics = $metricsService->getMetrics($period, $visibleBookingIds);
             $data['trendChart'] = $metrics['trendChart'];
             $data['statusChart'] = $metrics['statusChart'];
             $data['facilityChart'] = $metrics['facilityChart'];
 
-            $data['recentQueue'] = Booking::with([
-                'user:id,name,login_id,email',
-                'facility:id,code,name,location',
-                'organization:id,name,abbreviation',
-                'guestApplicant:id,booking_id,name,institution_name',
-                'approvals',
-            ])->latest()->limit(8)->get();
+            $data['recentQueue'] = $visibleBookings->sortByDesc('created_at')->take(8)->values();
 
             // WADIR II SECTION: Persetujuan Fasilitas
             if ($isWadirII) {
+                $data['pendingGrahaRates'] = FacilityDailyRate::with(['facility', 'proposer'])
+                    ->where('status', 'pending')
+                    ->whereHas('facility', fn ($facility) => $facility->where('code', config('sifora.graha_facility_code')))
+                    ->orderBy('effective_date')->get();
+                $data['pendingGrahaRatesCount'] = $data['pendingGrahaRates']->count();
                 // 1. Antrean persetujuan fasilitas untuk Wadir II:
                 // a. Tamu eksternal yang sudah disetujui BAU (tahap 'leadership')
                 // b. Organisasi mahasiswa kanonik yang memerlukan pengesahan Wadir II (tahap 'wadir_ii')
@@ -455,6 +488,7 @@ class DashboardController extends Controller
 
                 // 3. Informasi kegiatan organisasi yang relevan
                 $data['relevantActivities'] = Booking::where('applicant_type', 'organization')
+                    ->whereIn('id', $visibleBookingIds)
                     ->whereIn('status', ['approved', 'under_review'])
                     ->with(['organization:id,name,abbreviation', 'facility:id,code,name,location'])
                     ->latest('start_at')

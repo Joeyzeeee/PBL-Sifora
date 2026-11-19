@@ -87,7 +87,10 @@ class PublicPagesRedesignTest extends TestCase
         $response->assertDontSee('Ajukan sebagai Tamu <span aria-hidden="true">→</span>', false);
 
         // 5. Maskot SIPRIMA
-        $response->assertSee('src="'.asset('images/mascot-siprima.png').'"', false);
+        $this->assertMatchesRegularExpression(
+            '/src="'.preg_quote(asset('images/mascot-siprima.png'), '/').'(?:\?v=[A-Za-z0-9._-]+)?"/',
+            $response->getContent()
+        );
         $response->assertSee('alt="Maskot SIPRIMA Polinema"', false);
         $response->assertSee('class="sf-mascot-img"', false);
         $response->assertSee('fetchpriority="high"', false);

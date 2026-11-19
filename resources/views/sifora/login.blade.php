@@ -26,4 +26,4 @@ small{color:#5a5c7c;line-height:1.5}
 <a class="c" href="{{ route('mahasiswa.dashboard') }}"><span class="e">🎓</span><b>Mahasiswa / Ormawa</b><small>Ajukan &amp; lacak peminjaman fasilitas</small></a>
 <a class="c" href="{{ route('admin.dashboard') }}"><span class="e">🏛️</span><b>Admin Sarpras (BAU)</b><small>Kelola fasilitas, pengajuan &amp; disposisi</small></a>
 <a class="c" href="{{ route('mitra.home') }}"><span class="e">🤝</span><b>Mitra Eksternal</b><small>Sewa fasilitas (PNBP)</small></a>
-</div><a class="back" href="{{ route('home') }}">← Kembali ke Beranda</a></div></body></html>
+</div><a class="back" href="{{ route('home') }}">Kembali ke Beranda</a></div></body></html>

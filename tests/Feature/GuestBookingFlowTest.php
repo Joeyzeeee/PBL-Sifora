@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Booking;
 use App\Models\Facility;
 use App\Models\FacilityDailyRate;
+use App\Models\OrganizationPosition;
 use App\Models\User;
 use App\Notifications\GuestBookingStatusUpdated;
 use App\Notifications\GuestPaymentConfirmed;
@@ -25,6 +26,17 @@ class GuestBookingFlowTest extends TestCase
     use RefreshDatabase;
 
     private string $trackingUrl;
+
+    private function appointWadirII(User $leader): void
+    {
+        OrganizationPosition::create([
+            'user_id' => $leader->id,
+            'position' => 'wadir_ii',
+            'starts_on' => now()->subDay(),
+            'ends_on' => now()->addYear(),
+            'recorded_by' => User::factory()->create(['account_status' => 'active'])->id,
+        ]);
+    }
 
     protected function setUp(): void
     {
@@ -179,6 +191,7 @@ class GuestBookingFlowTest extends TestCase
             ->assertOk()->assertSee('Menunggu Wadir II')->assertDontSee('Bayar melalui Midtrans');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($leader)->postJson('/approvals/'.$first->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $this->assertSame('awaiting_payment', $first->fresh()->status);
         $this->assertSame(1, $first->invoices()->count());
@@ -265,6 +278,7 @@ class GuestBookingFlowTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $payment = $booking->payments()->firstOrFail();
@@ -313,6 +327,7 @@ class GuestBookingFlowTest extends TestCase
         $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $payment = $booking->payments()->firstOrFail();
         $payment->update(['redirect_url' => null]);
@@ -330,6 +345,7 @@ class GuestBookingFlowTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', [
             'status' => 'approved',
         ])->assertOk();
@@ -380,6 +396,7 @@ class GuestBookingFlowTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', [
             'status' => 'approved',
         ])->assertOk();
@@ -423,6 +440,7 @@ class GuestBookingFlowTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', [
             'status' => 'approved',
         ])->assertOk();
@@ -476,6 +494,12 @@ class GuestBookingFlowTest extends TestCase
         $this->assertSame(0, $booking->payments()->count());
         $this->assertDatabaseHas('booking_approvals', ['id' => $wadApproval->id, 'status' => 'pending']);
 
+        // An active review stage alone does not grant an unappointed leadership account access.
+        $this->actingAs($leader)->get(route('leadership.dashboard'))->assertOk()->assertDontSee($booking->booking_code);
+        $this->get(route('facility.approvals.index'))->assertOk()->assertDontSee($booking->booking_code);
+        $this->get(route('approval.review', $wadApproval))->assertForbidden();
+        $this->postJson('/approvals/'.$wadApproval->id.'/process', ['status' => 'approved'])->assertForbidden();
+
         \App\Models\OrganizationPosition::create([
             'user_id' => $leader->id,
             'position' => 'wadir_ii',
@@ -516,6 +540,7 @@ class GuestBookingFlowTest extends TestCase
         $this->postJson('/approvals/'.$first->approvals()->first()->id.'/process', ['status' => 'approved'])->assertOk();
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($leader)->postJson('/approvals/'.$first->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $first->update(['payment_due_at' => now()->subMinute()]);
         $this->artisan('sarana:maintenance')->assertExitCode(0);
@@ -552,6 +577,7 @@ class GuestBookingFlowTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        $this->appointWadirII($leader);
         $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', [
             'status' => 'approved',
         ])->assertOk();

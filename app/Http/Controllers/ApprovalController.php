@@ -102,7 +102,7 @@ class ApprovalController extends Controller
             }
             if ($roleName === 'leadership') {
                 $authority = app(\App\Services\Booking\OrganizationApprovalService::class);
-                if ($authority->hasActiveAppointment($user, ['wadir_iii']) && ! $authority->hasActiveAppointment($user, ['wadir_ii'])) {
+                if (! $authority->hasActiveAppointment($user, ['wadir_ii'])) {
                     return response()->json(['message' => 'Akses ditolak. Persetujuan fasilitas dan sewa merupakan kewenangan Wakil Direktur II.'], 403);
                 }
             }
@@ -120,7 +120,7 @@ class ApprovalController extends Controller
             if (! in_array($booking->status, ['submitted', 'under_review'], true)) {
                 return response()->json(['message' => 'Pengajuan ini tidak sedang menunggu persetujuan.'], 403);
             }
-            if ($booking->applicant_type === 'external' && $booking->user_id === null
+            if ($booking->applicant_type === 'external'
                 && $approval->role_name === 'leadership'
                 && ! $booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()) {
                 return response()->json(['message' => 'Verifikasi BAU belum selesai.'], 403);

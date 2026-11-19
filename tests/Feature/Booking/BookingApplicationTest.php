@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -322,6 +324,37 @@ class BookingApplicationTest extends BookingTestCase
             'password' => 'test-password', 'account_status' => 'active']);
         $leader->assignRole('leadership');
         $this->actingAs($bau)->postJson(route('approval.process', $approvals[0]), ['status' => 'approved'])->assertOk();
+        $this->actingAs($leader)->postJson(route('approval.process', $approvals[1]), ['status' => 'approved'])->assertForbidden();
+
+        // This legacy test builds its own isolated schema, so add only the
+        // appointment columns required to exercise the second business guard.
+        if (! Schema::hasTable('organization_terms')) {
+            Schema::create('organization_terms', function (Blueprint $table): void {
+                $table->uuid('id')->primary();
+                $table->boolean('is_active')->default(true);
+                $table->date('starts_on');
+                $table->date('ends_on');
+            });
+        }
+        if (! Schema::hasTable('organization_positions')) {
+            Schema::create('organization_positions', function (Blueprint $table): void {
+                $table->uuid('id')->primary();
+                $table->uuid('organization_id')->nullable();
+                $table->uuid('organization_term_id')->nullable();
+                $table->uuid('user_id');
+                $table->string('position', 40);
+                $table->date('starts_on');
+                $table->date('ends_on');
+                $table->timestamp('revoked_at')->nullable();
+                $table->uuid('recorded_by');
+                $table->timestamps();
+            });
+        }
+        \App\Models\OrganizationPosition::create([
+            'user_id' => $leader->id, 'position' => 'wadir_ii',
+            'starts_on' => now()->subDay(), 'ends_on' => now()->addYear(),
+            'recorded_by' => $bau->id,
+        ]);
         $this->actingAs($leader)->postJson(route('approval.process', $approvals[1]), ['status' => 'approved'])->assertStatus(409);
         $this->assertSame('pending', $approvals[1]->fresh()->status);
         $this->assertSame('under_review', $booking->fresh()->status);
