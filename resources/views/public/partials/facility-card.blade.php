@@ -23,6 +23,6 @@
             <span><b>Tarif</b>{{ $isStudentUser ? 'Gratis' : $facility->priceLabel() }}</span>
             <span><b>Jam</b>{{ $facility->hoursLabel() }}</span>
         </div>
-        <a class="sf-card-action" href="{{ $detailUrl }}">Lihat detail &amp; jadwal <span aria-hidden="true">→</span></a>
+        <a class="sf-card-action" href="{{ $detailUrl }}">Lihat Detail &amp; Jadwal</a>
     </div>
 </article>

@@ -184,6 +184,12 @@ class GuestBookingFlowTest extends TestCase
         $this->assertSame(1, $first->invoices()->count());
         $this->assertNull(app(\App\Services\Booking\PermitService::class)->issueIfReady($first));
         $this->assertDatabaseMissing('generated_documents', ['booking_id' => $first->id]);
+        $prematureUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+            'guest.public.permit.download', now()->addHour(),
+            ['booking' => $first->id, 'document' => $first->documents()->firstOrFail()->id]
+        );
+        $this->get($prematureUrl)->assertNotFound();
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 0);
         $this->assertSame(FacilityAvailability::REASON_HELD,
             FacilityAvailability::reason($facility, $first->start_at, $first->end_at));
         $this->actingAs($bau)->postJson('/approvals/'.$second->approvals()->first()->id.'/process', ['status' => 'approved'])
@@ -208,7 +214,32 @@ class GuestBookingFlowTest extends TestCase
         $this->assertSame('paid', $payment->fresh()->status);
         $this->assertSame('paid', $first->invoices()->firstOrFail()->fresh()->status);
         $this->assertDatabaseHas('booking_documents', ['booking_id' => $first->id, 'document_type' => 'surat_izin']);
-        Notification::assertSentOnDemand(GuestPaymentConfirmed::class);
+        $permitUrl = null;
+        $emailTrackUrl = null;
+        Notification::assertSentOnDemand(GuestPaymentConfirmed::class, function ($notification) use (&$permitUrl, &$emailTrackUrl) {
+            $mail = $notification->toMail(new \stdClass);
+            $actions = $mail->viewData['actions'];
+            $permitUrl = $actions[0]['url'];
+            $emailTrackUrl = $actions[1]['url'];
+            $html = view('emails.notification', $mail->viewData)->render();
+            $plain = view('emails.notification-text', $mail->viewData)->render();
+            $this->assertStringContainsString('Unduh Surat Izin (PDF)', $html);
+            $this->assertStringContainsString('Lacak Pengajuan', $html);
+            $this->assertStringContainsString('SIFORA', $plain);
+            $this->assertStringNotContainsString('Regards, Laravel', $html);
+            $this->assertStringNotContainsString('Hello!', $html);
+            return true;
+        });
+        $this->assertNotSame($permitUrl, $emailTrackUrl);
+        $pdfResponse = $this->get($permitUrl)->assertOk()->assertHeader('content-type', 'application/pdf');
+        $this->assertStringContainsString('attachment', $pdfResponse->headers->get('content-disposition'));
+        $this->get($emailTrackUrl)->assertOk()->assertSee('Seminar Pertama');
+        $this->get(str_replace($first->id, $second->id, $permitUrl))->assertForbidden();
+        $this->get(str_replace($first->id, $second->id, $emailTrackUrl))->assertForbidden();
+        $this->travel(8)->days();
+        $this->get($permitUrl)->assertRedirect(route('guest.track.index'));
+        $this->get($emailTrackUrl)->assertRedirect(route('guest.track.index'));
+        $this->travelBack();
         $this->get(route('guest.track.index', ['kode' => $first->booking_code]))
             ->assertOk()->assertSee('Surat Izin sudah terbit')->assertSee('Minta tautan dokumen')
             ->assertDontSee('Unduh Surat Izin PDF');
@@ -220,6 +251,57 @@ class GuestBookingFlowTest extends TestCase
         ]))->assertOk();
         $this->postJson('/midtrans/webhook', $payload)->assertOk();
         $this->assertSame(1, $first->documents()->where('document_type', 'surat_izin')->count());
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
+        $this->assertNotNull($payment->fresh()->last_notified_at);
+        $this->assertSame(['sent' => 0, 'waiting' => 0, 'failed' => 0],
+            app(\App\Services\Booking\GuestPaymentNoticeService::class)->retryPending());
+    }
+
+    public function test_payment_email_retries_after_pdf_failure_and_is_not_sent_twice(): void
+    {
+        $booking = $this->submit($this->facility(), 'Retry Surat Izin');
+        $booking->guestApplicant->update(['email_verified_at' => now()]);
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
+        $payment = $booking->payments()->firstOrFail();
+        $payload = [
+            'order_id' => $payment->order_id, 'status_code' => '200',
+            'gross_amount' => '125000.00', 'transaction_status' => 'settlement',
+            'transaction_id' => 'retry-test-settlement',
+            'signature_key' => hash('sha512', $payment->order_id.'200'.'125000.00'.'test_server_key'),
+        ];
+
+        $permit = \Mockery::mock(\App\Services\Booking\PermitService::class);
+        $permit->shouldReceive('issueIfReady')->andThrow(new \RuntimeException('PDF storage unavailable'));
+        app()->instance(\App\Services\Booking\PermitService::class, $permit);
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        app()->forgetInstance(\App\Services\Booking\PermitService::class);
+
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertNull($payment->fresh()->last_notified_at);
+        $this->assertDatabaseMissing('generated_documents', ['booking_id' => $booking->id]);
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 0);
+
+        $this->artisan('sifora:retry-payment-emails')->assertExitCode(0);
+        $this->assertDatabaseHas('booking_documents', ['booking_id' => $booking->id, 'document_type' => 'surat_izin']);
+        $this->assertNotNull($payment->fresh()->last_notified_at);
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
+        $this->artisan('sifora:retry-payment-emails')->assertExitCode(0);
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
+
+        $payment->fresh()->update(['last_notified_at' => null]);
+        Notification::shouldReceive('send')->once()->andThrow(new \RuntimeException('SMTP unavailable'));
+        $this->assertSame(['sent' => 0, 'waiting' => 0, 'failed' => 1],
+            app(\App\Services\Booking\GuestPaymentNoticeService::class)->retryPending());
+        $this->assertNull($payment->fresh()->last_notified_at);
+        Notification::fake();
+        $this->assertSame(['sent' => 1, 'waiting' => 0, 'failed' => 0],
+            app(\App\Services\Booking\GuestPaymentNoticeService::class)->retryPending());
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
     }
 
     public function test_snap_uses_server_price_and_payment_deadline(): void
@@ -235,8 +317,144 @@ class GuestBookingFlowTest extends TestCase
         $payment = $booking->payments()->firstOrFail();
         $payment->update(['redirect_url' => null]);
         app(\App\Services\Booking\MidtransSnapService::class)->initiate($payment);
-        Http::assertSent(fn ($request) => $request['transaction_details']['gross_amount'] === 125000);
+        Http::assertSent(fn ($request) => $request['transaction_details']['gross_amount'] === 125000
+            && $request['callbacks']['finish'] === route('guest.track.index')
+            && ! str_contains($request['callbacks']['finish'], 'example.com'));
         $this->assertNotNull($payment->fresh()->redirect_url);
+    }
+
+    public function test_get_status_reconciles_existing_payment_idempotently(): void
+    {
+        $booking = $this->submit($this->facility(), 'Rekonsiliasi Get Status');
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', [
+            'status' => 'approved',
+        ])->assertOk();
+        $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', [
+            'status' => 'approved',
+        ])->assertOk();
+
+        $payment = $booking->payments()->firstOrFail();
+        $amount = '125000.00';
+        $payload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'get-status-transaction',
+            'payment_type' => 'bank_transfer',
+            'fraud_status' => 'accept',
+            'settlement_time' => now()->format('Y-m-d H:i:s'),
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'test_server_key'),
+        ];
+        Http::fake([
+            'api.sandbox.midtrans.com/*' => Http::response($payload, 200),
+            'app.sandbox.midtrans.com/*' => Http::response([
+                'token' => 'snap-test',
+                'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-test',
+            ]),
+        ]);
+
+        $this->artisan('midtrans:reconcile', ['order_id' => $payment->order_id])->assertExitCode(0);
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $booking->invoices()->firstOrFail()->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertDatabaseHas('booking_documents', [
+            'booking_id' => $booking->id,
+            'document_type' => 'surat_izin',
+        ]);
+        $this->assertDatabaseCount('payment_webhook_events', 1);
+
+        $this->artisan('midtrans:reconcile', ['order_id' => $payment->order_id])->assertExitCode(0);
+        $this->assertDatabaseCount('payment_webhook_events', 1);
+        $this->assertSame(1, $booking->documents()->where('document_type', 'surat_izin')->count());
+    }
+
+    public function test_settlement_before_deadline_recovers_automatic_expiry_without_conflict(): void
+    {
+        $booking = $this->submit($this->facility(), 'Settlement Sebelum Tenggat');
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', [
+            'status' => 'approved',
+        ])->assertOk();
+        $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', [
+            'status' => 'approved',
+        ])->assertOk();
+
+        $deadline = now()->subMinute()->startOfSecond();
+        $booking->update(['payment_due_at' => $deadline]);
+        $this->artisan('sarana:expire-payments')->assertExitCode(0);
+        $payment = $booking->payments()->firstOrFail();
+        $amount = '125000.00';
+        $settledAt = $deadline->copy()->subMinute();
+        $payload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'on-time-before-expiry-job',
+            'payment_type' => 'bank_transfer',
+            'fraud_status' => 'accept',
+            'settlement_time' => $settledAt->format('Y-m-d H:i:s'),
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'test_server_key'),
+        ];
+
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $booking->invoices()->firstOrFail()->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertNull($booking->fresh()->cancelled_at);
+        $this->assertDatabaseHas('booking_documents', [
+            'booking_id' => $booking->id,
+            'document_type' => 'surat_izin',
+        ]);
+    }
+
+    public function test_reconciliation_never_revives_explicitly_cancelled_booking(): void
+    {
+        $booking = $this->submit($this->facility(), 'Booking Dibatalkan');
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        $this->actingAs($bau)->postJson('/approvals/'.$booking->approvals()->firstOrFail()->id.'/process', [
+            'status' => 'approved',
+        ])->assertOk();
+        $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', [
+            'status' => 'approved',
+        ])->assertOk();
+
+        $payment = $booking->payments()->firstOrFail();
+        $invoice = $booking->invoices()->firstOrFail();
+        $booking->update(['status' => 'cancelled', 'cancelled_at' => now()]);
+        $payment->update(['status' => 'cancelled']);
+        $invoice->update(['status' => 'void', 'void_reason' => 'Pembatalan eksplisit untuk pengujian kebijakan.']);
+        $amount = '125000.00';
+        $payload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'cancelled-booking-transaction',
+            'fraud_status' => 'accept',
+            'settlement_time' => now()->format('Y-m-d H:i:s'),
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'test_server_key'),
+        ];
+
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('void', $invoice->fresh()->status);
+        $this->assertSame('cancelled', $booking->fresh()->status);
+        $this->assertDatabaseMissing('booking_documents', [
+            'booking_id' => $booking->id,
+            'document_type' => 'surat_izin',
+        ]);
     }
 
     public function test_wadir_cannot_review_before_bau_and_rejection_never_creates_invoice(): void
@@ -257,6 +475,14 @@ class GuestBookingFlowTest extends TestCase
         $this->assertSame('under_review', $booking->fresh()->status);
         $this->assertSame(0, $booking->payments()->count());
         $this->assertDatabaseHas('booking_approvals', ['id' => $wadApproval->id, 'status' => 'pending']);
+
+        \App\Models\OrganizationPosition::create([
+            'user_id' => $leader->id,
+            'position' => 'wadir_ii',
+            'starts_on' => now()->subDay(),
+            'ends_on' => now()->addYear(),
+            'recorded_by' => $bau->id,
+        ]);
 
         $this->actingAs($leader)->get(route('leadership.dashboard'))->assertOk()->assertSee($booking->booking_code);
         $this->actingAs($leader)->get(route('approval.review', $wadApproval))->assertOk()->assertSee('Berkas lengkap.');

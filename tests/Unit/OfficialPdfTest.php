@@ -80,7 +80,7 @@ class OfficialPdfTest extends TestCase
 
         config(['sifora.documents.public_base_url' => 'https://sifora.polinema.example']);
         $url = PublicDocumentUrl::verification('TOKEN123456789012345678901234567');
-        $this->assertSame('https://sifora.polinema.example/dokumen/verifikasi/TOKEN123456789012345678901234567', $url);
+        $this->assertSame('https://sifora.polinema.example/dokumen/verifikasi/TOKEN123456789012345678901234567?view=html', $url);
         $publicPdf = SimplePdf::renderPermit(array_replace($data, ['verification_url' => $url]));
         $this->assertStringContainsString($url, $publicPdf);
     }

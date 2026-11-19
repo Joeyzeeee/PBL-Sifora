@@ -835,10 +835,10 @@ class MaintenanceModuleTest extends TestCase
         $this->actingAs($this->bauAdmin)
             ->get(route('admin.dashboard'))
             ->assertOk()
-            ->assertSee('Ringkasan Operasional & Maintenance')
-            ->assertViewHas('maintenanceOpenCount', 1)
-            ->assertViewHas('maintenanceUnassignedCount', 1)
-            ->assertViewHas('maintenancePendingVerificationCount', 1);
+            ->assertSee('Perlu Tindakan')
+            ->assertSee(route('admin.maintenance.calendar'))
+            ->assertViewHas('kpi', fn (array $kpi) => array_key_exists('overdue_maintenance_count', $kpi)
+                && array_key_exists('needs_action', $kpi));
 
         $this->seed(MaintenanceSeeder::class);
         $this->seed(MaintenanceSeeder::class);

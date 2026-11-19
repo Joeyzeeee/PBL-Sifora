@@ -18,6 +18,6 @@ final class PublicDocumentUrl
             return null;
         }
 
-        return rtrim($base, '/').'/dokumen/verifikasi/'.$token;
+        return rtrim($base, '/').'/dokumen/verifikasi/'.$token.'?view=html';
     }
 }

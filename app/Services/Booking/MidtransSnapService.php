@@ -50,6 +50,11 @@ class MidtransSnapService
                         'order_id' => $payment->order_id,
                         'gross_amount' => (int) $payment->amount,
                     ],
+                    // Redirect ini hanya membawa pengguna ke halaman lacak generik.
+                    // Status browser tidak pernah dipakai untuk melunasi transaksi.
+                    'callbacks' => [
+                        'finish' => $this->finishUrl(),
+                    ],
                     'customer_details' => [
                         'first_name' => $booking->guestApplicant?->name,
                         'email' => $booking->guestApplicant?->email,
@@ -72,107 +77,31 @@ class MidtransSnapService
         });
     }
 
-    public function checkStatus(Payment $payment): ?array
-    {
-        $serverKey = config('services.midtrans.server_key');
-        if (! $serverKey) {
-            return null;
-        }
-
-        $base = config('services.midtrans.production')
-            ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
-
-        $request = Http::timeout(10)->withBasicAuth($serverKey, '')->acceptJson();
-        if ($bundle = config('services.midtrans.ca_bundle')) {
-            $path = preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $bundle) ? $bundle : base_path($bundle);
-            if (is_file($path) && is_readable($path)) {
-                $request = $request->withOptions(['verify' => $path]);
-            }
-        }
-
-        try {
-            $response = $request->get($base.'/v2/'.$payment->order_id.'/status');
-            if ($response->successful()) {
-                return $response->json();
-            }
-        } catch (\Throwable $exception) {
-            report($exception);
-        }
-
-        return null;
-    }
-
     public function syncPaymentStatus(Payment $payment): bool
     {
         if ($payment->status === 'paid') {
             return true;
         }
 
-        $data = $this->checkStatus($payment);
-        if (! $data) {
+        try {
+            $result = app(MidtransReconciliationService::class)->reconcile($payment);
+        } catch (\Throwable $exception) {
+            report($exception);
             return false;
         }
 
-        $transactionStatus = $data['transaction_status'] ?? null;
-        $statusCode = (string) ($data['status_code'] ?? '');
-        $fraudStatus = $data['fraud_status'] ?? null;
+        return $result['status'] === 200 && $payment->fresh()->status === 'paid';
+    }
 
-        $isSuccessful = in_array($transactionStatus, ['settlement', 'capture'], true)
-            && $statusCode === '200'
-            && ($fraudStatus === null || $fraudStatus === 'accept');
-
-        if (! $isSuccessful) {
-            return false;
+    private function finishUrl(): string
+    {
+        $url = (string) (config('services.midtrans.finish_url') ?: route('guest.track.index'));
+        $parts = parse_url($url);
+        if (! in_array($parts['scheme'] ?? null, ['http', 'https'], true)
+            || empty($parts['host'])
+            || in_array(strtolower($parts['host']), ['example.com', 'www.example.com'], true)) {
+            throw new \RuntimeException('MIDTRANS_FINISH_URL harus berupa URL aplikasi yang valid.');
         }
-
-        return DB::transaction(function () use ($payment, $data) {
-            $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
-            if ($payment->status === 'paid') {
-                return true;
-            }
-
-            $payment->update([
-                'status' => 'paid',
-                'transaction_id' => $data['transaction_id'] ?? null,
-                'payment_type' => $data['payment_type'] ?? null,
-                'fraud_status' => $data['fraud_status'] ?? null,
-                'paid_at' => now(),
-            ]);
-
-            $invoice = $payment->invoice;
-            if ($invoice && $invoice->status !== 'paid') {
-                $invoice->update(['status' => 'paid', 'paid_at' => now()]);
-            }
-
-            $booking = $payment->booking;
-            if ($booking && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
-                app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus(
-                    $booking,
-                    'approved',
-                    null,
-                    'Pembayaran terverifikasi via sinkronisasi status Midtrans.'
-                );
-                $booking->update(['approved_at' => now()]);
-
-                $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
-                $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
-
-                if ($fresh->guestApplicant?->email) {
-                    $paidInvoice = $fresh->invoices()->where('status', 'paid')->latest()->first();
-                    if ($paidInvoice) {
-                        \Illuminate\Support\Facades\Notification::route('mail', $fresh->guestApplicant->email)->notify(
-                            new \App\Notifications\GuestPaymentConfirmed(
-                                $fresh->booking_code,
-                                $paidInvoice->invoice_number,
-                                (string) $paidInvoice->total,
-                                $permit !== null,
-                            )
-                        );
-                    }
-                }
-            }
-
-            return true;
-        });
+        return $url;
     }
 }

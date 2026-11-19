@@ -92,15 +92,16 @@ class GuestInvoiceController extends Controller
                 $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
                 $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
 
-                if ($fresh->guestApplicant?->email) {
-                    \Illuminate\Support\Facades\Notification::route('mail', $fresh->guestApplicant->email)->notify(
-                        new \App\Notifications\GuestPaymentConfirmed(
-                            $fresh->booking_code,
-                            $invoice->invoice_number,
-                            (string) $invoice->total,
-                            $permit !== null,
-                        )
-                    );
+                if ($permit && $payment) {
+                    $notices = app(\App\Services\Booking\GuestPaymentNoticeService::class);
+                    $notices->markPending($payment);
+                    DB::afterCommit(function () use ($notices, $fresh): void {
+                        try {
+                            $notices->sendIfReady($fresh);
+                        } catch (\Throwable $exception) {
+                            report($exception);
+                        }
+                    });
                 }
 
                 return back()->with('status', 'Pembayaran sebesar Rp ' . number_format((float) $invoice->total, 0, ',', '.') . ' berhasil diselesaikan (Simulasi Lokal)! Surat Izin telah resmi diterbitkan.');

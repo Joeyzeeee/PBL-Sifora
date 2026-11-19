@@ -40,5 +40,6 @@ return [
         'signature_secret_key' => env('MIDTRANS_SIGNATURE_SECRET_KEY'),
         'production' => env('MIDTRANS_PRODUCTION', env('MIDTRANS_IS_PRODUCTION', false)),
         'ca_bundle' => env('MIDTRANS_CA_BUNDLE'),
+        'finish_url' => env('MIDTRANS_FINISH_URL'),
     ],
 ];

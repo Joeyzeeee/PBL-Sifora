@@ -2,12 +2,20 @@
 
 namespace App\Notifications;
 
+use App\Support\SiforaMail;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 class GuestPaymentConfirmed extends Notification
 {
-    public function __construct(private string $bookingCode, private string $invoiceNumber, private string $amount, private bool $permitIssued) {}
+    public function __construct(
+        private string $bookingCode,
+        private string $invoiceNumber,
+        private string $amount,
+        private string $facilityName,
+        private string $permitUrl,
+        private string $trackingUrl,
+    ) {}
 
     public function via(object $notifiable): array
     {
@@ -16,14 +24,15 @@ class GuestPaymentConfirmed extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        return (new MailMessage)
-            ->subject('Pembayaran SIFORA terkonfirmasi — '.$this->bookingCode)
-            ->line('Pembayaran untuk pengajuan '.$this->bookingCode.' telah diverifikasi melalui Midtrans.')
-            ->line('Invoice: '.$this->invoiceNumber)
-            ->line('Total dibayar: Rp'.number_format((float) $this->amount, 0, ',', '.'))
-            ->line($this->permitIssued
-                ? 'Surat Izin telah resmi diterbitkan. Anda dapat langsung mengunduhnya melalui tautan di bawah ini.'
-                : 'Surat Izin sedang diproses. Status penerbitannya dapat diperiksa di halaman lacak.')
-            ->action('Unduh Surat Izin & Dokumen', route('guest.track.index', ['kode' => $this->bookingCode]));
+        return SiforaMail::notification(
+            'SIFORA — Pembayaran Berhasil dan Surat Izin Tersedia',
+            'Pembayaran terverifikasi',
+            ['Pembayaran pengajuan Anda telah diverifikasi oleh sistem. Surat Izin yang telah diterbitkan tersedia sebagai PDF.'],
+            ['Kode pengajuan' => $this->bookingCode, 'Nomor invoice' => $this->invoiceNumber,
+                'Fasilitas' => $this->facilityName, 'Total pembayaran' => 'Rp '.number_format((float) $this->amount, 0, ',', '.')],
+            [['label' => 'Unduh Surat Izin (PDF)', 'url' => $this->permitUrl],
+                ['label' => 'Lacak Pengajuan', 'url' => $this->trackingUrl]],
+            'Kedua tautan berlaku 7 hari. Jika kedaluwarsa, minta tautan pribadi baru melalui halaman Lacak. Jangan bagikan email ini.'
+        );
     }
 }

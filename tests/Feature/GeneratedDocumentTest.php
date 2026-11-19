@@ -110,6 +110,14 @@ class GeneratedDocumentTest extends TestCase
         $response->assertStatus(200);
         $response->assertJsonPath('status', 'valid');
         $response->assertDontSee('private_user_data_field');
+
+        $verificationPage = route('document.verify', ['token' => $plainToken, 'view' => 'html']);
+        $this->get(route('verifikasi', ['token' => $plainToken]))->assertRedirect($verificationPage);
+        $this->get($verificationPage)->assertOk()->assertSee('Dokumen Sah &amp; Terverifikasi', false);
+
+        DB::table('generated_documents')->where('id', $documentId)->update(['revoked_at' => now()]);
+        $this->get($verificationPage)->assertOk()->assertSee('Surat Izin Telah Dicabut')
+            ->assertDontSee('Dokumen Sah &amp; Terverifikasi', false);
     }
 
     public function test_document_file_is_protected_by_authorization(): void

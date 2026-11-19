@@ -206,14 +206,8 @@ class GuestBookingController extends Controller
                 $booking = $booking->fresh(['facility', 'invoices:id,booking_id,status']);
             }
         }
-        $permit = $booking?->documents()->where('document_type', 'surat_izin')->first();
-        $permitAvailable = $permit && Storage::disk('local')->exists($permit->file_path);
-        $permitDownloadUrl = ($booking && $booking->status === 'approved' && $permitAvailable)
-            ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.public.permit.download', now()->addDays(7), [
-                'booking' => $booking->id,
-                'document' => $permit->id,
-            ])
-            : null;
+        $permitAvailable = $booking && app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($booking) !== null;
+        $permitDownloadUrl = null;
 
         return response()->view('public.guest-track-index', compact('code', 'searched', 'invalid', 'booking', 'permitAvailable', 'permitDownloadUrl'))
             ->header('Cache-Control', 'private, no-store');
@@ -341,6 +335,17 @@ class GuestBookingController extends Controller
     public function track(string $token): \Illuminate\Http\Response
     {
         $guest = $this->findGuest($token);
+        return $this->renderTracking($guest, $token);
+    }
+
+    public function trackByEmail(Booking $booking): \Illuminate\Http\Response
+    {
+        abort_unless($booking->isGuestExternalRental() && $booking->guestApplicant, 404);
+        return $this->renderTracking($booking->guestApplicant, null);
+    }
+
+    private function renderTracking(GuestApplicant $guest, ?string $token): \Illuminate\Http\Response
+    {
         $booking = $guest->booking;
 
         // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
@@ -365,7 +370,12 @@ class GuestBookingController extends Controller
         $downloadUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
         $payUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
 
-        return response()->view('public.guest-track', compact('booking', 'guest', 'token', 'invoice', 'downloadUrl', 'payUrl'))
+        $permit = app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($booking);
+        $permitDownloadUrl = $permit ? \Illuminate\Support\Facades\URL::temporarySignedRoute(
+            'guest.public.permit.download', now()->addMinutes(30), ['booking' => $booking->id, 'document' => $permit->id]
+        ) : null;
+
+        return response()->view('public.guest-track', compact('booking', 'guest', 'token', 'invoice', 'downloadUrl', 'payUrl', 'permitDownloadUrl'))
             ->header('Cache-Control', 'private, no-store')
             ->header('Referrer-Policy', 'no-referrer');
     }
@@ -374,6 +384,10 @@ class GuestBookingController extends Controller
     {
         $guest = $this->findGuest($token);
         abort_unless($document->booking_id === $guest->booking_id, 404);
+        if ($document->document_type === 'surat_izin') {
+            $valid = app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($guest->booking);
+            abort_unless($valid && $valid->id === $document->id, 404);
+        }
         abort_unless(Storage::disk('local')->exists($document->file_path), 404);
 
         return response()->download(Storage::disk('local')->path($document->file_path), $document->original_name, [
@@ -384,12 +398,11 @@ class GuestBookingController extends Controller
 
     public function downloadPublicPermit(Booking $booking, BookingDocument $document): \Symfony\Component\HttpFoundation\BinaryFileResponse
     {
-        abort_unless($document->booking_id === $booking->id, 404);
-        abort_unless($document->document_type === 'surat_izin', 403);
-        abort_unless($booking->status === 'approved', 403);
-        abort_unless(Storage::disk('local')->exists($document->file_path), 404);
+        $validDocument = app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($booking);
+        abort_unless($validDocument && $validDocument->id === $document->id, 404);
 
-        return response()->download(Storage::disk('local')->path($document->file_path), $document->original_name, [
+        return response()->download(Storage::disk('local')->path($document->file_path), 'Surat-Izin-'.$booking->booking_code.'.pdf', [
+            'Content-Type' => 'application/pdf',
             'Cache-Control' => 'private, no-store',
             'Referrer-Policy' => 'no-referrer',
         ]);
@@ -432,15 +445,16 @@ class GuestBookingController extends Controller
                 $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
                 $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
 
-                if ($fresh->guestApplicant?->email) {
-                    \Illuminate\Support\Facades\Notification::route('mail', $fresh->guestApplicant->email)->notify(
-                        new \App\Notifications\GuestPaymentConfirmed(
-                            $fresh->booking_code,
-                            $invoice->invoice_number,
-                            (string) $invoice->total,
-                            $permit !== null,
-                        )
-                    );
+                if ($permit) {
+                    $notices = app(\App\Services\Booking\GuestPaymentNoticeService::class);
+                    $notices->markPending($payment);
+                    \Illuminate\Support\Facades\DB::afterCommit(function () use ($notices, $fresh): void {
+                        try {
+                            $notices->sendIfReady($fresh);
+                        } catch (\Throwable $exception) {
+                            report($exception);
+                        }
+                    });
                 }
 
                 return back()->with('status', 'Pembayaran berhasil diselesaikan (Simulasi Lokal)! Surat Izin telah resmi diterbitkan.');
