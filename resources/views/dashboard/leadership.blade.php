@@ -88,7 +88,7 @@
     {{-- ========================================================================= --}}
     @if($isWadirII && ! $isDualRole)
         <!-- 3 Kartu Statistik Wadir II -->
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <!-- 1. Menunggu Persetujuan Fasilitas -->
             <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-xs flex flex-col justify-between gap-3">
                 <div class="flex items-center justify-between">
@@ -103,7 +103,13 @@
                 </div>
             </div>
 
-            <!-- 2. Disetujui Bulan Ini -->
+            <!-- 2. Tarif Graha Menunggu Pengesahan -->
+            <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-xs flex flex-col justify-between gap-3">
+                <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Tarif Menunggu</span>
+                <span class="text-3xl font-extrabold tracking-tight text-on-surface">{{ $pendingGrahaRatesCount }}</span>
+            </div>
+
+            <!-- 3. Disetujui Bulan Ini -->
             <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-xs flex flex-col justify-between gap-3">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Disetujui Bulan Ini</span>
@@ -117,7 +123,7 @@
                 </div>
             </div>
 
-            <!-- 3. Ditolak Bulan Ini -->
+            <!-- 4. Ditolak Bulan Ini -->
             <div class="p-5 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-xs flex flex-col justify-between gap-3">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">Ditolak Bulan Ini</span>
@@ -559,7 +565,37 @@
                 @endif
             </div>
 
-            <!-- 2. Riwayat Keputusan Wadir II (jika single role) -->
+            <!-- Pengesahan tarif berlaku untuk Wadir II, termasuk penugasan ganda. -->
+            <div class="rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-5 shadow-xs">
+                <div class="mb-4">
+                    <h2 class="text-base font-bold text-on-surface">Pengesahan Tarif Graha</h2>
+                    <p class="text-xs text-on-surface-variant mt-0.5">Usulan tarif harian yang menunggu keputusan Wakil Direktur II.</p>
+                </div>
+                @forelse($pendingGrahaRates as $rate)
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-3 border-t border-outline-variant/30">
+                        <div class="text-sm text-on-surface">
+                            <strong>{{ $rate->facility?->name }}</strong> · Rp {{ number_format((float) $rate->daily_amount, 0, ',', '.') }} / hari
+                            <p class="text-xs text-on-surface-variant mt-1">Berlaku {{ $rate->effective_date?->format('d M Y') }} · {{ $rate->note }}</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <form method="POST" action="{{ route('leadership.graha.rates.decide', $rate) }}">
+                                @csrf
+                                <input type="hidden" name="decision" value="approved">
+                                <button type="submit" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">Sahkan</button>
+                            </form>
+                            <form method="POST" action="{{ route('leadership.graha.rates.decide', $rate) }}">
+                                @csrf
+                                <input type="hidden" name="decision" value="rejected">
+                                <button type="submit" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Tolak</button>
+                            </form>
+                        </div>
+                    </div>
+                @empty
+                    <p class="py-4 text-sm text-on-surface-variant">Belum ada usulan tarif yang menunggu pengesahan.</p>
+                @endforelse
+            </div>
+
+            <!-- 3. Riwayat Keputusan Wadir II (jika single role) -->
             @if(! $isDualRole)
                 <div class="rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-5 shadow-xs">
                     <div class="mb-4">

@@ -21,7 +21,7 @@ class BauDashboardMetricsService
      *
      * @return array<string, mixed>
      */
-    public function getMetrics(string $period = '30d'): array
+    public function getMetrics(string $period = '30d', ?array $visibleBookingIds = null): array
     {
         $tz = config('app.timezone', 'Asia/Jakarta');
         $now = Carbon::now($tz);
@@ -67,13 +67,13 @@ class BauDashboardMetricsService
         $needsActionCount = $overdueMaintenanceCount + $missingMaintenanceConfigCount + ($grahaRateIssue ? 1 : 0);
 
         // 3. Grafik A — Tren Pengajuan (Internal vs Eksternal)
-        $trendData = $this->buildTrendData($startDate, $now, $period);
+        $trendData = $this->buildTrendData($startDate, $now, $period, $visibleBookingIds);
 
         // 4. Grafik B — Status Pengajuan
-        $statusData = $this->buildStatusData($startDate, $now);
+        $statusData = $this->buildStatusData($startDate, $now, $visibleBookingIds);
 
         // 5. Grafik C — Penggunaan Fasilitas (Top 5 Fasilitas Teratas)
-        $facilityUsageData = $this->buildFacilityUsageData($startDate, $now);
+        $facilityUsageData = $this->buildFacilityUsageData($startDate, $now, $visibleBookingIds);
 
         // 6. Daftar "Perlu Ditindaklanjuti"
         $actionItems = $this->buildActionItems($now);
@@ -100,7 +100,7 @@ class BauDashboardMetricsService
     /**
      * @return array{labels: list<string>, internal: list<int>, external: list<int>, max: int, total: int}
      */
-    private function buildTrendData(Carbon $startDate, Carbon $now, string $period): array
+    private function buildTrendData(Carbon $startDate, Carbon $now, string $period, ?array $visibleBookingIds): array
     {
         $buckets = [];
         $format = 'd M';
@@ -148,11 +148,13 @@ class BauDashboardMetricsService
 
         foreach ($buckets as $b) {
             $internal = Booking::whereBetween('created_at', [$b['start'], $b['end']])
+                ->when($visibleBookingIds !== null, fn ($query) => $query->whereIn('id', $visibleBookingIds))
                 ->where('applicant_type', '!=', 'external')
                 ->where('status', '!=', 'draft')
                 ->count();
 
             $external = Booking::whereBetween('created_at', [$b['start'], $b['end']])
+                ->when($visibleBookingIds !== null, fn ($query) => $query->whereIn('id', $visibleBookingIds))
                 ->where('applicant_type', 'external')
                 ->where('status', '!=', 'draft')
                 ->count();
@@ -178,9 +180,10 @@ class BauDashboardMetricsService
     /**
      * @return array{pending: int, approved: int, rejected: int, cancelled: int, total: int, items: list<array{label: string, count: int, pct: float, color: string}>}
      */
-    private function buildStatusData(Carbon $startDate, Carbon $now): array
+    private function buildStatusData(Carbon $startDate, Carbon $now, ?array $visibleBookingIds): array
     {
         $base = Booking::whereBetween('created_at', [$startDate, $now])
+            ->when($visibleBookingIds !== null, fn ($query) => $query->whereIn('id', $visibleBookingIds))
             ->where('status', '!=', 'draft');
 
         $pending = (clone $base)->whereIn('status', ['submitted', 'under_review', 'awaiting_payment'])->count();
@@ -234,11 +237,12 @@ class BauDashboardMetricsService
     /**
      * @return array{items: list<array{name: string, count: int, pct: float}>, total_sessions: int}
      */
-    private function buildFacilityUsageData(Carbon $startDate, Carbon $now): array
+    private function buildFacilityUsageData(Carbon $startDate, Carbon $now, ?array $visibleBookingIds): array
     {
         $raw = DB::table('bookings')
             ->join('facilities', 'bookings.facility_id', '=', 'facilities.id')
             ->whereBetween('bookings.created_at', [$startDate, $now])
+            ->when($visibleBookingIds !== null, fn ($query) => $query->whereIn('bookings.id', $visibleBookingIds))
             ->where('bookings.status', '!=', 'draft')
             ->select('facilities.name as facility_name', DB::raw('count(bookings.id) as booking_count'))
             ->groupBy('facilities.id', 'facilities.name')

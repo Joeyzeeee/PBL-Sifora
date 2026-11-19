@@ -95,7 +95,7 @@ class OrganizationApprovalQueueController extends Controller
 
         // 2. Antrean persetujuan fasilitas eksternal untuk pimpinan / Wadir II (setelah disetujui BAU)
         $externalPending = collect();
-        if ($user->hasRole('leadership') && ($isWadirII || (! $isWadirII && ! $isWadirIII))) {
+        if ($user->hasRole('leadership') && $isWadirII) {
             $externalPending = BookingApproval::with(['booking.facility', 'booking.guestApplicant'])
                 ->where('role_name', 'leadership')
                 ->where('status', 'pending')

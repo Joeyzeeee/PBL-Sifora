@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BookingApproval;
+use App\Models\OrganizationPosition;
 use App\Models\User;
 use App\Notifications\ApprovalActionRequired;
 use App\Services\Booking\ApprovalNotificationService;
@@ -155,6 +156,11 @@ class ApprovalTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
+        OrganizationPosition::create([
+            'user_id' => $leader->id, 'position' => 'wadir_ii',
+            'starts_on' => now()->subDay(), 'ends_on' => now()->addYear(),
+            'recorded_by' => $bau->id,
+        ]);
         $data = $this->createDummyData('bau', 'pending', 'student');
         $bookingId = DB::table('booking_approvals')->where('id', $data['approvalId'])->value('booking_id');
         $nextId = (string) Str::uuid();

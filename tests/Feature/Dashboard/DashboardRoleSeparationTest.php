@@ -95,7 +95,7 @@ class DashboardRoleSeparationTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('Dashboard');
-        $response->assertSee('Ringkasan persetujuan fasilitas dan tarif.');
+        $response->assertSee('Ringkasan persetujuan fasilitas kampus.');
         $response->assertSee('Menunggu Persetujuan');
         $response->assertSee('Tarif Menunggu');
         $response->assertSee('Disetujui Bulan Ini');
@@ -387,6 +387,14 @@ class DashboardRoleSeparationTest extends TestCase
             'recorded_by' => $this->admin->id,
         ]);
 
+        $rate = FacilityDailyRate::create([
+            'facility_id' => $this->graha->id,
+            'daily_amount' => 17500000,
+            'effective_date' => now()->addDays(5),
+            'status' => 'pending',
+            'proposed_by' => $this->admin->id,
+        ]);
+
         $response = $this->actingAs($dualLeader)->get('/pimpinan/dashboard');
 
         $response->assertStatus(200);
@@ -395,6 +403,10 @@ class DashboardRoleSeparationTest extends TestCase
         $response->assertSee('Antrean Wadir II');
         $response->assertSee('Antrean Wadir III');
         $response->assertSee('Pengesahan Tarif Graha');
+        $response->assertSee('17.500.000');
+        $this->post(route('leadership.graha.rates.decide', $rate), ['decision' => 'approved'])
+            ->assertRedirect();
+        $this->assertSame('approved', $rate->fresh()->status);
     }
 
     public function test_presiden_bem_can_approve_at_bem_stage(): void
