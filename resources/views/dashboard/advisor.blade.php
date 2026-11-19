@@ -14,16 +14,10 @@
         </div>
 
         <div class="flex items-center gap-2">
-            <a href="{{ route('fasilitas.index') }}" class="inline-flex items-center gap-2 rounded-xl border border-outline-variant/60 bg-surface-container-lowest px-3.5 py-2 text-xs font-semibold shadow-xs hover:bg-surface-container transition-colors">
-                <span class="material-symbols-outlined text-[18px]">apartment</span>
-                <span>Katalog Fasilitas</span>
+            <a href="{{ route('facility.approvals.index') }}" class="inline-flex items-center gap-2 rounded-xl bg-secondary text-on-secondary px-3.5 py-2 text-xs font-semibold shadow-xs hover:bg-secondary/90 transition-colors">
+                <span class="material-symbols-outlined text-[18px]">domain_verification</span>
+                <span>Persetujuan Fasilitas</span>
             </a>
-            @if($canApproveOrganization)
-            <a href="{{ route('organization.approvals.index') }}" class="inline-flex items-center gap-2 rounded-xl bg-secondary text-on-secondary px-3.5 py-2 text-xs font-semibold shadow-xs hover:bg-secondary/90 transition-colors">
-                <span class="material-symbols-outlined text-[18px]">assignment_turned_in</span>
-                <span>Antrean Persetujuan</span>
-            </a>
-            @endif
         </div>
     </div>
 
@@ -79,16 +73,16 @@
         </div>
     </div>
 
-    <!-- Antrean Persetujuan (Maksimal 5) -->
+    <!-- Persetujuan Fasilitas (Maksimal 5) -->
     <div class="rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-5 shadow-xs">
         <div class="flex items-center justify-between mb-4">
             <div>
-                <h2 class="text-base font-bold text-on-surface">Antrean Persetujuan</h2>
-                <p class="text-xs text-on-surface-variant mt-0.5">Maksimal lima permohonan yang sedang menunggu keputusan Anda.</p>
+                <h2 class="text-base font-bold text-on-surface">Persetujuan Fasilitas</h2>
+                <p class="text-xs text-on-surface-variant mt-0.5">Antrean permohonan fasilitas organisasi binaan yang memerlukan keputusan Dosen Pembina.</p>
             </div>
-            @if($canApproveOrganization && $pendingReviewsCount > 0)
-                <a href="{{ route('organization.approvals.index') }}" class="text-xs font-semibold text-secondary hover:underline flex items-center gap-1">
-                    <span>Lihat Semua</span>
+            @if($pendingReviewsCount > 0)
+                <a href="{{ route('facility.approvals.index') }}" class="text-xs font-semibold text-secondary hover:underline flex items-center gap-1">
+                    <span>Buka Antrean</span>
                     <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
                 </a>
             @endif
@@ -96,9 +90,9 @@
 
         @if($pendingBookings->isEmpty())
             <div class="py-8 text-center text-on-surface-variant text-sm">
-                <span class="material-symbols-outlined text-3xl text-slate-400 block mb-1">task_alt</span>
-                <p class="font-medium text-slate-700">Tidak ada antrean menunggu</p>
-                <p class="text-xs text-slate-500 mt-0.5">Semua permohonan kegiatan organisasi binaan telah Anda proses.</p>
+                <span class="material-symbols-outlined text-3xl text-slate-400 block mb-1">domain_verification</span>
+                <p class="font-medium text-slate-700">Tidak ada antrean persetujuan fasilitas</p>
+                <p class="text-xs text-slate-500 mt-0.5">Permohonan fasilitas organisasi binaan akan muncul di sini setelah diajukan oleh pengurus.</p>
             </div>
         @else
             <div class="overflow-x-auto">
@@ -115,7 +109,7 @@
                     <tbody class="divide-y divide-outline-variant/30">
                         @foreach($pendingBookings as $booking)
                             @php
-                                $review = $booking->approvals->first(fn ($item) => $item->role_name === 'advisor' && $item->status === 'pending' && $item->assigned_at);
+                                $review = $booking->approvals->first(fn ($item) => in_array($item->role_name, ['advisor', 'organization_advisor'], true) && $item->status === 'pending' && $item->assigned_at);
                             @endphp
                             <tr class="hover:bg-surface-container-low/40 transition-colors">
                                 <td class="py-3.5 pr-4">

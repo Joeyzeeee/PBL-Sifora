@@ -28,7 +28,11 @@ class ApprovalController extends Controller
     {
         $booking = $approval->booking;
         if ($booking->applicant_type === 'organization') {
-            abort_unless(app(OrganizationApprovalService::class)->canReview($approval, auth()->user()), 403);
+            abort_unless(app(OrganizationApprovalService::class)->canReview($approval, auth()->user())
+                || (auth()->user()->hasRole('advisor') && in_array(auth()->id(), [
+                    $booking->organization?->advisor_user_id,
+                    $booking->partnerOrganization?->advisor_user_id,
+                ], true)), 403);
         } else {
             Gate::authorize('view', $booking);
             abort_unless(auth()->user()->hasRole($approval->role_name), 403);

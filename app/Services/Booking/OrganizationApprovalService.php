@@ -57,6 +57,11 @@ final class OrganizationApprovalService
 
     public function hasActiveAppointment(User $user, array $positions): bool
     {
+        if (in_array('advisor', $positions, true) && $user->hasRole('advisor')) {
+            if (\App\Models\Organization::where('advisor_user_id', $user->id)->where('is_active', true)->exists()) {
+                return true;
+            }
+        }
         if (! Schema::hasTable('organization_positions')) {
             return false;
         }
@@ -119,7 +124,7 @@ final class OrganizationApprovalService
         $at = now();
         return match ($approval->role_name) {
             self::CHAIR => $this->organizationPosition($authority, $booking, $user, 'chair', 'vice_chair', $at),
-            self::ADVISOR => $user->hasRole('advisor') && $authority->hasPosition($user, 'advisor', $booking->organization_id, $at) ? 'advisor' : null,
+            self::ADVISOR => $user->hasRole('advisor') && ($authority->hasPosition($user, 'advisor', $booking->organization_id, $at) || $booking->organization?->advisor_user_id === $user->id || $booking->partnerOrganization?->advisor_user_id === $user->id) ? 'advisor' : null,
             self::BEM => $this->campusPosition($authority, $booking, $user, 'bem_president', 'bem_vice_president', $at),
             self::WADIR_III => $user->hasRole('leadership') && $authority->hasPosition($user, 'wadir_iii', null, $at) ? 'wadir_iii' : null,
             self::BAU => $user->hasRole('bau') ? 'bau' : null,

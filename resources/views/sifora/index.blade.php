@@ -5,7 +5,7 @@
 
 @push('head')
     <meta name="description" content="SIFORA memudahkan sivitas akademika Polinema menemukan, memeriksa jadwal, dan mengajukan peminjaman fasilitas kampus.">
-    <link rel="stylesheet" href="{{ asset('assets/sifora/landing.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/landing.css') }}?v=1.4">
 @endpush
 
 @section('content')
@@ -30,7 +30,7 @@
             </div>
             <div class="sf-hero-art" aria-hidden="true">
                 <span class="sf-orb sf-orb-one"></span><span class="sf-orb sf-orb-two"></span><span class="sf-orb sf-orb-three"></span>
-                <img src="{{ asset('images/mascot-siprima.png') }}" alt="Maskot SIPRIMA Polinema" class="sf-mascot-img" fetchpriority="high" loading="eager">
+                <img src="{{ asset('images/mascot-siprima.png') }}?v=1.2" alt="Maskot SIPRIMA Polinema" class="sf-mascot-img" fetchpriority="high" loading="eager" width="567" height="671">
             </div>
         </section>
 

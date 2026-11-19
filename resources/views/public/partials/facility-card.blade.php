@@ -1,7 +1,7 @@
 @php
     $imageUrl = $facility->primaryImageUrl();
     $detailUrl = route('fasilitas.show', ['facility' => $facility->code] + ($query ?? []));
-    $isStudentUser = $isStudent ?? (auth()->check() && auth()->user()->hasRole('student'));
+    $isStudentUser = $isStudent ?? (auth()->check() && auth()->user()->hasAnyRole(['student', 'advisor', 'leadership']));
 @endphp
 <article class="sf-catalog-card">
     <a class="sf-catalog-card-image" href="{{ $detailUrl }}" aria-label="Lihat detail {{ $facility->name }}">

@@ -305,14 +305,25 @@ class DashboardController extends Controller
         $isWadirII = $authority->hasActiveAppointment($user, ['wadir_ii']);
         $isWadirIII = $authority->hasActiveAppointment($user, ['wadir_iii']);
 
+        $period = $request->query('period', '30d');
+        if (! in_array($period, ['7d', '30d', '90d', 'semester'], true)) {
+            $period = '30d';
+        }
+
         $data = [
             'user' => $user,
+            'period' => $period,
             'isWadirII' => $isWadirII,
             'isWadirIII' => $isWadirIII,
             'isDualRole' => $isWadirII && $isWadirIII,
             'isUnassigned' => ! $isWadirII && ! $isWadirIII,
             'canApproveWadirII' => $isWadirII,
             'canApproveWadirIII' => $isWadirIII,
+            // Charts & Recent Queue
+            'trendChart' => ['labels' => [], 'internal' => [], 'external' => [], 'max' => 5, 'total' => 0],
+            'statusChart' => ['pending' => 0, 'approved' => 0, 'rejected' => 0, 'cancelled' => 0, 'total' => 0, 'items' => []],
+            'facilityChart' => ['items' => [], 'total_sessions' => 0],
+            'recentQueue' => collect(),
             // Wadir II Stats & Data
             'wadirIIPendingCount' => 0,
             'wadirIIPendingApprovals' => collect(),
@@ -342,7 +353,22 @@ class DashboardController extends Controller
         try {
             $data['totalCampusBookings'] = Booking::count();
 
-            // WADIR II SECTION: Persetujuan Fasilitas & Tarif
+            // Metrik Grafik & Pengajuan Terkini
+            $metricsService = app(\App\Services\Dashboard\BauDashboardMetricsService::class);
+            $metrics = $metricsService->getMetrics($period);
+            $data['trendChart'] = $metrics['trendChart'];
+            $data['statusChart'] = $metrics['statusChart'];
+            $data['facilityChart'] = $metrics['facilityChart'];
+
+            $data['recentQueue'] = Booking::with([
+                'user:id,name,login_id,email',
+                'facility:id,code,name,location',
+                'organization:id,name,abbreviation',
+                'guestApplicant:id,booking_id,name,institution_name',
+                'approvals',
+            ])->latest()->limit(8)->get();
+
+            // WADIR II SECTION: Persetujuan Fasilitas
             if ($isWadirII) {
                 // 1. Antrean persetujuan fasilitas untuk Wadir II:
                 // a. Tamu eksternal yang sudah disetujui BAU (tahap 'leadership')
@@ -372,16 +398,7 @@ class DashboardController extends Controller
                 $data['wadirIIPendingApprovals'] = $wadirIIQueue;
                 $data['wadirIIPendingCount'] = $wadirIIQueue->count();
 
-                // 2. Tarif Menunggu Pengesahan (hanya untuk Wadir II)
-                $pendingRates = FacilityDailyRate::where('status', 'pending')
-                    ->whereHas('facility', fn ($facility) => $facility->where('code', config('sifora.graha_facility_code')))
-                    ->with(['facility', 'proposer'])
-                    ->orderBy('created_at')
-                    ->get();
-                $data['pendingGrahaRates'] = $pendingRates;
-                $data['pendingGrahaRatesCount'] = $pendingRates->count();
-
-                // 3. Keputusan Wadir II bulan ini
+                // 2. Keputusan Wadir II bulan ini
                 $wadirIIDecisions = BookingApproval::whereIn('role_name', ['leadership', OrganizationApprovalService::WADIR_II])
                     ->where('approver_id', $user->id);
 

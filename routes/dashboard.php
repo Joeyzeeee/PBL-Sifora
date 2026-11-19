@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(['auth', 'account.ready'])->group(function () {
     Route::get('/persetujuan-organisasi', [OrganizationApprovalQueueController::class, 'index'])
         ->name('organization.approvals.index');
+    Route::get('/persetujuan-fasilitas', [OrganizationApprovalQueueController::class, 'index'])
+        ->name('facility.approvals.index');
     Route::post('/persetujuan-organisasi/{booking}/rekonsiliasi', [OrganizationApprovalQueueController::class, 'reconcile'])
         ->middleware('role:bau')->name('organization.approvals.reconcile');
     // Role Dispatcher
