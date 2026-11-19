@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Notifications\GuestPaymentConfirmed;
+use App\Support\StagingDemoMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
@@ -77,6 +78,7 @@ class GuestPaymentNoticeService
                     'document' => $document->id,
                 ]),
                 URL::temporarySignedRoute('guest.track.email', $expiresAt, ['booking' => $booking->id]),
+                app(StagingDemoMode::class)->isDemoBooking($booking),
             ));
             $locked->update(['last_notified_at' => now()]);
 

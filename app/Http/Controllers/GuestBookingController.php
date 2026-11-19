@@ -2,23 +2,37 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\BookingDocument;
+use App\Jobs\SendGuestInvoiceEmail;
 use App\Models\Booking;
+use App\Models\BookingDocument;
 use App\Models\Facility;
 use App\Models\GuestApplicant;
 use App\Notifications\GuestTrackingLink;
 use App\Notifications\GuestTrackingLinkRenewed;
-use App\Services\Booking\GuestBookingService;
+use App\Services\Booking\BookingWorkflowService;
 use App\Services\Booking\GuestBookingRevisionService;
+use App\Services\Booking\GuestBookingService;
+use App\Services\Booking\GuestPaymentNoticeService;
+use App\Services\Booking\GuestPermitAccess;
 use App\Services\Booking\MidtransSnapService;
+use App\Services\Booking\OfficialDocumentDataFactory;
+use App\Services\Booking\PermitService;
 use App\Support\FacilityAvailability;
 use App\Support\GuestBookingWindows;
+use App\Support\SimplePdf;
+use App\Support\StagingDemoMode;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class GuestBookingController extends Controller
 {
@@ -43,10 +57,6 @@ class GuestBookingController extends Controller
                 ->first();
         }
 
-        if ($graha && ! $graha->allow_external) {
-            $graha->update(['allow_external' => true]);
-        }
-
         return $graha;
     }
 
@@ -62,10 +72,11 @@ class GuestBookingController extends Controller
             'graha' => $graha,
             'facilities' => $facilities,
             'submissionKey' => $request->session()->get('guest_submission_key'),
+            'stagingDemo' => app(StagingDemoMode::class)->enabled(),
         ]);
     }
 
-    public function availability(Request $request): \Illuminate\Http\JsonResponse
+    public function availability(Request $request): JsonResponse
     {
         $graha = $this->resolveGrahaFacility();
         if (! $request->filled('facility_id') && $graha) {
@@ -85,18 +96,21 @@ class GuestBookingController extends Controller
         }
         try {
             $windows = GuestBookingWindows::fromInput($data);
-        } catch (\Illuminate\Validation\ValidationException $exception) {
+        } catch (ValidationException $exception) {
             return response()->json(['status' => 'invalid', 'message' => collect($exception->errors())->flatten()->first()], 422);
         }
         $reason = null;
         foreach ($windows as $window) {
             $dailyReason = FacilityAvailability::reason($facility, $window['start'], $window['end']);
-            if ($dailyReason === FacilityAvailability::REASON_PENDING) $reason = $dailyReason;
+            if ($dailyReason === FacilityAvailability::REASON_PENDING) {
+                $reason = $dailyReason;
+            }
             if ($dailyReason && $dailyReason !== FacilityAvailability::REASON_PENDING) {
                 $reason = $dailyReason;
                 break;
             }
         }
+
         return response()->json([
             'status' => $reason ?? 'available',
             'message' => match ($reason) {
@@ -173,6 +187,7 @@ class GuestBookingController extends Controller
             abort(419, 'Form telah digunakan. Buka kembali halaman pengajuan.');
         }
 
+        $data['_staging_demo'] = app(StagingDemoMode::class)->enabled();
         $result = $service->submit($data, $data['submission_key']);
         $request->session()->forget('guest_submission_key');
         $url = route('guest.track', $result['token']);
@@ -180,7 +195,8 @@ class GuestBookingController extends Controller
         try {
             Notification::route('mail', $data['email'])
                 ->notify(new GuestTrackingLink($result['booking']->booking_code, $url,
-                    route('guest.email.verify', $result['verificationToken'])));
+                    route('guest.email.verify', $result['verificationToken']),
+                    app(StagingDemoMode::class)->isDemoBooking($result['booking'])));
         } catch (\Throwable $exception) {
             report($exception);
         }
@@ -188,7 +204,7 @@ class GuestBookingController extends Controller
         return redirect()->to($url.'?submitted=1');
     }
 
-    public function trackIndex(Request $request): \Illuminate\Http\Response
+    public function trackIndex(Request $request): Response
     {
         $input = $request->query('kode');
         $code = is_string($input) ? strtoupper(trim($input)) : '';
@@ -202,11 +218,11 @@ class GuestBookingController extends Controller
         // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
         if ($booking && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
             $pendingPayment = $booking->payments()->where('status', 'pending')->latest()->first();
-            if ($pendingPayment && app(\App\Services\Booking\MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
+            if ($pendingPayment && app(MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
                 $booking = $booking->fresh(['facility', 'invoices:id,booking_id,status']);
             }
         }
-        $permitAvailable = $booking && app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($booking) !== null;
+        $permitAvailable = $booking && app(GuestPermitAccess::class)->documentFor($booking) !== null;
         $permitDownloadUrl = null;
 
         return response()->view('public.guest-track-index', compact('code', 'searched', 'invalid', 'booking', 'permitAvailable', 'permitDownloadUrl'))
@@ -229,7 +245,8 @@ class GuestBookingController extends Controller
                 Notification::route('mail', $guest->email)->notify(new GuestTrackingLinkRenewed(
                     $guest->booking->booking_code,
                     route('guest.track', $token),
-                    $verificationToken ? route('guest.email.verify', $verificationToken) : null
+                    $verificationToken ? route('guest.email.verify', $verificationToken) : null,
+                    app(StagingDemoMode::class)->isDemoBooking($guest->booking),
                 ));
                 GuestApplicant::whereKey($guest->id)->where('tracking_token_hash', $guest->tracking_token_hash)
                     ->update([
@@ -242,6 +259,7 @@ class GuestBookingController extends Controller
                 report($exception);
             }
         }
+
         return back()->with('tracking_renew_status', 'Permintaan diproses. Jika data cocok dan layanan email tersedia, tautan baru akan masuk ke email PIC atau Mailpit lokal. Jika belum masuk, periksa layanan email lalu coba lagi.');
     }
 
@@ -256,11 +274,12 @@ class GuestBookingController extends Controller
         ]);
         foreach ($guest->booking->invoices()->where('email_status', 'waiting_verification')->get() as $invoice) {
             try {
-                \App\Jobs\SendGuestInvoiceEmail::dispatch($invoice->id);
+                SendGuestInvoiceEmail::dispatch($invoice->id);
             } catch (\Throwable $exception) {
                 report($exception);
             }
         }
+
         return redirect()->route('guest.track.index', ['kode' => $guest->booking->booking_code])
             ->with('status', 'Alamat email berhasil diverifikasi. Simpan tautan pribadi dari email untuk melihat dokumen dan tagihan.');
     }
@@ -282,6 +301,7 @@ class GuestBookingController extends Controller
             'submissionKey' => $request->session()->get('guest_revision_key'),
             'revisionBooking' => $guest->booking->load('guestApplicant'),
             'revisionToken' => $token,
+            'stagingDemo' => app(StagingDemoMode::class)->isDemoBooking($guest->booking),
         ]);
     }
 
@@ -323,55 +343,59 @@ class GuestBookingController extends Controller
             try {
                 Notification::route('mail', $data['email'])->notify(new GuestTrackingLink(
                     $guest->booking->booking_code, route('guest.track', $activeToken),
-                    route('guest.email.verify', $result['verificationToken'])
+                    route('guest.email.verify', $result['verificationToken']),
+                    app(StagingDemoMode::class)->isDemoBooking($guest->booking),
                 ));
             } catch (\Throwable $exception) {
                 report($exception);
             }
         }
+
         return redirect()->route('guest.track', ['token' => $activeToken, 'revised' => 1]);
     }
 
-    public function track(string $token): \Illuminate\Http\Response
+    public function track(string $token): Response
     {
         $guest = $this->findGuest($token);
+
         return $this->renderTracking($guest, $token);
     }
 
-    public function trackByEmail(Booking $booking): \Illuminate\Http\Response
+    public function trackByEmail(Booking $booking): Response
     {
         abort_unless($booking->isGuestExternalRental() && $booking->guestApplicant, 404);
+
         return $this->renderTracking($booking->guestApplicant, null);
     }
 
-    private function renderTracking(GuestApplicant $guest, ?string $token): \Illuminate\Http\Response
+    private function renderTracking(GuestApplicant $guest, ?string $token): Response
     {
         $booking = $guest->booking;
 
         // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
         if (in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
             $pendingPayment = $booking->payments()->where('status', 'pending')->latest()->first();
-            if ($pendingPayment && app(\App\Services\Booking\MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
+            if ($pendingPayment && app(MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
                 $booking = $guest->booking->fresh();
             }
         }
 
         $booking = $booking->load(['facility', 'documents', 'statusHistories', 'payments', 'invoices.payment']);
         $invoice = $booking->invoices->first();
-        if ($invoice && $invoice->pdf_path && ! \Illuminate\Support\Facades\Storage::disk('local')->exists($invoice->pdf_path)) {
+        if ($invoice && $invoice->pdf_path && ! Storage::disk('local')->exists($invoice->pdf_path)) {
             try {
                 $invoice->loadMissing(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment']);
-                $pdf = \App\Support\SimplePdf::renderInvoice(app(\App\Services\Booking\OfficialDocumentDataFactory::class)->invoice($invoice));
-                \Illuminate\Support\Facades\Storage::disk('local')->put($invoice->pdf_path, $pdf);
+                $pdf = SimplePdf::renderInvoice(app(OfficialDocumentDataFactory::class)->invoice($invoice));
+                Storage::disk('local')->put($invoice->pdf_path, $pdf);
             } catch (\Throwable $exception) {
                 report($exception);
             }
         }
-        $downloadUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
-        $payUrl = $invoice ? \Illuminate\Support\Facades\URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
+        $downloadUrl = $invoice ? URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
+        $payUrl = $invoice ? URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
 
-        $permit = app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($booking);
-        $permitDownloadUrl = $permit ? \Illuminate\Support\Facades\URL::temporarySignedRoute(
+        $permit = app(GuestPermitAccess::class)->documentFor($booking);
+        $permitDownloadUrl = $permit ? URL::temporarySignedRoute(
             'guest.public.permit.download', now()->addMinutes(30), ['booking' => $booking->id, 'document' => $permit->id]
         ) : null;
 
@@ -380,12 +404,12 @@ class GuestBookingController extends Controller
             ->header('Referrer-Policy', 'no-referrer');
     }
 
-    public function download(string $token, BookingDocument $document): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    public function download(string $token, BookingDocument $document): BinaryFileResponse
     {
         $guest = $this->findGuest($token);
         abort_unless($document->booking_id === $guest->booking_id, 404);
         if ($document->document_type === 'surat_izin') {
-            $valid = app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($guest->booking);
+            $valid = app(GuestPermitAccess::class)->documentFor($guest->booking);
             abort_unless($valid && $valid->id === $document->id, 404);
         }
         abort_unless(Storage::disk('local')->exists($document->file_path), 404);
@@ -396,9 +420,9 @@ class GuestBookingController extends Controller
         ]);
     }
 
-    public function downloadPublicPermit(Booking $booking, BookingDocument $document): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    public function downloadPublicPermit(Booking $booking, BookingDocument $document): BinaryFileResponse
     {
-        $validDocument = app(\App\Services\Booking\GuestPermitAccess::class)->documentFor($booking);
+        $validDocument = app(GuestPermitAccess::class)->documentFor($booking);
         abort_unless($validDocument && $validDocument->id === $document->id, 404);
 
         return response()->download(Storage::disk('local')->path($document->file_path), 'Surat-Izin-'.$booking->booking_code.'.pdf', [
@@ -422,10 +446,10 @@ class GuestBookingController extends Controller
 
         // Jika MIDTRANS_SERVER_KEY belum diisi (lingkungan development lokal)
         if (! config('services.midtrans.server_key')) {
-            return \Illuminate\Support\Facades\DB::transaction(function () use ($invoice, $payment, $booking) {
+            return DB::transaction(function () use ($invoice, $payment, $booking) {
                 $payment->update([
                     'status' => 'paid',
-                    'transaction_id' => 'SIMULATED-' . time(),
+                    'transaction_id' => 'SIMULATED-'.time(),
                     'payment_type' => 'bank_transfer_simulation',
                     'paid_at' => now(),
                 ]);
@@ -434,7 +458,7 @@ class GuestBookingController extends Controller
                     'paid_at' => now(),
                 ]);
 
-                app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus(
+                app(BookingWorkflowService::class)->changeStatus(
                     $booking,
                     'approved',
                     null,
@@ -442,13 +466,13 @@ class GuestBookingController extends Controller
                 );
                 $booking->update(['approved_at' => now()]);
 
-                $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
-                $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
+                $fresh = Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
+                $permit = app(PermitService::class)->issueIfReady($fresh);
 
                 if ($permit) {
-                    $notices = app(\App\Services\Booking\GuestPaymentNoticeService::class);
+                    $notices = app(GuestPaymentNoticeService::class);
                     $notices->markPending($payment);
-                    \Illuminate\Support\Facades\DB::afterCommit(function () use ($notices, $fresh): void {
+                    DB::afterCommit(function () use ($notices, $fresh): void {
                         try {
                             $notices->sendIfReady($fresh);
                         } catch (\Throwable $exception) {
@@ -465,7 +489,8 @@ class GuestBookingController extends Controller
             $gateway->initiate($payment);
         } catch (\Throwable $exception) {
             report($exception);
-            return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: ' . $exception->getMessage()]);
+
+            return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: '.$exception->getMessage()]);
         }
 
         return back();
@@ -475,6 +500,7 @@ class GuestBookingController extends Controller
     {
         $guest = GuestApplicant::with('booking')->where('tracking_token_hash', hash('sha256', $token))->firstOrFail();
         abort_if($guest->tracking_expires_at?->isPast(), 410, 'Tautan lacak pribadi telah kedaluwarsa. Minta tautan baru melalui email terdaftar.');
+
         return $guest;
     }
 }

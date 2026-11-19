@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\PaymentWebhookEvent;
 use App\Support\FacilityAvailability;
 use App\Support\MidtransEnvironment;
+use App\Support\StagingDemoMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -40,12 +41,14 @@ class MidtransPaymentProcessor
             MidtransEnvironment::assertServerKeyMatchesEnvironment($signatureSecret);
         } catch (\RuntimeException $exception) {
             Log::error($exception->getMessage());
+
             return $this->result(503, 'Payment gateway environment mismatch');
         }
 
         $calculatedSignature = hash('sha512', $orderId.$statusCode.$grossAmount.$signatureSecret);
         if (! hash_equals($calculatedSignature, $signatureKey)) {
             Log::warning('Midtrans notification signature tidak valid.', ['order_id' => $orderId]);
+
             return $this->result(403, 'Invalid signature');
         }
 
@@ -80,6 +83,13 @@ class MidtransPaymentProcessor
             }
 
             $booking = Booking::whereKey($payment->booking_id)->lockForUpdate()->first();
+            if ($booking && app(StagingDemoMode::class)->isDemoBooking($booking)) {
+                try {
+                    app(StagingDemoMode::class)->assertSafe();
+                } catch (\RuntimeException) {
+                    return $this->result(409, 'Staging demo environment mismatch');
+                }
+            }
             if (! $booking?->isGuestExternalRental()
                 || $booking->facility?->code !== config('sifora.graha_facility_code')) {
                 return $this->result(409, 'Payment route is only available for external Graha rental');
@@ -131,6 +141,7 @@ class MidtransPaymentProcessor
                     'booking_status' => $booking->status,
                     'conflict' => $hasConflict,
                 ]);
+
                 return $this->result(200, 'Payment requires manual reconciliation');
             }
 
@@ -200,13 +211,16 @@ class MidtransPaymentProcessor
     private function hasExclusiveConflict(Booking $booking): bool
     {
         $counts = FacilityAvailability::conflictCounts($booking);
+
         return ($counts['held'] + $counts['booked'] + $counts['blocked']) > 0;
     }
 
     private function settledAt(array $payload): ?CarbonImmutable
     {
         foreach (['settlement_time', 'transaction_time'] as $field) {
-            if (! is_string($payload[$field] ?? null) || $payload[$field] === '') continue;
+            if (! is_string($payload[$field] ?? null) || $payload[$field] === '') {
+                continue;
+            }
             try {
                 return CarbonImmutable::createFromFormat(
                     'Y-m-d H:i:s', $payload[$field], config('app.timezone', 'Asia/Jakarta')
@@ -215,6 +229,7 @@ class MidtransPaymentProcessor
                 return null;
             }
         }
+
         return null;
     }
 
@@ -254,8 +269,11 @@ class MidtransPaymentProcessor
 
     private function normalizedAmount(string $amount): ?string
     {
-        if (! preg_match('/^\d+(?:\.\d{1,2})?$/D', $amount)) return null;
+        if (! preg_match('/^\d+(?:\.\d{1,2})?$/D', $amount)) {
+            return null;
+        }
         [$whole, $fraction] = array_pad(explode('.', $amount, 2), 2, '');
+
         return (ltrim($whole, '0') ?: '0').'.'.str_pad($fraction, 2, '0');
     }
 

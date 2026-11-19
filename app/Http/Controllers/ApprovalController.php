@@ -6,21 +6,23 @@ use App\Models\Booking;
 use App\Models\BookingApproval;
 use App\Models\Facility;
 use App\Models\Payment;
+use App\Models\User;
 use App\Notifications\GuestBookingStatusUpdated;
 use App\Services\Booking\ApprovalNotificationService;
-use App\Services\Booking\PermitService;
-use App\Services\Booking\MidtransSnapService;
+use App\Services\Booking\BookingWorkflowService;
 use App\Services\Booking\GrahaInvoiceService;
+use App\Services\Booking\MidtransSnapService;
 use App\Services\Booking\OrganizationApprovalService;
+use App\Services\Booking\PermitService;
 use App\Support\FacilityAvailability;
+use App\Support\StagingDemoMode;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
-
 
 class ApprovalController extends Controller
 {
@@ -61,16 +63,23 @@ class ApprovalController extends Controller
             'notes' => 'required_if:status,revision,rejected|string|nullable', // Catatan wajib jika revisi/tolak
         ]);
 
-        /** @var \App\Models\User $user */
+        /** @var User $user */
         $user = Auth::user();
         $booking = $approval->booking;
         if ($booking->applicant_type === 'organization') {
             app(OrganizationApprovalService::class)->process($approval, $user, $request->status, $request->notes);
+
             return $request->expectsJson()
                 ? response()->json(['message' => 'Keputusan persetujuan organisasi tersimpan.'])
                 : back()->with('status', 'Keputusan persetujuan organisasi tersimpan.');
         }
         Gate::authorize('view', $booking);
+
+        $decisionNote = $request->notes;
+        if (app(StagingDemoMode::class)->isDemoBooking($booking)) {
+            app(StagingDemoMode::class)->assertSafe();
+            $decisionNote = StagingDemoMode::LABEL.($decisionNote ? "\n{$decisionNote}" : '');
+        }
 
         // 1. Validasi Urutan (Pastikan tahap ini adalah tahap yang sedang aktif/pending)
         if ($approval->status !== 'pending') {
@@ -79,29 +88,29 @@ class ApprovalController extends Controller
 
         // 2. Otorisasi berdasarkan Role & Scope
         $roleName = $approval->role_name;
-        
+
         // Cek spesifik untuk Dosen Pembina
         if ($roleName === 'advisor') {
-            if ($booking->user_id === null || !$user->hasRole('advisor') || ! in_array($user->id, [
+            if ($booking->user_id === null || ! $user->hasRole('advisor') || ! in_array($user->id, [
                 $booking->organization?->advisor_user_id,
                 $booking->partnerOrganization?->advisor_user_id,
             ], true)) {
                 return response()->json(['message' => 'Akses ditolak. Anda bukan dosen pembina organisasi ini.'], 403);
             }
-        } 
+        }
         // Cek spesifik untuk Ketua Organisasi
         elseif ($roleName === 'organization_lead') {
-            if (!$user->isOrganizationLead($booking->organization_id)) {
+            if (! $user->isOrganizationLead($booking->organization_id)) {
                 return response()->json(['message' => 'Akses ditolak. Anda bukan ketua/PJ organisasi ini.'], 403);
             }
         }
         // Cek untuk BAU & Pimpinan
         elseif (in_array($roleName, ['bau', 'leadership'])) {
-            if (!$user->hasRole($roleName)) {
+            if (! $user->hasRole($roleName)) {
                 return response()->json(['message' => "Akses ditolak. Membutuhkan role {$roleName}."], 403);
             }
             if ($roleName === 'leadership') {
-                $authority = app(\App\Services\Booking\OrganizationApprovalService::class);
+                $authority = app(OrganizationApprovalService::class);
                 if (! $authority->hasActiveAppointment($user, ['wadir_ii'])) {
                     return response()->json(['message' => 'Akses ditolak. Persetujuan fasilitas dan sewa merupakan kewenangan Wakil Direktur II.'], 403);
                 }
@@ -111,7 +120,7 @@ class ApprovalController extends Controller
         }
 
         // 3. Proses Transaksi Database
-        return DB::transaction(function () use ($request, $approval, $booking, $user) {
+        return DB::transaction(function () use ($request, $approval, $booking, $user, $decisionNote) {
             $approval = BookingApproval::whereKey($approval->id)->lockForUpdate()->firstOrFail();
             if ($approval->status !== 'pending' || $approval->assigned_at === null) {
                 return response()->json(['message' => 'Tahap ini belum aktif atau sudah diproses.'], 403);
@@ -145,6 +154,7 @@ class ApprovalController extends Controller
                     $reason = FacilityAvailability::reason($facility, $window->start_at, $window->end_at);
                     if ($reason !== null && $reason !== FacilityAvailability::REASON_PENDING) {
                         $message = 'Pengajuan tidak dapat dilanjutkan karena jadwal fasilitas sedang ditahan atau sudah terisi.';
+
                         return $request->expectsJson()
                             ? response()->json(['message' => $message], 409)
                             : back()->withErrors(['schedule' => $message]);
@@ -155,7 +165,7 @@ class ApprovalController extends Controller
             // Update status persetujuan
             $approval->update([
                 'status' => $status,
-                'note' => $request->notes,
+                'note' => $decisionNote,
                 'approver_id' => $user->id,
                 'decided_at' => $now,
             ]);
@@ -248,15 +258,15 @@ class ApprovalController extends Controller
                     'old_status' => $oldStatus,
                     'new_status' => $newBookingStatus, // <-- Menggunakan kolom 'new_status' sesuai migrasi
                     'changed_by' => $user->id,
-                    'note' => $request->notes ?: "Status diubah setelah keputusan tahap {$approval->step_name}.",
+                    'note' => $decisionNote ?: "Status diubah setelah keputusan tahap {$approval->step_name}.",
                     'created_at' => $now,
                 ]);
 
-                app(\App\Services\Booking\BookingWorkflowService::class)->syncMaintenanceSchedule(
+                app(BookingWorkflowService::class)->syncMaintenanceSchedule(
                     $booking->fresh(),
                     $newBookingStatus,
                     $user,
-                    $request->notes ?: "Keputusan tahap {$approval->step_name}: {$newBookingStatus}"
+                    $decisionNote ?: "Keputusan tahap {$approval->step_name}: {$newBookingStatus}"
                 );
             }
 

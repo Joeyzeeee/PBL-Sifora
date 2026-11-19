@@ -28,6 +28,9 @@
 <div class="sf-public-shell">
     @include('public.partials.header', ['active' => 'fasilitas'])
     <main id="main-content" class="sf-guest-main">
+        @if($stagingDemo ?? false)
+            <div class="sf-guest-alert" role="alert"><strong>{{ \App\Support\StagingDemoMode::LABEL }}</strong><br>Form ini hanya untuk pengujian terbatas Midtrans Sandbox.</div>
+        @endif
         <div class="sf-guest-heading">
             <span class="sf-section-label">Peminjaman eksternal tanpa akun</span>
             <h1>{{ $revisionBooking ? 'Perbaiki pengajuan' : 'Ajukan peminjaman fasilitas' }}</h1>

@@ -8,8 +8,11 @@ use App\Models\BookingApproval;
 use App\Models\FacilityDailyRate;
 use App\Models\Payment;
 use App\Models\RentalInvoice;
+use App\Support\SimplePdf;
+use App\Support\StagingDemoMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -33,8 +36,14 @@ class GrahaInvoiceService
         }
 
         $today = CarbonImmutable::now(config('app.timezone'))->toDateString();
+        $demo = app(StagingDemoMode::class);
+        if ($demo->isDemoBooking($booking)) {
+            $demo->assertSafe();
+        }
         $rate = FacilityDailyRate::where('facility_id', $booking->facility_id)
             ->where('status', 'approved')->whereDate('effective_date', '<=', $today)
+            ->when($demo->isDemoBooking($booking), fn ($query) => $query
+                ->where('note', 'like', '%'.StagingDemoMode::LABEL.'%'))
             ->orderByDesc('effective_date')->orderByDesc('approved_at')->first();
         if (! $rate || (float) $rate->daily_amount <= 0) {
             throw ValidationException::withMessages(['invoice' => 'Tarif harian resmi Graha belum tersedia. BAU perlu mengajukan tarif untuk disahkan Wadir II.']);
@@ -79,10 +88,10 @@ class GrahaInvoiceService
         ]);
 
         try {
-            if (! \Illuminate\Support\Facades\Storage::disk('local')->exists($invoice->pdf_path)) {
+            if (! Storage::disk('local')->exists($invoice->pdf_path)) {
                 $invoice->loadMissing(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment']);
-                $pdf = \App\Support\SimplePdf::renderInvoice(app(\App\Services\Booking\OfficialDocumentDataFactory::class)->invoice($invoice));
-                \Illuminate\Support\Facades\Storage::disk('local')->put($invoice->pdf_path, $pdf);
+                $pdf = SimplePdf::renderInvoice(app(OfficialDocumentDataFactory::class)->invoice($invoice));
+                Storage::disk('local')->put($invoice->pdf_path, $pdf);
             }
         } catch (\Throwable $exception) {
             report($exception);
@@ -116,6 +125,7 @@ class GrahaInvoiceService
         }
         $start = CarbonImmutable::parse($booking->start_at)->timezone($timezone)->startOfDay();
         $end = CarbonImmutable::parse($booking->end_at)->timezone($timezone)->startOfDay();
+
         return max(1, $start->diffInDays($end) + 1);
     }
 }

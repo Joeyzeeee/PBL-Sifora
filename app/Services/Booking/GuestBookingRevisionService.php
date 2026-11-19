@@ -11,6 +11,7 @@ use App\Models\Facility;
 use App\Models\GuestApplicant;
 use App\Support\FacilityAvailability;
 use App\Support\GuestBookingWindows;
+use App\Support\StagingDemoMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -69,17 +70,25 @@ class GuestBookingRevisionService
                         'start_at' => $window['start'], 'end_at' => $window['end'],
                     ]);
                 }
+                $existingPricing = $booking->pricing_snapshot ?? [];
+                $isDemo = app(StagingDemoMode::class)->isDemoBooking($booking);
+                $dailyRate = $isDemo
+                    ? (int) ($existingPricing['estimated_daily_rate'] ?? 0)
+                    : (int) $facility->rental_price;
+                if ($isDemo && $dailyRate <= 0) {
+                    throw ValidationException::withMessages(['facility_id' => 'Snapshot tarif simulasi staging tidak valid.']);
+                }
                 $booking->update([
                     'event_name' => $data['event_name'], 'event_description' => $data['event_description'] ?? null,
                     'purpose' => $data['purpose'], 'participant_count' => $data['participant_count'],
                     'start_at' => $windows[0]['start'], 'end_at' => $windows[array_key_last($windows)]['end'],
                     'status' => 'submitted', 'submitted_at' => now(),
-                    'price_amount' => (int) $facility->rental_price * count($windows),
-                    'pricing_snapshot' => [
-                        'estimated_daily_rate' => (int) $facility->rental_price,
-                        'estimated_total' => (int) $facility->rental_price * count($windows),
+                    'price_amount' => $dailyRate * count($windows),
+                    'pricing_snapshot' => array_merge($existingPricing, [
+                        'estimated_daily_rate' => $dailyRate,
+                        'estimated_total' => $dailyRate * count($windows),
                         'estimated_days' => count($windows),
-                    ],
+                    ]),
                 ]);
                 $pdfPath = 'private/booking_documents/'.$booking->id.'/permohonan-revisi-'.Str::uuid().'.pdf';
                 app(BookingDocumentService::class)->storeApplicationForm($booking->fresh(), null, $pdfPath);
@@ -111,9 +120,12 @@ class GuestBookingRevisionService
                 ]);
             });
         } catch (\Throwable $exception) {
-            if ($pdfPath) Storage::disk('local')->delete($pdfPath);
+            if ($pdfPath) {
+                Storage::disk('local')->delete($pdfPath);
+            }
             throw $exception;
         }
+
         return compact('verificationToken', 'trackingToken');
     }
 }

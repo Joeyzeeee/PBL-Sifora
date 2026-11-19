@@ -1,9 +1,13 @@
 <?php
 
+use App\Http\Controllers\DocumentVerificationController;
 use App\Http\Controllers\GuestBookingController;
 use App\Http\Controllers\GuestInvoiceController;
 use App\Http\Controllers\PublicMaintenanceController;
 use App\Http\Controllers\SiforaController;
+use App\Http\Controllers\StagingDemoAccessController;
+use App\Http\Middleware\GuestSignedLink;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -18,14 +22,16 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [SiforaController::class, 'home'])->name('home');
 Route::get('/panduan', [SiforaController::class, 'panduan'])->name('panduan');
 Route::get('/panduan/pdf', [SiforaController::class, 'panduanPdf'])->name('panduan.pdf');
-Route::get('/peminjaman/eksternal', [GuestBookingController::class, 'create'])->name('guest.booking.create');
-Route::post('/peminjaman/eksternal', [GuestBookingController::class, 'store'])->middleware('throttle:5,1')->name('guest.booking.store');
+Route::get('/peminjaman/eksternal/demo-access', StagingDemoAccessController::class)
+    ->middleware(['signed', 'throttle:10,1'])->name('staging.demo.access');
+Route::get('/peminjaman/eksternal', [GuestBookingController::class, 'create'])->middleware('staging.demo')->name('guest.booking.create');
+Route::post('/peminjaman/eksternal', [GuestBookingController::class, 'store'])->middleware(['staging.demo', 'throttle:5,1'])->name('guest.booking.store');
 Route::get('/peminjaman/eksternal/email/{token}', [GuestBookingController::class, 'verifyEmail'])->middleware('throttle:10,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.email.verify');
-Route::get('/peminjaman/eksternal/ketersediaan', [GuestBookingController::class, 'availability'])->middleware('throttle:30,1')->name('guest.booking.availability');
+Route::get('/peminjaman/eksternal/ketersediaan', [GuestBookingController::class, 'availability'])->middleware(['staging.demo', 'throttle:30,1'])->name('guest.booking.availability');
 Route::get('/lacak', [GuestBookingController::class, 'trackIndex'])->middleware('throttle:20,1')->name('guest.track.index');
 Route::post('/lacak/tautan-baru', [GuestBookingController::class, 'renewTracking'])->middleware('throttle:3,1')->name('guest.track.renew');
 Route::get('/lacak/{token}', [GuestBookingController::class, 'track'])->middleware('throttle:60,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.track');
-Route::get('/lacak/pribadi/{booking}', [GuestBookingController::class, 'trackByEmail'])->middleware([\App\Http\Middleware\GuestSignedLink::class, 'throttle:30,1'])->name('guest.track.email');
+Route::get('/lacak/pribadi/{booking}', [GuestBookingController::class, 'trackByEmail'])->middleware([GuestSignedLink::class, 'throttle:30,1'])->name('guest.track.email');
 Route::get('/lacak/{token}/revisi', [GuestBookingController::class, 'revisionForm'])->middleware('throttle:20,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.revision.edit');
 Route::post('/lacak/{token}/revisi', [GuestBookingController::class, 'updateRevision'])->middleware('throttle:5,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.revision.update');
 Route::get('/lacak/tagihan/{invoice}', [GuestInvoiceController::class, 'show'])->middleware(['signed', 'throttle:30,1'])->name('guest.invoice.show');
@@ -33,8 +39,8 @@ Route::get('/lacak/tagihan/{invoice}/pdf', [GuestInvoiceController::class, 'down
 Route::post('/lacak/tagihan/{invoice}/bayar', [GuestInvoiceController::class, 'pay'])->middleware(['signed', 'throttle:15,1'])->name('guest.invoice.pay');
 Route::post('/lacak/{token}/pembayaran', [GuestBookingController::class, 'preparePayment'])->middleware('throttle:15,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.payment.prepare');
 Route::get('/lacak/{token}/dokumen/{document}', [GuestBookingController::class, 'download'])->middleware('throttle:30,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.document.download');
-Route::get('/lacak/dokumen/{booking}/{document}/unduh', [GuestBookingController::class, 'downloadPublicPermit'])->middleware([\App\Http\Middleware\GuestSignedLink::class, 'throttle:30,1'])->name('guest.public.permit.download');
-Route::get('/dokumen/verifikasi/{token}', [\App\Http\Controllers\DocumentVerificationController::class, 'verify'])
+Route::get('/lacak/dokumen/{booking}/{document}/unduh', [GuestBookingController::class, 'downloadPublicPermit'])->middleware([GuestSignedLink::class, 'throttle:30,1'])->name('guest.public.permit.download');
+Route::get('/dokumen/verifikasi/{token}', [DocumentVerificationController::class, 'verify'])
     ->middleware('throttle:30,1')
     ->where('token', '[A-Za-z0-9]{32,64}')
     ->name('document.verify');
@@ -44,12 +50,14 @@ Route::get('/fasilitas/{facility?}', [SiforaController::class, 'fasilitasShow'])
     ->name('fasilitas.show');
 
 // routes/public.php
-Route::get('/verifikasi', function (\Illuminate\Http\Request $request) {
+Route::get('/verifikasi', function (Request $request) {
     $token = $request->query('token');
     if ($token !== null) {
         abort_unless(is_string($token) && preg_match('/^[A-Za-z0-9]{32,64}$/D', $token), 422);
+
         return redirect()->route('document.verify', ['token' => $token, 'view' => 'html']);
     }
+
     return view('public.document-verification');
 })->name('verifikasi');
 

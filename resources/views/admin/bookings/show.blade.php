@@ -17,6 +17,10 @@
     </x-slot:actions>
 </x-admin.page-header>
 
+@if(app(\App\Support\StagingDemoMode::class)->isDemoBooking($booking))
+    <div class="mb-5 rounded-2xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-900" role="alert">{{ \App\Support\StagingDemoMode::LABEL }}</div>
+@endif
+
 <nav class="flex gap-1 overflow-x-auto rounded-2xl border border-outline-variant/40 bg-surface-container-lowest p-1.5 shadow-sm" aria-label="Bagian detail pengajuan">
     @foreach(['summary' => ['Ringkasan', 'dashboard'], 'documents' => ['Berkas', 'folder_open'], 'application' => ['Form Permohonan', 'picture_as_pdf'], 'history' => ['Riwayat Approval', 'history'], 'payment' => ['Pembayaran', 'payments']] as $tab => [$label, $icon])
         <a href="{{ route('admin.pengajuan.show', ['booking' => $booking, 'tab' => $tab]) }}"
