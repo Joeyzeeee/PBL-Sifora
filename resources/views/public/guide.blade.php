@@ -20,7 +20,13 @@
                 <h1>Persyaratan &amp; tata cara peminjaman</h1>
                 <p>Siapkan identitas, rencana kegiatan, dan jadwal. Pihak eksternal akan menerima PDF permohonan otomatis setelah mengirim formulir.</p>
             </div>
-            <div class="sf-public-hero-art" aria-hidden="true"><span>≡</span><small>Panduan SIFORA</small></div>
+            <div class="sf-public-hero-art" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="sf-guide-book-icon" aria-hidden="true">
+                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                </svg>
+                <small>Panduan SIFORA</small>
+            </div>
         </section>
 
         <section class="sf-guide-panel" aria-labelledby="requirements-heading">

@@ -131,11 +131,8 @@ class GrahaInvoiceFlowTest extends TestCase
         ])->assertRedirect();
         $newUrl = null;
         Notification::assertSentOnDemand(GuestTrackingLinkRenewed::class, function ($notification) use (&$newUrl) {
-            foreach ($notification->toMail(new \stdClass)->outroLines as $line) {
-                if (str_starts_with($line, 'Tautan pribadi Lacak Pengajuan: ')) {
-                    $newUrl = substr($line, strlen('Tautan pribadi Lacak Pengajuan: '));
-                }
-            }
+            $actions = $notification->toMail(new \stdClass)->viewData['actions'];
+            $newUrl = collect($actions)->firstWhere('label', 'Lacak Pengajuan')['url'] ?? null;
             return true;
         });
         $this->assertNotNull($newUrl);
@@ -158,7 +155,8 @@ class GrahaInvoiceFlowTest extends TestCase
 
         $verifyUrl = null;
         Notification::assertSentOnDemand(GuestTrackingLinkRenewed::class, function ($notification) use (&$verifyUrl) {
-            $verifyUrl = $notification->toMail(new \stdClass)->actionUrl;
+            $verifyUrl = collect($notification->toMail(new \stdClass)->viewData['actions'])
+                ->firstWhere('label', 'Verifikasi Email')['url'] ?? null;
             return true;
         });
         $this->assertStringContainsString('/email/', $verifyUrl);
@@ -243,6 +241,15 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->assertSame('sent', $invoice->fresh()->email_status);
         $this->assertSame(250000, (int) $invoice->payment->amount);
         Mail::assertSent(GuestInvoiceMail::class, fn ($mail) => $mail->hasTo('tamu@example.test'));
+        Mail::assertSent(GuestInvoiceMail::class, function ($mail) {
+            $html = view('emails.guest-invoice', ['invoice' => $mail->invoice, 'url' => $mail->url])->render();
+            $plain = view('emails.guest-invoice-text', ['invoice' => $mail->invoice, 'url' => $mail->url])->render();
+            $this->assertStringContainsString('SIFORA', $html);
+            $this->assertStringContainsString('Lihat Tagihan dan Bayar', $html);
+            $this->assertStringContainsString('Total tagihan', $plain);
+            $this->assertStringNotContainsString('Regards, Laravel', $html);
+            return true;
+        });
         Storage::disk('local')->assertExists($invoice->pdf_path);
 
         $this->get(route('guest.track', $result['token']))->assertOk()

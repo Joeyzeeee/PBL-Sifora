@@ -24,7 +24,9 @@
         @else
             <div class="sf-result-heading"><span>{{ $facilities->total() }} fasilitas ditemukan</span><span class="sf-live-dot"><i></i> Data aktif</span></div>
             <div class="sf-catalog-grid">@foreach ($facilities as $facility)@include('public.partials.facility-card', ['facility' => $facility, 'query' => $detailQuery, 'isStudent' => $isStudent])@endforeach</div>
-            <div class="sf-pagination">{{ $facilities->links() }}</div>
+            @if ($facilities->hasPages())
+                <div class="sf-pagination">{{ $facilities->links() }}</div>
+            @endif
         @endif
     </section>
 </div>

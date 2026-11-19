@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
+use App\Support\SiforaMail;
 
 class GuestBookingStatusUpdated extends Notification
 {
@@ -25,10 +26,13 @@ class GuestBookingStatusUpdated extends Notification
             default => 'Status pengajuan Anda telah diperbarui.',
         };
 
-        return (new MailMessage)
-            ->subject('Pembaruan pengajuan SIFORA '.$this->code)
-            ->line('Kode lacak: '.$this->code)
-            ->line($message)
-            ->action('Lacak status pengajuan', route('guest.track.index', ['kode' => $this->code]));
+        return SiforaMail::notification(
+            'SIFORA — Pembaruan Pengajuan '.$this->code,
+            'Status pengajuan diperbarui',
+            [$message],
+            ['Kode pengajuan' => $this->code],
+            [['label' => 'Lacak Pengajuan', 'url' => route('guest.track.index', ['kode' => $this->code])]],
+            'Untuk melihat dokumen pribadi, gunakan tautan lacak pribadi dari email Anda.'
+        );
     }
 }

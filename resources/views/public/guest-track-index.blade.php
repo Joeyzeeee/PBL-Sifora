@@ -17,6 +17,7 @@
             <p>Masukkan kode pengajuan yang tampil setelah formulir dikirim dan dikirim ke email PIC.</p>
         </div>
         <div class="sf-guest-card">
+            @if(session('tracking_link_expired'))<div class="sf-guest-alert" role="alert">{{ session('tracking_link_expired') }}</div>@endif
             <form method="GET" action="{{ route('guest.track.index') }}" class="sf-track-form">
                 <label for="tracking-code">Kode pengajuan</label>
                 <div class="sf-track-form-row">
@@ -58,21 +59,14 @@
                                 @endif
                                 Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
                             @elseif($booking->status === 'approved' && $permitAvailable)
-                                Surat Izin resmi telah diterbitkan. Silakan unduh dokumen di bawah ini.
+                                Surat Izin sudah terbit. Unduh PDF melalui tautan lacak pribadi dari email PIC.
                             @else
-                                Untuk melihat dokumen pribadi, gunakan tautan dari email PIC. Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
+                                Untuk melihat dokumen pribadi, gunakan tautan dari email PIC.
                             @endif
+                            Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
                         </p>
                         @if($booking->status === 'approved' && $permitAvailable)
-                            <div class="sf-guest-alert is-success" role="status" style="margin-top: 1rem; margin-bottom: 1rem;">
-                                <strong>Surat Izin Resmi Siap Diunduh</strong>
-                                <p>Pengajuan peminjaman fasilitas Anda telah disetujui dan pembayaran terverifikasi.</p>
-                                @if(!empty($permitDownloadUrl))
-                                    <div style="margin-top: 0.75rem;">
-                                        <a class="sf-button sf-button-primary" href="{{ $permitDownloadUrl }}">Unduh Surat Izin PDF</a>
-                                    </div>
-                                @endif
-                            </div>
+                            <a class="sf-button sf-button-primary sf-track-document-action" href="#tautan-pribadi">Minta tautan dokumen</a>
                         @endif
                     </section>
                 @else

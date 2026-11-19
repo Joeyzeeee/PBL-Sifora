@@ -3,10 +3,12 @@
 use App\Models\Booking;
 use App\Models\BookingApproval;
 use App\Models\OrganizationMember;
+use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\ApprovalReminder;
 use App\Services\Booking\BookingWorkflowService;
 use App\Services\Booking\BookingPaymentExpiryService;
+use App\Services\Booking\MidtransReconciliationService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -38,6 +40,58 @@ Artisan::command('sarana:expire-payments', function () {
 })->purpose('Batalkan pengajuan dengan pembayaran melewati tenggat dan lepas slot');
 Schedule::command('sarana:expire-payments')->everyMinute();
 Schedule::command('sarana:maintenance')->hourly();
+
+Artisan::command('midtrans:reconcile {order_id?} {--limit=50}', function () {
+    $orderId = $this->argument('order_id');
+    $limit = max(1, min(200, (int) $this->option('limit')));
+    $query = Payment::query()->where('gateway', 'midtrans');
+
+    if ($orderId) {
+        $query->where('order_id', $orderId);
+    } else {
+        $query->whereIn('status', ['pending', 'expired'])
+            ->whereNotNull('redirect_url')
+            ->where('created_at', '>=', now()->subDays(7))
+            ->whereHas('booking', fn ($booking) => $booking
+                ->where('applicant_type', 'external')->whereNull('user_id'));
+    }
+
+    $payments = $query->orderBy('created_at')->limit($limit)->get();
+    if ($payments->isEmpty()) {
+        $this->warn('Tidak ada payment Midtrans yang cocok untuk direkonsiliasi.');
+        return 0;
+    }
+
+    $failed = 0;
+    foreach ($payments as $payment) {
+        try {
+            $result = app(MidtransReconciliationService::class)->reconcile($payment);
+            $line = $payment->order_id.': '.($result['transaction_status'] ?? 'unknown').' — '.$result['message'];
+            $result['status'] === 200 ? $this->info($line) : $this->warn($line);
+            if ($result['status'] >= 400) $failed++;
+        } catch (\Illuminate\Http\Client\RequestException $exception) {
+            $failed++;
+            $this->warn($payment->order_id.': Get Status HTTP '.$exception->response->status());
+        } catch (\Throwable $exception) {
+            $failed++;
+            report($exception);
+            $this->error($payment->order_id.': rekonsiliasi gagal.');
+        }
+    }
+
+    return $failed === 0 ? 0 : 1;
+})->purpose('Rekonsiliasi payment existing lewat Midtrans Get Status tanpa mempercayai status browser');
+
+Schedule::command('midtrans:reconcile --limit=50')->everyFiveMinutes()->withoutOverlapping();
+
+Artisan::command('sifora:retry-payment-emails {--limit=50}', function () {
+    $result = app(\App\Services\Booking\GuestPaymentNoticeService::class)
+        ->retryPending((int) $this->option('limit'));
+    $this->info("Email pembayaran: {$result['sent']} terkirim, {$result['waiting']} menunggu syarat, {$result['failed']} gagal.");
+    return $result['failed'] === 0 ? 0 : 1;
+})->purpose('Coba ulang email pelunasan eksternal yang sudah diverifikasi dan ditandai tertunda');
+
+Schedule::command('sifora:retry-payment-emails --limit=50')->everyTenMinutes()->withoutOverlapping();
 
 Artisan::command('sarana:import-legacy-roles {--dry-run}', function () {
     $map = ['mahasiswa' => 'student', 'student' => 'student', 'dosen' => 'advisor', 'advisor' => 'advisor', 'admin' => 'bau', 'bau' => 'bau', 'wadir' => 'leadership', 'pimpinan' => 'leadership', 'leadership' => 'leadership', 'eksternal' => 'external', 'external' => 'external'];

@@ -320,8 +320,21 @@
                     <div>
                         <span class="font-bold text-on-surface">{{ $block->facility?->name }}</span> · <span class="font-semibold text-secondary">{{ $blockTypes[$block->block_type] ?? $block->block_type }}</span>
                         <p class="text-[11px] text-on-surface-variant">{{ $block->start_at?->translatedFormat('d M Y, H:i') }} – {{ $block->end_at?->translatedFormat('d M Y, H:i') }} WIB · {{ $block->reason }}</p>
+                        @if($block->maintenanceTask && in_array($block->maintenanceTask->id, $legacyReviewIds, true))
+                            <p class="mt-1 font-semibold text-amber-800">{{ $block->maintenanceTask->task_code }} · Kandidat pemulihan</p>
+                            @if($block->maintenanceTask->assignments->isNotEmpty())
+                                <p class="text-amber-800">Penugasan lama akan dibatalkan dan token petugas dicabut.</p>
+                            @endif
+                            <form method="POST" action="{{ route('admin.maintenance.tasks.dismiss_invalid_legacy', $block->maintenanceTask) }}" class="mt-2 flex flex-wrap items-end gap-2">
+                                @csrf
+                                <label class="font-medium">Alasan pemulihan
+                                    <input name="reason" required minlength="10" maxlength="500" class="mt-1 block rounded-lg border border-outline-variant px-2 py-1 text-xs" placeholder="Tulis alasan pemeriksaan BAU">
+                                </label>
+                                <button type="submit" class="rounded-lg border border-amber-400 px-2 py-1 font-semibold text-amber-900 hover:bg-amber-50">Lepas tugas dan blokir historis</button>
+                            </form>
+                        @endif
                     </div>
-                    @if($block->is_active && (! $block->maintenanceTask || ! $block->maintenanceTask->isOpen()))
+                    @if($block->is_active && (! $block->maintenanceTask || (! $block->maintenanceTask->isOpen() && ! in_array($block->maintenanceTask->id, $legacyReviewIds, true))))
                         <button type="button" @click="openReleaseModal('{{ $block->id }}', '{{ route('admin.maintenance.blocks.release', $block) }}')" class="px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-[11px] font-semibold self-start sm:self-auto">
                             Lepas Blokir
                         </button>

@@ -2,24 +2,32 @@
 <html lang="id">
 <head>
     <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0"/>
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'SIFORA Polinema')</title>
+
+    <!-- Google Fonts & Material Symbols -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300..800;1,300..800&display=swap" rel="stylesheet"/>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+
     <style>
-        @@layer base {
-            html, body { margin: 0; padding: 0; }
-            body { overscroll-behavior: none; }
-            main>:first-child { margin-top: 0 !important; }
-            main>:last-child { margin-bottom: 0 !important; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            overflow-x: clip;
+            max-width: 100vw;
         }
-        ::-webkit-scrollbar { display: none; }
+        body { overscroll-behavior-y: none; }
     </style>
-    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Local compiled Vite Assets -->
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="{{ asset('js/sifora/theme-config.js') }}"></script>
     <link rel="stylesheet" href="{{ asset('assets/sifora/theme.css') }}"/>
+
     @stack('head')
 </head>
 <body class="@yield('bodyClass', 'bg-background font-body-md text-on-surface antialiased')">

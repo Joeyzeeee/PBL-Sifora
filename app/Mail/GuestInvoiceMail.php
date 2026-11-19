@@ -16,6 +16,7 @@ class GuestInvoiceMail extends Mailable
     public function build(): static
     {
         return $this->subject('SIFORA — Tagihan Penyewaan Graha '.$this->invoice->invoice_number)
+            ->from(config('mail.from.address'), 'SIFORA')
             ->view('emails.guest-invoice')
             ->text('emails.guest-invoice-text');
     }

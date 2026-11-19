@@ -5,11 +5,10 @@
 @section('content')
 <main class="min-h-screen max-w-2xl mx-auto px-6 py-16">
     <a href="{{ route('home') }}" class="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:underline mb-6">
-        <span class="material-symbols-outlined text-[16px]">arrow_back</span>
         <span>Kembali ke Beranda</span>
     </a>
 
-    @if($status === 'valid')
+    @if($status === 'valid' && ! $is_revoked)
         <div class="rounded-2xl bg-white border border-emerald-200 shadow-sm p-6 sm:p-8 space-y-6">
             <div class="flex items-center gap-4">
                 <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
@@ -58,6 +57,11 @@
                 <span>Keabsahan: Resmi Sistem SIFORA</span>
                 <span>Bagian Administrasi Umum</span>
             </div>
+        </div>
+    @elseif($status === 'valid' && $is_revoked)
+        <div class="rounded-2xl bg-white border border-rose-200 shadow-sm p-6 sm:p-8 space-y-4">
+            <h1 class="text-lg font-bold text-rose-700">Surat Izin Telah Dicabut</h1>
+            <p class="text-sm text-slate-600">Dokumen ini terdaftar di SIFORA, tetapi sudah tidak berlaku. Hubungi Bagian Administrasi Umum untuk informasi lebih lanjut.</p>
         </div>
     @else
         <div class="rounded-2xl bg-white border border-rose-200 shadow-sm p-6 sm:p-8 space-y-4">

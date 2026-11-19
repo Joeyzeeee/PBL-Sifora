@@ -5,12 +5,10 @@ namespace App\Console\Commands;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\RentalInvoice;
-use App\Notifications\GuestPaymentConfirmed;
 use App\Services\Booking\BookingWorkflowService;
 use App\Services\Booking\PermitService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 
 class SimulatePayment extends Command
 {
@@ -67,16 +65,16 @@ class SimulatePayment extends Command
             $fresh = Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
             $permit = $permitService->issueIfReady($fresh);
 
-            if ($fresh->guestApplicant?->email) {
-                $paidInvoice = $fresh->invoices()->where('status', 'paid')->latest()->first();
-                if ($paidInvoice) {
-                    Notification::route('mail', $fresh->guestApplicant->email)->notify(new GuestPaymentConfirmed(
-                        $fresh->booking_code,
-                        $paidInvoice->invoice_number,
-                        (string) $paidInvoice->total,
-                        $permit !== null,
-                    ));
-                }
+            if ($permit && $payment) {
+                $notices = app(\App\Services\Booking\GuestPaymentNoticeService::class);
+                $notices->markPending($payment);
+                DB::afterCommit(function () use ($notices, $fresh): void {
+                    try {
+                        $notices->sendIfReady($fresh);
+                    } catch (\Throwable $exception) {
+                        report($exception);
+                    }
+                });
             }
         });
 

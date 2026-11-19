@@ -17,22 +17,20 @@
     <main id="main-content" class="sf-landing-main">
         <section id="beranda" class="sf-panel sf-hero" aria-labelledby="hero-title">
             <div class="sf-hero-copy">
-                <span class="sf-eyebrow"><span></span> Layanan resmi sarana Polinema</span>
-                <h1 id="hero-title">Portofolio fasilitas kampus Polinema</h1>
-                <p>Kenali gedung, ruang, dan sarana yang mendukung kegiatan akademik, kemahasiswaan, dan kerja sama. Jelajahi fasilitas sebelum memilih jadwal peminjaman.</p>
+                <h1 id="hero-title">Platform Peminjaman Fasilitas Polinema</h1>
+                <p>Temukan fasilitas kampus, periksa ketersediaan jadwal, dan ajukan peminjaman dengan mudah melalui SIFORA.</p>
                 <div class="sf-hero-actions">
-                    <a href="{{ route('guest.booking.create') }}" class="sf-button sf-button-primary sf-button-large">Ajukan sebagai Tamu <span aria-hidden="true">→</span></a>
-                    <a href="{{ route('fasilitas.index') }}" class="sf-button sf-button-light sf-button-large">Lihat fasilitas</a>
+                    <a href="{{ route('guest.booking.create') }}" class="sf-button sf-button-primary sf-button-large">Ajukan sebagai Tamu</a>
+                    <a href="{{ route('fasilitas.index') }}" class="sf-button sf-button-light sf-button-large">Lihat Fasilitas</a>
                 </div>
                 <div class="sf-hero-stats" aria-label="Ringkasan layanan">
                     <div><strong>{{ $facilityCount }}</strong><span>Fasilitas aktif</span></div>
                     <div><strong>{{ $categoryCount }}</strong><span>Kategori</span></div>
-                    <div><strong>QR</strong><span>Surat terverifikasi</span></div>
                 </div>
             </div>
             <div class="sf-hero-art" aria-hidden="true">
                 <span class="sf-orb sf-orb-one"></span><span class="sf-orb sf-orb-two"></span><span class="sf-orb sf-orb-three"></span>
-                <img src="{{ asset('assets/sifora/landing/building-calendar.webp') }}" alt="" fetchpriority="high">
+                <img src="{{ asset('images/mascot-siprima.png') }}" alt="Maskot SIPRIMA Polinema" class="sf-mascot-img" fetchpriority="high" loading="eager">
             </div>
         </section>
 
@@ -63,7 +61,7 @@
                             <div class="sf-facility-body">
                                 <div class="sf-facility-title-row"><div><p><span aria-hidden="true">●</span>{{ $facility->location ?: 'Kampus Utama Polinema' }}</p><h3><a href="{{ route('fasilitas.show', ['facility' => $facility->code]) }}">{{ $facility->name }}</a></h3></div><span class="sf-status-dot" title="Fasilitas aktif"></span></div>
                                 <div class="sf-facility-meta"><span><b>Kapasitas</b> {{ number_format($facility->capacity, 0, ',', '.') }} orang</span><span><b>Jam</b> {{ $facility->hoursLabel() }}</span></div>
-                                <a class="sf-card-link" href="{{ route('fasilitas.show', ['facility' => $facility->code]) }}">Lihat detail &amp; jadwal <span aria-hidden="true">→</span></a>
+                                <a class="sf-card-link" href="{{ route('fasilitas.show', ['facility' => $facility->code]) }}">Lihat Detail &amp; Jadwal</a>
                             </div>
                         </article>
                     @endforeach
@@ -79,12 +77,7 @@
         </section>
     </main>
 
-    <footer class="sf-landing-footer">
-        <div class="sf-footer-brand"><span class="sf-brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><div><strong>SIFORA</strong><p>Sistem terpadu peminjaman fasilitas Politeknik Negeri Malang.</p></div></div>
-        <div><strong>Layanan</strong><a href="{{ route('panduan') }}">Panduan peminjaman</a><a href="{{ route('fasilitas.index') }}">Daftar fasilitas</a><a href="{{ route('guest.track.index') }}">Lacak pengajuan</a></div>
-        <div><strong>Politeknik Negeri Malang</strong><p>Jl. Soekarno Hatta No. 9<br>Malang, Jawa Timur 65141</p></div>
-        <div class="sf-footer-bottom"><span>&copy; {{ date('Y') }} SIFORA Politeknik Negeri Malang.</span><a href="#beranda">Kembali ke atas ↑</a></div>
-    </footer>
+    @include('public.partials.footer')
 </div>
 
 @push('scripts')

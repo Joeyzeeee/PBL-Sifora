@@ -83,7 +83,7 @@
                         @else<div class="sf-availability-result is-unavailable" role="status"><strong>Tidak tersedia</strong><span>{{ $reasonText[$reason] ?? 'Jadwal tidak tersedia.' }}</span></div>@endif
                         <p class="sf-note">Ketersediaan bersifat informatif; keputusan akhir ditetapkan saat pengajuan diproses.</p>
                     @endif
-                    <a href="{{ $apply }}" class="sf-button sf-button-primary sf-apply-button">Ajukan peminjaman <span aria-hidden="true">→</span></a>
+                    <a href="{{ $apply }}" class="sf-button sf-button-primary sf-apply-button">Ajukan Peminjaman</a>
                     <p class="sf-signin-note">{{ $guestAvailable ? 'Pihak eksternal dapat mengajukan Graha tanpa akun, minimal H-7 sebelum kegiatan.' : 'Form tamu eksternal tersedia khusus Graha.' }} Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
                 </section>
 
