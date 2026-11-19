@@ -51,4 +51,5 @@ PROGRESS.md
 # Generated test artifacts and previews
 /output/
 
+test-errors.txt
 .env.testing
