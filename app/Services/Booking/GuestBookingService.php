@@ -5,17 +5,19 @@ namespace App\Services\Booking;
 use App\Models\ActivityLog;
 use App\Models\Booking;
 use App\Models\BookingApproval;
+use App\Models\BookingSession;
 use App\Models\BookingStatusHistory;
 use App\Models\Facility;
+use App\Models\FacilityDailyRate;
 use App\Models\GuestApplicant;
-use App\Models\BookingSession;
 use App\Support\FacilityAvailability;
 use App\Support\GuestBookingWindows;
+use App\Support\StagingDemoMode;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Database\QueryException;
 
 class GuestBookingService
 {
@@ -48,6 +50,27 @@ class GuestBookingService
                     }
                 }
 
+                $dailyRate = (int) round((float) $facility->rental_price);
+                $simulationRate = null;
+                if (($data['_staging_demo'] ?? false) === true) {
+                    $demo = app(StagingDemoMode::class);
+                    $demo->assertSafe();
+                    $simulationRate = FacilityDailyRate::query()
+                        ->where('facility_id', $facility->id)
+                        ->where('status', 'approved')
+                        ->whereDate('effective_date', '<=', now()->toDateString())
+                        ->where('note', 'like', '%'.StagingDemoMode::LABEL.'%')
+                        ->orderByDesc('effective_date')
+                        ->orderByDesc('approved_at')
+                        ->first();
+                    if (! $simulationRate || (float) $simulationRate->daily_amount <= 0) {
+                        throw ValidationException::withMessages([
+                            'facility_id' => 'Tarif simulasi staging yang aktif dan disetujui Wadir II belum tersedia.',
+                        ]);
+                    }
+                    $dailyRate = (int) $simulationRate->daily_amount;
+                }
+
                 $code = 'EXT-'.now()->format('Ymd').'-'.Str::upper(Str::random(6));
                 $booking = Booking::create([
                     'booking_code' => $code,
@@ -63,11 +86,14 @@ class GuestBookingService
                     'status' => 'submitted',
                     'submitted_at' => now(),
                     'activity_context' => 'external',
-                    'price_amount' => (int) round((float) $facility->rental_price) * count($windows),
+                    'price_amount' => $dailyRate * count($windows),
                     'pricing_snapshot' => [
-                        'estimated_daily_rate' => (int) round((float) $facility->rental_price),
-                        'estimated_total' => (int) round((float) $facility->rental_price) * count($windows),
+                        'estimated_daily_rate' => $dailyRate,
+                        'estimated_total' => $dailyRate * count($windows),
                         'estimated_days' => count($windows),
+                        'staging_demo' => ($data['_staging_demo'] ?? false) === true,
+                        'environment_label' => ($data['_staging_demo'] ?? false) === true ? StagingDemoMode::LABEL : null,
+                        'facility_daily_rate_id' => $simulationRate?->id,
                     ],
                 ]);
 

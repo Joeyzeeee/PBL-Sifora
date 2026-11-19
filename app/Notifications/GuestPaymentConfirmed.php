@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Support\SiforaMail;
+use App\Support\StagingDemoMode;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
@@ -15,6 +16,7 @@ class GuestPaymentConfirmed extends Notification
         private string $facilityName,
         private string $permitUrl,
         private string $trackingUrl,
+        private bool $stagingDemo = false,
     ) {}
 
     public function via(object $notifiable): array
@@ -24,10 +26,15 @@ class GuestPaymentConfirmed extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
+        $paragraphs = ['Pembayaran pengajuan Anda telah diverifikasi oleh sistem. Surat Izin yang telah diterbitkan tersedia sebagai PDF.'];
+        if ($this->stagingDemo) {
+            array_unshift($paragraphs, StagingDemoMode::LABEL);
+        }
+
         return SiforaMail::notification(
             'SIFORA — Pembayaran Berhasil dan Surat Izin Tersedia',
             'Pembayaran terverifikasi',
-            ['Pembayaran pengajuan Anda telah diverifikasi oleh sistem. Surat Izin yang telah diterbitkan tersedia sebagai PDF.'],
+            $paragraphs,
             ['Kode pengajuan' => $this->bookingCode, 'Nomor invoice' => $this->invoiceNumber,
                 'Fasilitas' => $this->facilityName, 'Total pembayaran' => 'Rp '.number_format((float) $this->amount, 0, ',', '.')],
             [['label' => 'Unduh Surat Izin (PDF)', 'url' => $this->permitUrl],

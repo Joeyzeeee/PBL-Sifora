@@ -2,13 +2,14 @@
 
 namespace App\Notifications;
 
+use App\Support\SiforaMail;
+use App\Support\StagingDemoMode;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use App\Support\SiforaMail;
 
 class GuestTrackingLinkRenewed extends Notification
 {
-    public function __construct(private string $code, private string $url, private ?string $verificationUrl = null) {}
+    public function __construct(private string $code, private string $url, private ?string $verificationUrl = null, private bool $stagingDemo = false) {}
 
     public function via(object $notifiable): array
     {
@@ -23,10 +24,15 @@ class GuestTrackingLinkRenewed extends Notification
         }
         $actions[] = ['label' => 'Lacak Pengajuan', 'url' => $this->url];
 
+        $paragraphs = ['Tautan baru di bawah menggantikan tautan lacak sebelumnya.'.($this->verificationUrl ? ' Verifikasi email diperlukan untuk menerima tagihan.' : '')];
+        if ($this->stagingDemo) {
+            array_unshift($paragraphs, StagingDemoMode::LABEL);
+        }
+
         return SiforaMail::notification(
             'SIFORA — Tautan Pelacakan Pengajuan Anda',
             'Tautan pribadi terbaru',
-            ['Tautan baru di bawah menggantikan tautan lacak sebelumnya.'.($this->verificationUrl ? ' Verifikasi email diperlukan untuk menerima tagihan.' : '')],
+            $paragraphs,
             ['Kode pengajuan' => $this->code],
             $actions,
             'Tautan lacak berlaku 90 hari; tautan verifikasi email berlaku 2 hari. Jangan bagikan tautan pribadi ini.'

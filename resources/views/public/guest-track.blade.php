@@ -5,6 +5,7 @@
 @section('content')
 <div class="sf-public-shell">@include('public.partials.header', ['active'=>'lacak'])
 <main class="sf-guest-main">
+    @if(app(\App\Support\StagingDemoMode::class)->isDemoBooking($booking))<div class="sf-guest-alert" role="alert"><strong>{{ \App\Support\StagingDemoMode::LABEL }}</strong></div>@endif
     @if(session('status'))<div class="sf-guest-alert is-success" role="status">{{ session('status') }}</div>@endif
     @if(request()->boolean('revised'))<div class="sf-guest-alert is-success" role="status">Revisi berhasil dikirim. BAU akan memeriksa kembali pengajuan Anda.</div>@endif
     @if(request()->boolean('submitted'))<div class="sf-guest-alert is-success"><strong>Pengajuan berhasil dikirim. PDF Form Permohonan sudah terbit.</strong><p>Kode lacak Anda: <strong>{{ $booking->booking_code }}</strong>. Kode ini juga dikirim ke email PIC. Simpan tautan pribadi halaman ini untuk PDF dan pembayaran.</p>@if($token && $application = $booking->documents->firstWhere('document_type', 'application_form'))<a class="sf-button sf-button-primary" href="{{ route('guest.document.download', ['token' => $token, 'document' => $application]) }}">Unduh PDF Form Permohonan</a>@endif</div>@endif

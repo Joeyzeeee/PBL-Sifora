@@ -1,0 +1,223 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Booking;
+use App\Models\Facility;
+use App\Models\FacilityCategory;
+use App\Models\FacilityDailyRate;
+use App\Models\OrganizationPosition;
+use App\Models\User;
+use App\Services\Booking\OfficialDocumentDataFactory;
+use App\Support\StagingDemoMode;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
+use Spatie\Permission\Models\Role;
+use Tests\TestCase;
+
+class StagingPaymentDemoTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('local');
+        Mail::fake();
+        Notification::fake();
+        Role::findOrCreate('bau', 'web');
+        Role::findOrCreate('leadership', 'web');
+        config(['sifora.graha_facility_code' => 'GRH-01']);
+        Http::fake(['app.sandbox.midtrans.com/*' => Http::response([
+            'token' => 'snap-staging-demo-test',
+            'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-staging-demo-test',
+        ], 201)]);
+    }
+
+    public function test_general_visitor_is_blocked_but_signed_tester_link_grants_temporary_session_access(): void
+    {
+        $this->enableSafeDemo();
+        $this->createGrahaWithSimulationRate();
+
+        $this->get(route('guest.booking.create'))->assertNotFound();
+
+        $link = URL::temporarySignedRoute('staging.demo.access', now()->addMinutes(30));
+        $this->get($link)->assertRedirect(route('guest.booking.create'));
+        $this->get(route('guest.booking.create'))
+            ->assertOk()
+            ->assertSee(StagingDemoMode::LABEL);
+    }
+
+    public function test_authorized_guest_submission_is_snapshotted_and_pdf_data_is_clearly_labeled(): void
+    {
+        $this->enableSafeDemo();
+        $graha = $this->createGrahaWithSimulationRate();
+        $this->get(URL::temporarySignedRoute('staging.demo.access', now()->addMinutes(30)));
+        $form = $this->get(route('guest.booking.create'))->assertOk();
+        $submissionKey = $form->viewData('submissionKey');
+
+        $date = now()->addDays(10)->format('Y-m-d');
+        $csrf = 'staging-demo-test-csrf';
+        $response = $this->withSession(['guest_submission_key' => $submissionKey, '_token' => $csrf])
+            ->post(route('guest.booking.store'), [
+                '_token' => $csrf,
+                'submission_key' => $submissionKey,
+                'name' => 'Penguji Staging',
+                'email' => 'penguji@example.test',
+                'phone' => '081234567890',
+                'identity_type' => 'ktp',
+                'identity_number' => 'SIMULASI-001',
+                'institution_name' => 'Tim Pengujian Staging',
+                'facility_id' => $graha->id,
+                'event_name' => 'Simulasi Pembayaran Graha',
+                'purpose' => 'Pengujian alur Midtrans Sandbox staging',
+                'participant_count' => 20,
+                'booking_date' => $date,
+                'end_date' => $date,
+                'start_time' => '09:00',
+                'end_time' => '11:00',
+                'terms_accepted' => '1',
+            ]);
+
+        $response->assertRedirectContains('/lacak/');
+        $booking = Booking::where('event_name', 'Simulasi Pembayaran Graha')->firstOrFail();
+        $this->assertTrue($booking->pricing_snapshot['staging_demo']);
+        $this->assertSame(StagingDemoMode::LABEL, $booking->pricing_snapshot['environment_label']);
+        $this->assertSame(5000000, $booking->pricing_snapshot['estimated_daily_rate']);
+        $this->assertSame(StagingDemoMode::LABEL, app(OfficialDocumentDataFactory::class)
+            ->applicationForm($booking)['environment_label']);
+
+        $bau = User::factory()->create(['account_status' => 'active']);
+        $bau->assignRole('bau');
+        $leader = User::factory()->create(['account_status' => 'active']);
+        $leader->assignRole('leadership');
+        OrganizationPosition::create([
+            'user_id' => $leader->id,
+            'position' => 'wadir_ii',
+            'starts_on' => now()->subDay(),
+            'ends_on' => now()->addYear(),
+            'recorded_by' => $bau->id,
+        ]);
+
+        $approvalCsrf = 'staging-demo-approval-csrf';
+        $bauApproval = $booking->approvals()->where('role_name', 'bau')->firstOrFail();
+        $this->actingAs($bau)->withSession(['_token' => $approvalCsrf])
+            ->withHeader('X-CSRF-TOKEN', $approvalCsrf)
+            ->postJson('/approvals/'.$bauApproval->id.'/process', ['status' => 'approved'])
+            ->assertOk();
+        $this->assertSame(StagingDemoMode::LABEL, $bauApproval->fresh()->note);
+
+        $leaderApproval = $booking->approvals()->where('role_name', 'leadership')->firstOrFail();
+        $this->actingAs($leader)->withSession(['_token' => $approvalCsrf])
+            ->withHeader('X-CSRF-TOKEN', $approvalCsrf)
+            ->postJson('/approvals/'.$leaderApproval->id.'/process', ['status' => 'approved'])
+            ->assertOk();
+
+        $invoice = $booking->invoices()->firstOrFail();
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame(StagingDemoMode::LABEL, $leaderApproval->fresh()->note);
+        $this->assertSame(StagingDemoMode::LABEL, app(OfficialDocumentDataFactory::class)
+            ->invoice($invoice)['environment_label']);
+        Storage::disk('local')->assertExists($invoice->pdf_path);
+        $pdfLabel = str_replace('—', "\x97", StagingDemoMode::LABEL); // WinAnsi em dash used by the PDF font.
+        $this->assertStringContainsString($pdfLabel, Storage::disk('local')->get($invoice->pdf_path));
+        $this->assertStringContainsString('app.sandbox.midtrans.com', (string) $invoice->payment->fresh()->redirect_url);
+    }
+
+    public function test_demo_submission_rejects_rate_that_is_not_yet_effective(): void
+    {
+        $this->enableSafeDemo();
+        $graha = $this->createGrahaWithSimulationRate(true, true);
+        $this->get(URL::temporarySignedRoute('staging.demo.access', now()->addMinutes(30)));
+        $form = $this->get(route('guest.booking.create'));
+        $submissionKey = $form->viewData('submissionKey');
+        $date = now()->addDays(10)->format('Y-m-d');
+
+        $csrf = 'staging-demo-test-csrf';
+        $this->withSession(['guest_submission_key' => $submissionKey, '_token' => $csrf])
+            ->post(route('guest.booking.store'), [
+                '_token' => $csrf,
+                'submission_key' => $submissionKey,
+                'name' => 'Penguji Staging', 'email' => 'penguji@example.test', 'phone' => '081234567890',
+                'identity_type' => 'ktp', 'identity_number' => 'SIMULASI-002',
+                'institution_name' => 'Tim Pengujian', 'facility_id' => $graha->id,
+                'event_name' => 'Simulasi Ditolak', 'purpose' => 'Memastikan tarif tidak sah ditolak',
+                'participant_count' => 20, 'booking_date' => $date, 'end_date' => $date,
+                'start_time' => '09:00', 'end_time' => '11:00', 'terms_accepted' => '1',
+            ])->assertSessionHasErrors('facility_id');
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_demo_cannot_activate_in_production_or_with_midtrans_production(): void
+    {
+        config(['sifora.staging_demo.enabled' => true]);
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->expectException(\RuntimeException::class);
+        app(StagingDemoMode::class)->assertSafe();
+    }
+
+    public function test_demo_cannot_activate_with_midtrans_production_even_on_staging(): void
+    {
+        $this->enableSafeDemo();
+        config(['services.midtrans.production' => true]);
+
+        $this->expectException(\RuntimeException::class);
+        app(StagingDemoMode::class)->assertSafe();
+    }
+
+    public function test_link_command_refuses_unsafe_environment(): void
+    {
+        config(['sifora.staging_demo.enabled' => true]);
+
+        $this->artisan('sifora:staging-demo-link')
+            ->expectsOutputToContain('Mode demo hanya boleh aktif')
+            ->assertFailed();
+    }
+
+    public function test_webhook_route_is_not_hidden_by_guest_demo_access_middleware(): void
+    {
+        $this->enableSafeDemo();
+        $this->postJson('/midtrans/webhook', [])->assertStatus(400);
+    }
+
+    private function enableSafeDemo(): void
+    {
+        $this->app->detectEnvironment(fn () => 'staging');
+        config([
+            'sifora.staging_demo.enabled' => true,
+            'sifora.staging_demo.access_minutes' => 60,
+            'services.midtrans.production' => false,
+            'services.midtrans.server_key' => 'SB-Mid-server-testing-only',
+            'services.midtrans.signature_secret_key' => 'SB-Mid-server-signature-testing-only',
+        ]);
+    }
+
+    private function createGrahaWithSimulationRate(bool $labeled = true, bool $future = false): Facility
+    {
+        $proposer = User::factory()->create();
+        $approver = User::factory()->create();
+        $category = FacilityCategory::create(['id' => (string) Str::uuid(), 'name' => 'Gedung Serbaguna']);
+        $graha = Facility::create([
+            'id' => (string) Str::uuid(), 'facility_category_id' => $category->id,
+            'code' => 'GRH-01', 'name' => 'Graha Polinema', 'capacity' => 3500,
+            'status' => Facility::STATUS_ACTIVE, 'allow_external' => true,
+            'requires_payment' => true, 'rental_price' => 5000000,
+            'opening_time' => '07:00', 'closing_time' => '22:00',
+        ]);
+        FacilityDailyRate::create([
+            'facility_id' => $graha->id, 'daily_amount' => 5000000,
+            'effective_date' => $future ? now()->addMonth() : now()->subDay(),
+            'status' => 'approved', 'proposed_by' => $proposer->id,
+            'approved_by' => $approver->id, 'approved_at' => now(),
+            'note' => $labeled ? StagingDemoMode::LABEL."\nPengujian Midtrans Sandbox" : 'Tarif tanpa label simulasi',
+        ]);
+
+        return $graha;
+    }
+}

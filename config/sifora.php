@@ -5,6 +5,10 @@ return [
     'graha_facility_code' => env('SIFORA_GRAHA_FACILITY_CODE', 'GRH-01'),
     'invoice_due_hours' => 24,
     'invoice_link_days' => 7,
+    'staging_demo' => [
+        'enabled' => filter_var(env('SIFORA_STAGING_DEMO_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'access_minutes' => (int) env('SIFORA_STAGING_DEMO_ACCESS_MINUTES', 60),
+    ],
     // Kode fasilitas yang juga memerlukan keputusan Wadir II setelah BAU untuk organisasi.
     'organization_wadir_ii_facility_codes' => array_values(array_filter(array_map('trim', explode(',', (string) env('SIFORA_ORGANIZATION_WADIR_II_FACILITY_CODES', ''))))),
     // Kebijakan proposal organisasi dapat disesuaikan melalui SOP dan konfigurasi deployment BAU.

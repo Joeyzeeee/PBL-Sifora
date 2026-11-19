@@ -5,6 +5,7 @@ namespace App\Services\Booking;
 use App\Models\Booking;
 use App\Models\RentalInvoice;
 use App\Support\DocumentNumber;
+use App\Support\StagingDemoMode;
 use Carbon\CarbonInterface;
 
 /** Maps immutable booking/invoice records into printable document snapshots. */
@@ -18,6 +19,7 @@ final class OfficialDocumentDataFactory
         $paymentStatus = (string) ($invoice->payment?->status ?? 'pending');
 
         return array_merge($this->identity(), [
+            'environment_label' => $this->environmentLabel($invoice->booking),
             'invoice_number' => $invoice->invoice_number,
             'booking_code' => $invoice->booking->booking_code,
             'issued_at' => $this->indonesianDate($invoice->issued_at, 'd F Y, H.i').' WIB',
@@ -52,6 +54,7 @@ final class OfficialDocumentDataFactory
 
     /**
      * Data Snapshot Dokumen A: Surat Permohonan Peminjaman Fasilitas
+     *
      * @return array<string, mixed>
      */
     public function applicationForm(Booking $booking): array
@@ -72,6 +75,7 @@ final class OfficialDocumentDataFactory
         $attachment = $booking->sessions->count() > 1 ? '1 (satu) Berkas Lampiran Jadwal' : '1 (satu) Berkas';
 
         return array_merge($this->identity(), [
+            'environment_label' => $this->environmentLabel($booking),
             'booking_code' => $booking->booking_code,
             'document_version' => $version,
             'letter_number' => $letterNo,
@@ -120,6 +124,7 @@ final class OfficialDocumentDataFactory
 
     /**
      * Data Snapshot Dokumen B: Surat Pernyataan Tanggung Jawab
+     *
      * @return array<string, mixed>
      */
     public function responsibilityStatement(Booking $booking): array
@@ -158,6 +163,7 @@ final class OfficialDocumentDataFactory
 
     /**
      * Data Snapshot Dokumen C: Lampiran Rincian Jadwal Penggunaan Fasilitas
+     *
      * @return array<string, mixed>
      */
     public function scheduleAttachment(Booking $booking): array
@@ -208,6 +214,7 @@ final class OfficialDocumentDataFactory
         $attachment = $booking->sessions->count() > 1 ? '1 (satu) Berkas Lampiran Jadwal' : '-';
 
         return array_merge($this->identity(), [
+            'environment_label' => $this->environmentLabel($booking),
             'document_number' => $number,
             'issued_at' => $this->indonesianDate($issuedAt, 'd F Y, H.i').' WIB',
             'issued_date' => $this->indonesianDate($issuedAt, 'd F Y'),
@@ -230,6 +237,7 @@ final class OfficialDocumentDataFactory
 
     /**
      * Resolusi pejabat penanda tangan dan status persetujuan digital aktif
+     *
      * @return array{name:?string, id_number:?string, is_approved:bool, status:string, status_label:string, position_snapshot:string, decided_at:?string}
      */
     private function resolveSignatory(Booking $booking, string $roleName, string $positionName, ?string $orgId, bool $isCampus = false): array
@@ -268,6 +276,11 @@ final class OfficialDocumentDataFactory
             'unit_name' => config('sifora.documents.unit_name'),
             'system_name' => config('sifora.documents.system_name'),
         ];
+    }
+
+    private function environmentLabel(Booking $booking): ?string
+    {
+        return app(StagingDemoMode::class)->isDemoBooking($booking) ? StagingDemoMode::LABEL : null;
     }
 
     private function schedule(Booking $booking): string

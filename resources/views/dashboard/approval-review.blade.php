@@ -5,6 +5,7 @@
 
 @section('content')
 <x-admin.page-header :title="$booking->event_name" :eyebrow="$booking->booking_code" description="Periksa permohonan dan berkas sebelum memberikan keputusan." />
+@if(app(\App\Support\StagingDemoMode::class)->isDemoBooking($booking))<div class="mb-5 rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-bold text-red-900" role="alert">{{ \App\Support\StagingDemoMode::LABEL }}</div>@endif
 @error('schedule')<div class="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $message }}</div>@enderror
 @error('invoice')<div class="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $message }}</div>@enderror
 @if($legacyWorkflow)<div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert">Workflow organisasi lama belum lengkap. Keputusan dan penerbitan izin ditahan sampai BAU merekonsiliasi seluruh tahap wajib.</div>@endif

@@ -87,7 +87,8 @@ final class OfficialPdf
 
     /**
      * Dokumen A: Surat Permohonan Peminjaman Fasilitas Mahasiswa/Organisasi
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     public static function applicationForm(array $data): string
     {
@@ -156,12 +157,14 @@ final class OfficialPdf
         }
 
         self::footer($pdf, 'Surat Permohonan Peminjaman');
+
         return $pdf->render();
     }
 
     /**
      * Dokumen B: Surat Pernyataan Tanggung Jawab Penggunaan Fasilitas
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     public static function responsibilityStatement(array $data): string
     {
@@ -242,12 +245,14 @@ final class OfficialPdf
         $pdf->text(360, $y - 42, 'NIM. '.(string) $data['applicant_nim'], 7.5, false, [80, 95, 116]);
 
         self::footer($pdf, 'Surat Pernyataan Tanggung Jawab');
+
         return $pdf->render();
     }
 
     /**
      * Dokumen C: Lampiran Rincian Jadwal Penggunaan Fasilitas (untuk multi-sesi/multi-tanggal)
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     public static function scheduleAttachment(array $data): string
     {
@@ -354,12 +359,14 @@ final class OfficialPdf
         $pdf->text(360, $y - 55, 'NIM. '.(string) $data['applicant_nim'], 7.5, false, [80, 95, 116]);
 
         self::footer($pdf, 'Lampiran Jadwal Penggunaan Fasilitas');
+
         return $pdf->render();
     }
 
     /**
      * Dokumen D: Surat Izin Penggunaan Fasilitas Kampus (Final Permit)
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     public static function permit(array $data): string
     {
@@ -430,6 +437,9 @@ final class OfficialPdf
     /** @param array<string, mixed> $data */
     public static function header(PdfCanvas $pdf, array $data): void
     {
+        if (! empty($data['environment_label'])) {
+            $pdf->text(297.5, 838, (string) $data['environment_label'], 7.5, true, [175, 34, 34], 'center');
+        }
         if (! empty($data['is_preview'])) {
             $pdf->text(120, 833, 'CONTOH - BUKAN DOKUMEN RESMI', 8, true, [175, 34, 34]);
         }
@@ -455,7 +465,8 @@ final class OfficialPdf
 
     /**
      * Area Pengesahan 5 Pejabat Organisasi Mahasiswa Polinema
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     private static function organizationEndorsements(PdfCanvas $pdf, array $data, float $y): void
     {
@@ -514,7 +525,8 @@ final class OfficialPdf
 
     /**
      * Area Pengesahan Mahasiswa Pribadi
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     private static function personalStudentEndorsements(PdfCanvas $pdf, array $data, float $y): void
     {
@@ -538,7 +550,8 @@ final class OfficialPdf
 
     /**
      * Kotak Tanda Tangan / Persetujuan Digital Formal
-     * @param array{name:string, id_label:string, status:string, status_label:string, note:string} $signatory
+     *
+     * @param  array{name:string, id_label:string, status:string, status_label:string, note:string}  $signatory
      */
     private static function signatoryBox(PdfCanvas $pdf, float $x, float $y, float $width, string $title, array $signatory): void
     {
@@ -759,6 +772,7 @@ final class PdfCanvas
         $objects = [null, null];
         $add = static function (string $object) use (&$objects): int {
             $objects[] = $object;
+
             return count($objects);
         };
 
@@ -828,7 +842,8 @@ final class PdfCanvas
     private static function escape(string $value): string
     {
         $latin = iconv('UTF-8', 'Windows-1252//TRANSLIT', $value) ?: $value;
-        return str_replace(["\\", '(', ')', "\r", "\n"], ["\\\\", '\\(', '\\)', '', ' '], $latin);
+
+        return str_replace(['\\', '(', ')', "\r", "\n"], ['\\\\', '\\(', '\\)', '', ' '], $latin);
     }
 
     private static function num(float|int $number): string

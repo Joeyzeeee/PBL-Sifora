@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\Facility;
 use App\Models\FacilityDailyRate;
+use App\Services\Booking\OrganizationApprovalService;
+use App\Support\StagingDemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +27,9 @@ class GrahaRateController extends Controller
             'effective_date' => ['required', 'date_format:Y-m-d'],
             'note' => ['required', 'string', 'max:1000'],
         ]);
+        if (app(StagingDemoMode::class)->enabled() && ! str_contains($data['note'], StagingDemoMode::LABEL)) {
+            $data['note'] = StagingDemoMode::LABEL."\n".$data['note'];
+        }
         FacilityDailyRate::create([
             'facility_id' => $facility->id,
             'daily_amount' => $data['daily_amount'],
@@ -33,6 +38,7 @@ class GrahaRateController extends Controller
             'proposed_by' => $request->user()->id,
             'note' => $data['note'],
         ]);
+
         return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
             ->with('success', 'Usulan tarif harian dikirim untuk pengesahan pimpinan.');
     }
@@ -40,7 +46,7 @@ class GrahaRateController extends Controller
     public function decide(Request $request, FacilityDailyRate $rate): RedirectResponse
     {
         $user = $request->user();
-        $authority = app(\App\Services\Booking\OrganizationApprovalService::class);
+        $authority = app(OrganizationApprovalService::class);
         abort_unless(
             $authority->hasActiveAppointment($user, ['wadir_ii']),
             403,
@@ -58,11 +64,16 @@ class GrahaRateController extends Controller
             if ($rate->status !== 'pending') {
                 throw ValidationException::withMessages(['decision' => 'Tarif ini sudah diputuskan.']);
             }
+            $decisionNote = ($data['note'] ?? null) ?: $rate->note;
+            if (str_contains((string) $rate->note, StagingDemoMode::LABEL)
+                && ! str_contains((string) $decisionNote, StagingDemoMode::LABEL)) {
+                $decisionNote = StagingDemoMode::LABEL."\n".$decisionNote;
+            }
             $rate->update([
                 'status' => $data['decision'],
                 'approved_by' => $request->user()->id,
                 'approved_at' => now(),
-                'note' => ($data['note'] ?? null) ?: $rate->note,
+                'note' => $decisionNote,
             ]);
             if ($data['decision'] === 'approved' && $rate->effective_date->isPast()) {
                 $facility->update(['rental_price' => $rate->daily_amount, 'requires_payment' => true]);
@@ -76,6 +87,7 @@ class GrahaRateController extends Controller
                 'ip_address' => $request->ip(),
             ]);
         });
+
         return back()->with('status', 'Keputusan tarif harian berhasil disimpan.');
     }
 }
