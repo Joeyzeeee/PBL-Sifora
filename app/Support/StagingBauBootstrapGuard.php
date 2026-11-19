@@ -7,6 +7,9 @@ use Throwable;
 
 class StagingBauBootstrapGuard
 {
+    public const SERVER_METADATA_QUERY =
+        'select current_database() as database_name, host(inet_server_addr()) as server_address';
+
     public function failureReason(): ?string
     {
         $connectionName = (string) config('database.default');
@@ -22,9 +25,7 @@ class StagingBauBootstrapGuard
 
         try {
             $connection = DB::connection();
-            $server = $connection->selectOne(
-                'select current_database() as database_name, inet_server_addr()::text as server_address'
-            );
+            $server = $connection->selectOne(self::SERVER_METADATA_QUERY);
 
             return $this->validateMetadata(
                 $environment,
