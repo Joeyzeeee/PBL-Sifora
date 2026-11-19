@@ -6,6 +6,10 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="description" content="Masuk ke SIFORA Politeknik Negeri Malang untuk mengajukan dan memantau peminjaman fasilitas kampus.">
     <title>Masuk — SIFORA Polinema</title>
+    <!-- Favicon -->
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}"/>
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('assets/sifora/favicon-32x32.png') }}"/>
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('assets/sifora/apple-touch-icon.png') }}"/>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -17,7 +21,7 @@
     <main id="auth-content" class="sf-auth-shell">
         <header class="sf-auth-header">
             <a href="{{ route('home') }}" class="sf-auth-brand" aria-label="SIFORA, kembali ke beranda">
-                <span class="sf-auth-brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+                <img src="{{ asset('assets/sifora/logo.png') }}" alt="Logo SIFORA" class="sf-auth-brand-logo">
                 <span><strong>SIFORA</strong><small>Sistem Informasi Fasilitas &amp; Sarana</small></span>
             </a>
             <a href="{{ route('home') }}" class="sf-auth-back"><span aria-hidden="true">←</span> Kembali ke Beranda</a>

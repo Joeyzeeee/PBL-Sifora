@@ -4,6 +4,10 @@
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>Pendaftaran Mitra Eksternal - SIFORA Polinema</title>
+    <!-- Favicon -->
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}"/>
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('assets/sifora/favicon-32x32.png') }}"/>
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('assets/sifora/apple-touch-icon.png') }}"/>
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -16,16 +20,14 @@
 
     <style>
         body {
-            background: radial-gradient(800px 480px at 8% -6%, rgba(99, 102, 241, 0.15), transparent 62%),
-                        radial-gradient(700px 420px at 100% 100%, rgba(45, 212, 191, 0.12), transparent 60%),
-                        #f4f5fb;
-            background-attachment: fixed;
+            background: #8b9eb2 url('{{ asset('assets/sifora/landing/background.webp') }}') center center / cover fixed no-repeat !important;
+            background-attachment: fixed !important;
         }
     </style>
 </head>
 <body class="min-h-screen flex items-center justify-center p-4 sm:p-6 text-on-surface">
 
-    <div class="w-full max-w-2xl bg-surface-container-lowest/95 backdrop-blur-xl border border-outline-variant/60 rounded-3xl p-6 sm:p-10 shadow-[0_20px_50px_-20px_rgba(30,27,75,0.15)] flex flex-col gap-6 my-8">
+    <div class="w-full max-w-2xl bg-white/75 backdrop-blur-2xl border border-white/80 rounded-3xl p-6 sm:p-10 shadow-[0_20px_60px_-15px_rgba(15,23,42,0.15)] flex flex-col gap-6 my-8">
         
         <!-- Header -->
         <div class="flex flex-col items-center text-center gap-2">

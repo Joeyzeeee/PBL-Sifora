@@ -3,7 +3,7 @@
 @php($trackUrl = auth()->check() && ! auth()->user()->hasRole('external') ? \App\Support\SafeRoute::to('peminjaman.track') : route('guest.track.index'))
 <header class="sf-clay-nav" id="top-nav">
     <a href="{{ route('home') }}" class="sf-brand" aria-label="SIFORA, kembali ke beranda">
-        <span class="sf-brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <img src="{{ asset('assets/sifora/logo.png') }}" alt="Logo SIFORA" class="sf-brand-logo">
         <span class="sf-brand-copy"><strong>SIFORA</strong><small>Sistem Informasi Fasilitas &amp; Sarana</small></span>
     </a>
 
@@ -49,12 +49,6 @@
             </details>
             <a @class(['is-active' => $active === 'panduan']) href="{{ route('panduan') }}" @if($active === 'panduan') aria-current="page" @endif>Panduan</a>
             <a @class(['is-active' => $active === 'lacak']) href="{{ $trackUrl }}" @if($active === 'lacak') aria-current="page" @endif>Lacak</a>
-            <div class="sf-mobile-drawer-divider" aria-hidden="true"></div>
-            @auth
-                <a class="sf-button sf-button-primary sf-mobile-drawer-btn" href="{{ \App\Support\SafeRoute::to('dashboard') }}">Dashboard</a>
-            @else
-                <a class="sf-button sf-button-primary sf-mobile-drawer-btn" href="{{ \App\Support\SafeRoute::to('login') }}">Login</a>
-            @endauth
         </nav>
     </div>
 </header>
