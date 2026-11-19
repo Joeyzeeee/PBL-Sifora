@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Dashboard - SIFORA Polinema')</title>
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}"/>
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('assets/sifora/favicon-32x32.png') }}"/>
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('assets/sifora/apple-touch-icon.png') }}"/>
     
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -26,7 +31,7 @@
     </style>
     @stack('head')
 </head>
-<body class="bg-background font-body-md text-on-surface antialiased min-h-screen flex flex-col">
+<body class="font-body-md text-on-surface antialiased min-h-screen flex flex-col" style="background: #8b9eb2 url('{{ asset('assets/sifora/landing/background.webp') }}') center center / cover fixed no-repeat;">
 
     @php
         $authUser = auth()->user();
@@ -38,11 +43,11 @@
     <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden md:hidden transition-opacity duration-300" onclick="toggleSidebar()"></div>
 
     <!-- Sidebar (White, institutional, clean) -->
-    <aside id="app-sidebar" class="fixed top-0 bottom-0 left-0 w-64 bg-surface-container-lowest border-r border-outline-variant/50 z-50 flex flex-col justify-between transition-transform duration-300 -translate-x-full md:translate-x-0 select-none shadow-[0_1px_8px_rgba(30,27,75,0.04)]">
+    <aside id="app-sidebar" class="fixed top-0 bottom-0 left-0 w-64 bg-white/80 backdrop-blur-2xl border-r border-white/60 z-50 flex flex-col justify-between transition-transform duration-300 -translate-x-full md:translate-x-0 select-none shadow-[0_1px_15px_rgba(15,23,42,0.06)]">
         
         <div class="flex flex-col flex-1 overflow-y-auto">
             <!-- Brand Header -->
-            <div class="h-16 px-5 flex items-center justify-between border-b border-surface-container-high/60 bg-surface-container-low/30">
+            <div class="h-16 px-5 flex items-center justify-between border-b border-white/40 bg-white/40 backdrop-blur-md">
                 <a href="{{ route('dashboard') }}" class="flex items-center gap-3 group">
                     <img alt="Logo Polinema SIFORA" class="h-8 w-auto object-contain" src="{{ asset('assets/sifora/logo.png') }}"/>
                     <div class="flex flex-col">
@@ -127,7 +132,7 @@
     <div class="md:pl-64 flex flex-col flex-1 min-h-screen">
         
         <!-- Topbar (White, glassmorphic, clean) -->
-        <header class="sticky top-0 h-16 bg-surface-container-lowest/90 backdrop-blur-md border-b border-outline-variant/40 z-30 flex items-center justify-between px-4 sm:px-6 lg:px-8">
+        <header class="sticky top-0 h-16 bg-white/75 backdrop-blur-xl border-b border-white/50 z-30 flex items-center justify-between px-4 sm:px-6 lg:px-8 shadow-sm">
             <div class="flex items-center gap-3">
                 <button onclick="toggleSidebar()" class="md:hidden p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface" aria-label="Buka Menu">
                     <span class="material-symbols-outlined text-[22px]">menu</span>
@@ -173,7 +178,7 @@
         </header>
 
         <!-- Main Workspace -->
-        <main class="flex-1 w-full p-4 sm:p-6 lg:p-8 bg-background">
+        <main class="flex-1 w-full p-4 sm:p-6 lg:p-8 bg-transparent">
             <div class="max-w-7xl mx-auto flex flex-col gap-6">
 
                 <!-- Flash Alerts -->

@@ -5,7 +5,7 @@
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f3f6fb"><tr><td align="center" style="padding:28px 12px">
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;background:#fff;border:1px solid #e1e8f2;border-radius:12px">
 <tr><td style="padding:24px 28px;background:#12264a;border-radius:12px 12px 0 0">
-<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:14px"><div style="background:#fff;border-radius:7px;padding:3px"><img src="{{ asset('assets/sifora/logo.png') }}" alt="Logo SIFORA" width="140" height="45" style="display:block;border:0;width:140px;height:45px;object-fit:cover;object-position:center"></div></td><td style="color:#fff;font-size:20px;font-weight:bold;letter-spacing:.5px">SIFORA<br><span style="font-size:11px;font-weight:normal;letter-spacing:0;color:#cbd9f5">Peminjaman Fasilitas</span></td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="padding-right:14px"><div style="background:#fff;border-radius:10px;padding:4px;display:inline-block"><img src="{{ asset('assets/sifora/logo.png') }}" alt="Logo SIFORA" width="44" height="44" style="display:block;border:0;width:44px;height:44px;object-fit:contain"></div></td><td style="color:#fff;font-size:20px;font-weight:bold;letter-spacing:.5px">SIFORA<br><span style="font-size:11px;font-weight:normal;letter-spacing:0;color:#cbd9f5">Peminjaman Fasilitas</span></td></tr></table>
 </td></tr>
 @if(! app()->environment('production'))<tr><td style="padding:9px 28px;background:#eaf2ff;color:#24569b;font-size:12px;font-weight:bold">LINGKUNGAN PENGUJIAN</td></tr>@endif
 <tr><td style="padding:30px 28px 24px">@yield('content')</td></tr>

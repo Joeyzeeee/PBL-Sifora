@@ -7,27 +7,25 @@
 html{-webkit-text-size-adjust:100%}
 body{
   -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
-  background:
-    radial-gradient(900px 520px at 6% -8%, rgba(99,102,241,.11), transparent 62%),
-    radial-gradient(760px 460px at 100% 0%, rgba(45,212,191,.09), transparent 60%),
-    var(--sf-wash);
-  background-attachment:fixed;
+  background:#8b9eb2 url('./landing/background.webp') center center / cover fixed no-repeat !important;
+  background-attachment:fixed !important;
 }
 /* biarkan latar halus tampak di balik konten utama */
-main.bg-background, main.bg-surface{background-color:transparent}
+main.bg-background, main.bg-surface, main[class*="bg-background"], main[class*="bg-surface"]{background-color:transparent !important}
 ::selection{background:#c7d2fe;color:#1e1b4b}
 
 /* ---------- Sidebar & header ---------- */
-aside.fixed{
-  background:linear-gradient(180deg,#ffffff 0%,#fafaff 100%);
-  border-right:1px solid var(--sf-line);
-  box-shadow:12px 0 40px -28px rgba(30,27,75,.18);
+aside.fixed, aside#app-sidebar{
+  background:rgba(255,255,255,.82) !important;
+  -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px);
+  border-right:1px solid rgba(255,255,255,.6) !important;
+  box-shadow:12px 0 40px -28px rgba(15,23,42,.15) !important;
 }
-header.fixed{
-  background:rgba(255,255,255,.78);
-  -webkit-backdrop-filter:saturate(1.6) blur(16px); backdrop-filter:saturate(1.6) blur(16px);
-  border-bottom:1px solid var(--sf-line);
-  box-shadow:none;
+header.fixed, header.sticky{
+  background:rgba(255,255,255,.78) !important;
+  -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px);
+  border-bottom:1px solid rgba(255,255,255,.6) !important;
+  box-shadow:0 4px 20px -8px rgba(15,23,42,.06) !important;
 }
 aside nav a, aside nav button{border-radius:.875rem}
 aside nav a.bg-secondary, aside nav a[aria-current="page"]{
@@ -58,14 +56,23 @@ a.bg-primary-container, button.bg-primary-container{
   background-image:linear-gradient(135deg,#2e2a8c,#4f46e5);
 }
 
-/* ---------- Kartu / panel ---------- */
-:is(div,section,article,form,li,details)[class~="bg-surface-container-lowest"]:not(.fixed):not([class*="inset-"]){
-  border-color:var(--sf-line);
+/* ---------- Kartu / panel transparan (Glassmorphism) ---------- */
+:is(div,section,article,form,li,details,a)[class~="bg-surface-container-lowest"]:not(.fixed):not([class*="inset-"]),
+:is(div,section,article,form,li,details)[class*="bg-surface-container-lowest"][class*="rounded"]:not(.fixed):not([class*="inset-"]),
+:is(div,section,article,form,li,details,a)[class~="bg-white"]:not(.fixed):not([class*="inset-"]):not([class*="rounded-full"]):not(.badge) {
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.70) !important;
+  box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
 }
-:is(div,section,article,form)[class~="bg-surface-container-lowest"][class*="rounded"]:not(.fixed):not([class*="inset-"]):not([class*="shadow"]){
-  box-shadow:0 1px 2px rgba(30,27,75,.04), 0 12px 28px -16px rgba(30,27,75,.14);
+a:is([class~="bg-surface-container-lowest"], [class~="bg-white"]):not(.fixed):hover {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.90) !important;
+  box-shadow: 0 14px 35px -10px rgba(15, 23, 42, 0.12) !important;
+  transform: translateY(-2px);
 }
-.border-outline-variant, [class*="border-outline-variant"]{border-color:var(--sf-line)}
+.border-outline-variant, [class*="border-outline-variant"]{border-color:rgba(255, 255, 255, 0.65) !important}
 
 /* ---------- Form ---------- */
 input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea{

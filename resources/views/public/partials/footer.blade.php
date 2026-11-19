@@ -1,7 +1,7 @@
 <footer class="sf-public-footer" id="kontak">
     <div class="sf-footer-brand">
         <div class="sf-footer-brand-title">
-            <span class="sf-brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+            <img src="{{ asset('assets/sifora/logo.png') }}" alt="Logo SIFORA" class="sf-brand-logo">
             <div>
                 <strong>SIFORA</strong>
                 <small>Politeknik Negeri Malang</small>
