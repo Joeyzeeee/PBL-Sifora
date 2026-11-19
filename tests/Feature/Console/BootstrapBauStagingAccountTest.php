@@ -46,10 +46,20 @@ class BootstrapBauStagingAccountTest extends TestCase
             ['staging', 'pgsql', 'localhost', 'sifora_staging', 'sifora_staging', '127.0.0.1'],
             ['staging', 'pgsql', '127.0.0.1', 'sifora_dev', 'sifora_staging', '127.0.0.1'],
             ['staging', 'pgsql', '127.0.0.1', 'sifora_staging', 'postgres', '127.0.0.1'],
+            ['staging', 'pgsql', '127.0.0.1', 'sifora_staging', 'sifora_staging', '127.0.0.1/32'],
+            ['staging', 'pgsql', '127.0.0.1', 'sifora_staging', 'sifora_staging', '::1'],
             ['staging', 'pgsql', '127.0.0.1', 'sifora_staging', 'sifora_staging', '10.10.0.12'],
         ] as $unsafe) {
             $this->assertNotNull($guard->validateMetadata(...$unsafe));
         }
+    }
+
+    public function test_guard_queries_postgresql_host_without_cidr_prefix(): void
+    {
+        $this->assertSame(
+            'select current_database() as database_name, host(inet_server_addr()) as server_address',
+            StagingBauBootstrapGuard::SERVER_METADATA_QUERY,
+        );
     }
 
     public function test_command_refuses_non_interactive_execution(): void
