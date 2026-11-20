@@ -9,6 +9,7 @@ use App\Models\FacilityDailyRate;
 use App\Models\MaintenanceTask;
 use App\Models\Organization;
 use App\Services\Booking\OrganizationApprovalService;
+use App\Support\StagingDemoMode;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -550,9 +551,11 @@ class DashboardController extends Controller
                 ->limit(6)
                 ->get();
 
-            $data['catalogShortcuts'] = Facility::where('allow_external', true)
+            $catalogShortcuts = Facility::query()->where('allow_external', true)
                 ->where('status', 'available')
-                ->limit(4)
+                ->limit(4);
+            app(StagingDemoMode::class)->constrainVisitorFacilities($catalogShortcuts, $request);
+            $data['catalogShortcuts'] = $catalogShortcuts
                 ->get(['id', 'code', 'name', 'capacity', 'rental_price', 'location']);
         } catch (QueryException $e) {
             report($e);

@@ -5,6 +5,7 @@ namespace App\Livewire\Facilities;
 use App\Models\Facility;
 use App\Models\FacilityCategory;
 use App\Support\FacilityAvailability;
+use App\Support\StagingDemoMode;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -75,7 +76,15 @@ class FacilityCatalog extends Component
         $loadError = false;
 
         try {
-            $categories = FacilityCategory::query()->orderBy('name')->get(['id', 'name']);
+            $demo = app(StagingDemoMode::class);
+            $categoriesQuery = FacilityCategory::query();
+            if ($demo->shouldHideGrahaFromVisitor(request())) {
+                $categoriesQuery->whereHas('facilities', function ($query) use ($demo): void {
+                    $query->active();
+                    $demo->constrainVisitorFacilities($query, request());
+                });
+            }
+            $categories = $categoriesQuery->orderBy('name')->get(['id', 'name']);
 
             $query = Facility::query()->active()
                 ->select([
@@ -88,6 +97,7 @@ class FacilityCatalog extends Component
                     'category:id,name',
                     'images:id,facility_id,image_path,is_primary,created_at',
                 ]);
+            $demo->constrainVisitorFacilities($query, request());
 
             $term = trim($this->search);
             if ($term !== '') {
