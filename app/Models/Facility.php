@@ -137,7 +137,6 @@ class Facility extends Model
     {
         $grahaCode = (string) (config('sifora.graha_facility_code') ?: 'GRH-01');
 
-        return strtoupper($this->code) === strtoupper($grahaCode)
-            || stripos($this->name, 'graha') !== false;
+        return (string) $this->code === $grahaCode;
     }
 }

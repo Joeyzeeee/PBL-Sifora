@@ -5,8 +5,8 @@ namespace App\Services\Booking;
 use App\Models\Booking;
 use App\Models\BookingDocument;
 use App\Models\GeneratedDocument;
-use App\Support\PublicDocumentUrl;
 use App\Support\DocumentNumber;
+use App\Support\PublicDocumentUrl;
 use App\Support\SimplePdf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -111,9 +111,13 @@ class PermitService
             return true;
         }
         if ($booking->isGuestExternalRental()) {
+            if ($booking->facility?->code !== config('sifora.graha_facility_code')) {
+                return false;
+            }
             $invoice = $booking->invoices()->where('status', 'paid')
                 ->whereHas('payment', fn ($query) => $query->where('status', 'paid'))
                 ->with('payment')->first();
+
             return $invoice !== null && (float) $invoice->total > 0
                 && (int) $invoice->total === (int) $booking->price_amount
                 && (int) $invoice->payment->amount === (int) $invoice->total
