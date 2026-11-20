@@ -6,6 +6,7 @@ use App\Http\Controllers\GuestInvoiceController;
 use App\Http\Controllers\PublicMaintenanceController;
 use App\Http\Controllers\SiforaController;
 use App\Http\Controllers\StagingDemoAccessController;
+use App\Http\Middleware\GuestPaymentReturnSignature;
 use App\Http\Middleware\GuestSignedLink;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -30,6 +31,8 @@ Route::get('/peminjaman/eksternal/email/{token}', [GuestBookingController::class
 Route::get('/peminjaman/eksternal/ketersediaan', [GuestBookingController::class, 'availability'])->middleware(['staging.demo', 'throttle:30,1'])->name('guest.booking.availability');
 Route::get('/lacak', [GuestBookingController::class, 'trackIndex'])->middleware('throttle:20,1')->name('guest.track.index');
 Route::post('/lacak/tautan-baru', [GuestBookingController::class, 'renewTracking'])->middleware('throttle:3,1')->name('guest.track.renew');
+Route::get('/lacak/pembayaran/{invoice}/kembali', [GuestInvoiceController::class, 'paymentReturn'])
+    ->middleware([GuestPaymentReturnSignature::class, 'throttle:30,1'])->name('guest.payment.return');
 Route::get('/lacak/{token}', [GuestBookingController::class, 'track'])->middleware('throttle:60,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.track');
 Route::get('/lacak/pribadi/{booking}', [GuestBookingController::class, 'trackByEmail'])->middleware([GuestSignedLink::class, 'throttle:30,1'])->name('guest.track.email');
 Route::get('/lacak/{token}/revisi', [GuestBookingController::class, 'revisionForm'])->middleware('throttle:20,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.revision.edit');

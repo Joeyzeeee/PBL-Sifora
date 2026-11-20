@@ -8,10 +8,16 @@ use App\Models\Booking;
 use App\Models\RentalInvoice;
 use App\Services\Booking\BookingWorkflowService;
 use App\Services\Booking\GrahaInvoiceService;
+use App\Services\Booking\GuestPaymentNoticeService;
 use App\Services\Booking\MidtransSnapService;
+use App\Services\Booking\OfficialDocumentDataFactory;
+use App\Services\Booking\PermitService;
+use App\Support\GuestPaymentReturnAccess;
+use App\Support\SimplePdf;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -19,7 +25,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class GuestInvoiceController extends Controller
 {
-    public function show(RentalInvoice $invoice): \Illuminate\Http\Response
+    public function show(RentalInvoice $invoice): Response
     {
         $this->guestInvoice($invoice);
         $this->ensureInvoicePdfExists($invoice);
@@ -28,7 +34,7 @@ class GuestInvoiceController extends Controller
         if (in_array($invoice->booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
             $pendingPayment = $invoice->booking->payments()->where('status', 'pending')->latest()->first();
             if ($pendingPayment) {
-                app(\App\Services\Booking\MidtransSnapService::class)->syncPaymentStatus($pendingPayment);
+                app(MidtransSnapService::class)->syncPaymentStatus($pendingPayment);
                 $invoice = $invoice->fresh(['booking.facility', 'booking.guestApplicant', 'payment']);
             }
         }
@@ -36,6 +42,7 @@ class GuestInvoiceController extends Controller
         $invoice->load(['booking.facility', 'booking.guestApplicant', 'payment']);
         $downloadUrl = URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]);
         $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]);
+
         return response()->view('public.guest-invoice', compact('invoice', 'downloadUrl', 'payUrl'))
             ->header('Cache-Control', 'private, no-store')
             ->header('Referrer-Policy', 'no-referrer');
@@ -46,14 +53,19 @@ class GuestInvoiceController extends Controller
         $this->guestInvoice($invoice);
         $this->ensureInvoicePdfExists($invoice);
         abort_unless(Storage::disk('local')->exists($invoice->pdf_path), 404);
+
         return response()->download(Storage::disk('local')->path($invoice->pdf_path), $invoice->invoice_number.'.pdf', [
             'Cache-Control' => 'private, no-store',
             'Referrer-Policy' => 'no-referrer',
         ]);
     }
 
-    public function pay(RentalInvoice $invoice, MidtransSnapService $gateway): RedirectResponse
-    {
+    public function pay(
+        Request $request,
+        RentalInvoice $invoice,
+        MidtransSnapService $gateway,
+        GuestPaymentReturnAccess $returnAccess,
+    ): RedirectResponse {
         $this->guestInvoice($invoice);
         abort_unless($invoice->status === 'issued' && $invoice->due_at->isFuture()
             && $invoice->booking->status === 'awaiting_payment'
@@ -62,14 +74,15 @@ class GuestInvoiceController extends Controller
         abort_unless($invoice->booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()
             && $invoice->booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists(), 409);
 
-        // Jika MIDTRANS_SERVER_KEY belum dikonfigurasi di lokal, simulasikan pembayaran langsung
-        if (! config('services.midtrans.server_key')) {
+        // Simulasi ini hanya untuk development lokal. Staging/production tidak boleh
+        // mengubah status pembayaran tanpa verifikasi backend Midtrans.
+        if (app()->environment('local') && ! config('services.midtrans.server_key')) {
             return DB::transaction(function () use ($invoice) {
                 $payment = $invoice->payment;
                 if ($payment) {
                     $payment->update([
                         'status' => 'paid',
-                        'transaction_id' => 'SIMULATED-' . time(),
+                        'transaction_id' => 'SIMULATED-'.time(),
                         'payment_type' => 'bank_transfer_simulation',
                         'paid_at' => now(),
                     ]);
@@ -81,7 +94,7 @@ class GuestInvoiceController extends Controller
                 ]);
 
                 $booking = $invoice->booking;
-                app(\App\Services\Booking\BookingWorkflowService::class)->changeStatus(
+                app(BookingWorkflowService::class)->changeStatus(
                     $booking,
                     'approved',
                     null,
@@ -89,11 +102,11 @@ class GuestInvoiceController extends Controller
                 );
                 $booking->update(['approved_at' => now()]);
 
-                $fresh = \App\Models\Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
-                $permit = app(\App\Services\Booking\PermitService::class)->issueIfReady($fresh);
+                $fresh = Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
+                $permit = app(PermitService::class)->issueIfReady($fresh);
 
                 if ($permit && $payment) {
-                    $notices = app(\App\Services\Booking\GuestPaymentNoticeService::class);
+                    $notices = app(GuestPaymentNoticeService::class);
                     $notices->markPending($payment);
                     DB::afterCommit(function () use ($notices, $fresh): void {
                         try {
@@ -104,24 +117,45 @@ class GuestInvoiceController extends Controller
                     });
                 }
 
-                return back()->with('status', 'Pembayaran sebesar Rp ' . number_format((float) $invoice->total, 0, ',', '.') . ' berhasil diselesaikan (Simulasi Lokal)! Surat Izin telah resmi diterbitkan.');
+                return back()->with('status', 'Pembayaran sebesar Rp '.number_format((float) $invoice->total, 0, ',', '.').' berhasil diselesaikan (Simulasi Lokal)! Surat Izin telah resmi diterbitkan.');
             });
         }
 
         try {
-            $gateway->initiate($invoice->payment);
+            $payment = $gateway->initiate($invoice->payment);
+            $returnAccess->grant($request, $payment);
         } catch (RequestException $exception) {
             report($exception);
             if ($exception->response->status() === 401) {
                 return back()->withErrors(['payment' => 'Midtrans menolak autentikasi pembayaran. Tagihan Anda belum dibayar; hubungi BAU untuk memeriksa Server Key Sandbox.']);
             }
+
             return back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia. Coba lagi atau hubungi BAU.']);
         } catch (\Throwable $exception) {
             report($exception);
-            return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: ' . $exception->getMessage()]);
+
+            return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: '.$exception->getMessage()]);
         }
         $url = $invoice->payment->fresh()->redirect_url;
+
         return $url ? redirect()->away($url) : back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia.']);
+    }
+
+    public function paymentReturn(
+        Request $request,
+        RentalInvoice $invoice,
+        GuestPaymentReturnAccess $returnAccess,
+    ): RedirectResponse {
+        $this->guestInvoice($invoice);
+        $payment = $invoice->payment;
+        abort_unless($payment && $payment->booking_id === $invoice->booking_id, 404);
+        $returnedOrderId = $request->query('order_id');
+        abort_if(is_string($returnedOrderId) && ! hash_equals($payment->order_id, $returnedOrderId), 403);
+        $returnAccess->grant($request, $payment);
+
+        return redirect()->route('guest.track.index')
+            ->header('Cache-Control', 'private, no-store')
+            ->header('Referrer-Policy', 'no-referrer');
     }
 
     private function ensureInvoicePdfExists(RentalInvoice $invoice): void
@@ -129,7 +163,7 @@ class GuestInvoiceController extends Controller
         if ($invoice->pdf_path && ! Storage::disk('local')->exists($invoice->pdf_path)) {
             try {
                 $invoice->loadMissing(['booking.guestApplicant', 'booking.facility', 'booking.sessions', 'payment']);
-                $pdf = \App\Support\SimplePdf::renderInvoice(app(\App\Services\Booking\OfficialDocumentDataFactory::class)->invoice($invoice));
+                $pdf = SimplePdf::renderInvoice(app(OfficialDocumentDataFactory::class)->invoice($invoice));
                 Storage::disk('local')->put($invoice->pdf_path, $pdf);
             } catch (\Throwable $exception) {
                 report($exception);
@@ -146,8 +180,10 @@ class GuestInvoiceController extends Controller
             SendGuestInvoiceEmail::dispatch($invoice->id);
         } catch (\Throwable $exception) {
             report($exception);
+
             return back()->withErrors(['email' => 'Pengiriman ulang belum berhasil. Invoice tetap tersimpan.']);
         }
+
         return back()->with('status', 'Pengiriman ulang email invoice dijadwalkan.');
     }
 
@@ -190,7 +226,9 @@ class GuestInvoiceController extends Controller
             abort_if(in_array($payment?->status, ['paid', 'paid_late'], true), 409);
             $booking = $invoice->booking()->lockForUpdate()->firstOrFail();
             $invoice->update(['status' => 'void', 'void_reason' => $data['reason'], 'voided_by' => $request->user()->id, 'voided_at' => now()]);
-            if ($payment?->status === 'pending') $payment->update(['status' => 'cancelled']);
+            if ($payment?->status === 'pending') {
+                $payment->update(['status' => 'cancelled']);
+            }
             if ($booking->status === 'awaiting_payment') {
                 app(BookingWorkflowService::class)->changeStatus($booking, 'payment_expired', $request->user(), 'Invoice dibatalkan BAU: '.$data['reason']);
             }
@@ -200,6 +238,7 @@ class GuestInvoiceController extends Controller
                 'description' => $data['reason'], 'ip_address' => $request->ip(),
             ]);
         });
+
         return back()->with('status', 'Invoice dibatalkan. Riwayat tetap tersimpan.');
     }
 
