@@ -6,13 +6,12 @@ use App\Models\Facility;
 use App\Models\FacilityCategory;
 use App\Models\FacilityDailyRate;
 use App\Models\User;
-use App\Models\Booking;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Support\ViewErrorBag;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -209,6 +208,64 @@ class GuestBookingGrahaAutoSelectTest extends TestCase
         $rejectResponse->assertStatus(422);
     }
 
+    public function test_facility_with_graha_name_and_external_flag_cannot_impersonate_configured_graha(): void
+    {
+        $category = FacilityCategory::firstOrFail();
+        $impostor = Facility::create([
+            'id' => (string) Str::uuid(),
+            'facility_category_id' => $category->id,
+            'code' => 'GEDUNG-LAIN',
+            'name' => 'Graha Tiruan',
+            'capacity' => 500,
+            'status' => Facility::STATUS_ACTIVE,
+            'allow_external' => true,
+            'requires_payment' => true,
+            'rental_price' => 500000,
+            'opening_time' => '08:00',
+            'closing_time' => '17:00',
+            'maintenance_duration_minutes' => 60,
+        ]);
+
+        $this->assertFalse($impostor->isGraha());
+
+        $date = now()->addDays(14)->toDateString();
+        $this->getJson(route('guest.booking.availability', [
+            'facility_id' => $impostor->id,
+            'booking_date' => $date,
+            'end_date' => $date,
+            'start_time' => '09:00',
+            'end_time' => '12:00',
+        ]))->assertStatus(422);
+
+        $this->get(route('guest.booking.create'));
+        $this->post(route('guest.booking.store'), [
+            'submission_key' => session('guest_submission_key'),
+            'name' => 'Penguji Eksternal',
+            'email' => 'penguji@example.test',
+            'phone' => '08123456789',
+            'identity_type' => 'ktp',
+            'identity_number' => '3573000000000001',
+            'institution_name' => 'Mitra Penguji',
+            'facility_id' => $impostor->id,
+            'event_name' => 'Acara di Gedung Lain',
+            'purpose' => 'Memastikan isolasi fasilitas eksternal',
+            'participant_count' => 100,
+            'booking_date' => $date,
+            'end_date' => $date,
+            'start_time' => '09:00',
+            'end_time' => '12:00',
+            'terms_accepted' => '1',
+        ])->assertSessionHasErrors('facility_id');
+
+        $this->assertDatabaseMissing('bookings', ['facility_id' => $impostor->id]);
+
+        $this->graha->update(['code' => 'GRH-ARCHIVED']);
+        $this->get(route('guest.booking.create'))
+            ->assertOk()
+            ->assertSee('Gedung Graha Belum Tersedia')
+            ->assertDontSee('Graha Tiruan');
+    }
+
     public function test_page_displays_alert_when_graha_is_not_available(): void
     {
         // Deactivate Graha
@@ -253,7 +310,7 @@ class GuestBookingGrahaAutoSelectTest extends TestCase
         ]);
 
         $errors = session('errors');
-        $this->assertInstanceOf(\Illuminate\Support\ViewErrorBag::class, $errors);
+        $this->assertInstanceOf(ViewErrorBag::class, $errors);
         $this->assertSame('Nama lengkap / PIC minimal 3 karakter.', $errors->first('name'));
         $this->assertSame('Tujuan penggunaan minimal 5 karakter.', $errors->first('purpose'));
     }

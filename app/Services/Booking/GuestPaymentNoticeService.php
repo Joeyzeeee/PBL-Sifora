@@ -18,7 +18,8 @@ class GuestPaymentNoticeService
     /** Called in the same transaction that verifies settlement, never by a browser callback. */
     public function markPending(Payment $payment): void
     {
-        if ($payment->status !== 'paid' || ! $payment->booking?->isGuestExternalRental()) {
+        if ($payment->status !== 'paid' || ! $payment->booking?->isGuestExternalRental()
+            || $payment->booking->facility?->code !== config('sifora.graha_facility_code')) {
             return;
         }
 
@@ -33,7 +34,8 @@ class GuestPaymentNoticeService
 
     public function sendIfReady(Booking $booking): bool
     {
-        if (! $booking->isGuestExternalRental()) {
+        if (! $booking->isGuestExternalRental()
+            || $booking->facility?->code !== config('sifora.graha_facility_code')) {
             return false;
         }
 

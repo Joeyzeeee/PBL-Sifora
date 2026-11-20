@@ -253,10 +253,6 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->assertSame('pending', $payment->fresh()->status);
         $this->assertSame('awaiting_payment', $booking->fresh()->status);
 
-        $returnUrl = $finishUrl.'&order_id='.rawurlencode($payment->order_id)
-            .'&status_code=200&transaction_status=settlement';
-        $this->get($returnUrl)->assertRedirect(route('guest.track.index'));
-
         Http::fake([
             'api.sandbox.midtrans.com/*' => Http::response([
                 'order_id' => $payment->order_id,
@@ -266,7 +262,10 @@ class GrahaInvoiceFlowTest extends TestCase
                 'signature_key' => hash('sha512', $payment->order_id.'201'.'125000.00'.'test_server_key'),
             ], 200),
         ]);
-        $this->get(route('guest.track.index'))
+
+        $returnUrl = $finishUrl.'&order_id='.rawurlencode($payment->order_id)
+            .'&status_code=200&transaction_status=settlement';
+        $this->get($returnUrl)
             ->assertOk()
             ->assertSee('Seminar Return Midtrans')
             ->assertSee('Menunggu konfirmasi pembayaran Midtrans')
@@ -284,7 +283,7 @@ class GrahaInvoiceFlowTest extends TestCase
         $payload['signature_key'] = hash('sha512', $payment->order_id.'200'.'125000.00'.'test_server_key');
         $this->postJson('/midtrans/webhook', $payload)->assertOk();
 
-        $this->get(route('guest.track.index'))
+        $this->get($returnUrl)
             ->assertOk()
             ->assertSee('Pembayaran lunas telah diverifikasi')
             ->assertSee('Unduh Surat Izin PDF');
@@ -322,7 +321,8 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->get($tampered)->assertForbidden();
         $this->get(route('guest.track.index'))
             ->assertOk()
-            ->assertSee('Invoice Pertama')
+            ->assertViewIs('public.guest-track-index')
+            ->assertDontSee('Invoice Pertama')
             ->assertDontSee('Invoice Kedua');
         $this->assertSame('pending', $firstInvoice->payment->fresh()->status);
         $this->assertSame('pending', $secondInvoice->payment->fresh()->status);

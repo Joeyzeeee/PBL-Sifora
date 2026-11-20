@@ -67,6 +67,9 @@ class GuestInvoiceController extends Controller
         GuestPaymentReturnAccess $returnAccess,
     ): RedirectResponse {
         $this->guestInvoice($invoice);
+        if ($invoice->status === 'paid' || $invoice->payment?->status === 'paid') {
+            abort(409, 'Tagihan sudah lunas. Tidak dapat melakukan pembayaran ulang.');
+        }
         abort_unless($invoice->status === 'issued' && $invoice->due_at->isFuture()
             && $invoice->booking->status === 'awaiting_payment'
             && $invoice->payment?->status === 'pending'
@@ -145,17 +148,33 @@ class GuestInvoiceController extends Controller
         Request $request,
         RentalInvoice $invoice,
         GuestPaymentReturnAccess $returnAccess,
-    ): RedirectResponse {
+    ): Response {
         $this->guestInvoice($invoice);
         $payment = $invoice->payment;
         abort_unless($payment && $payment->booking_id === $invoice->booking_id, 404);
         $returnedOrderId = $request->query('order_id');
         abort_if(is_string($returnedOrderId) && ! hash_equals($payment->order_id, $returnedOrderId), 403);
-        $returnAccess->grant($request, $payment);
+        $returnAccess->clear($request);
 
-        return redirect()->route('guest.track.index')
-            ->header('Cache-Control', 'private, no-store')
-            ->header('Referrer-Policy', 'no-referrer');
+        // Rekonsiliasi langsung dengan Midtrans Get Status API agar status diperbarui segera
+        if (in_array($payment->status, ['pending', 'unpaid'], true)) {
+            try {
+                app(MidtransSnapService::class)->syncPaymentStatus($payment);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+
+        $invoice = $invoice->fresh(['booking.facility', 'booking.guestApplicant', 'booking.payments', 'booking.invoices', 'payment']);
+        $booking = $invoice->booking;
+        abort_unless($booking && $booking->guestApplicant, 404);
+
+        return app(GuestBookingController::class)->renderTrackingResponse(
+            $booking->guestApplicant,
+            token: null,
+            paymentReturn: true,
+            syncPayment: false
+        );
     }
 
     private function ensureInvoicePdfExists(RentalInvoice $invoice): void
@@ -173,7 +192,7 @@ class GuestInvoiceController extends Controller
 
     public function resend(RentalInvoice $invoice): RedirectResponse
     {
-        abort_unless($invoice->booking->user_id === null && $invoice->booking->applicant_type === 'external', 404);
+        $this->guestInvoice($invoice);
         abort_unless($invoice->status === 'issued' && $invoice->email_status === 'failed', 409);
         $invoice->update(['email_status' => 'pending', 'email_error' => null]);
         try {
@@ -244,6 +263,8 @@ class GuestInvoiceController extends Controller
 
     private function guestInvoice(RentalInvoice $invoice): void
     {
-        abort_unless($invoice->booking->user_id === null && $invoice->booking->applicant_type === 'external', 404);
+        abort_unless($invoice->booking->user_id === null
+            && $invoice->booking->applicant_type === 'external'
+            && $invoice->booking->facility?->code === config('sifora.graha_facility_code'), 404);
     }
 }

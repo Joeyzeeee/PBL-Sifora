@@ -29,7 +29,8 @@ class MidtransSnapService
                 app(StagingDemoMode::class)->assertSafe();
             }
             if (! $booking->isGuestExternalRental()
-                || $booking->facility?->code !== config('sifora.graha_facility_code')) {
+                || ! $booking->facility?->isGraha()
+                || ! $booking->facility?->allow_external) {
                 throw new \RuntimeException('Checkout hanya tersedia untuk penyewaan eksternal Graha.');
             }
             if ($booking->status !== 'awaiting_payment' || ! $booking->payment_due_at?->isFuture()) {

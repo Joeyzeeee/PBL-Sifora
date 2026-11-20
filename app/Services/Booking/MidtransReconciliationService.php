@@ -33,7 +33,7 @@ class MidtransReconciliationService
             return ['status' => 502, 'message' => 'Invalid response from payment gateway'];
         }
 
-        $result = $this->processor->process($payload);
+        $result = $this->processor->process($payload, trustedDirectCall: true);
         $result['transaction_status'] = is_string($payload['transaction_status'] ?? null)
             ? $payload['transaction_status'] : null;
         return $result;

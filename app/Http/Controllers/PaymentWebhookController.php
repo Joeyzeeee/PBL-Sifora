@@ -10,8 +10,14 @@ class PaymentWebhookController extends Controller
 {
     public function handle(Request $request, MidtransPaymentProcessor $processor): JsonResponse
     {
-        $result = $processor->process($request->all());
+        try {
+            $result = $processor->process($request->all());
 
-        return response()->json(['message' => $result['message']], $result['status']);
+            return response()->json(['message' => $result['message']], $result['status']);
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return response()->json(['message' => 'Internal server error processing webhook: '.$exception->getMessage()], 500);
+        }
     }
 }

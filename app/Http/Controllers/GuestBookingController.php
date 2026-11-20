@@ -44,21 +44,7 @@ class GuestBookingController extends Controller
     {
         $grahaCode = (string) (config('sifora.graha_facility_code') ?: 'GRH-01');
 
-        $graha = Facility::query()
-            ->where(function ($q) use ($grahaCode) {
-                $q->where('code', $grahaCode)
-                    ->orWhereRaw('UPPER(code) = ?', [strtoupper($grahaCode)]);
-            })
-            ->first();
-
-        if (! $graha) {
-            $graha = Facility::query()
-                ->where('code', 'LIKE', '%GRH%')
-                ->orWhere('name', 'LIKE', '%Graha%')
-                ->first();
-        }
-
-        return $graha;
+        return Facility::query()->where('code', $grahaCode)->first();
     }
 
     public function create(Request $request): View
@@ -207,9 +193,7 @@ class GuestBookingController extends Controller
 
     public function trackIndex(Request $request, GuestPaymentReturnAccess $returnAccess): Response
     {
-        if (! $request->has('kode') && $returnBooking = $returnAccess->booking($request)) {
-            return $this->renderTracking($returnBooking->guestApplicant, null, true);
-        }
+        $returnAccess->clear($request);
 
         $input = $request->query('kode');
         $code = is_string($input) ? strtoupper(trim($input)) : '';
@@ -363,25 +347,35 @@ class GuestBookingController extends Controller
     {
         $guest = $this->findGuest($token);
 
-        return $this->renderTracking($guest, $token);
+        return $this->renderTrackingResponse($guest, $token);
     }
 
     public function trackByEmail(Booking $booking): Response
     {
         abort_unless($booking->isGuestExternalRental() && $booking->guestApplicant, 404);
 
-        return $this->renderTracking($booking->guestApplicant, null);
+        return $this->renderTrackingResponse($booking->guestApplicant, null);
     }
 
-    private function renderTracking(GuestApplicant $guest, ?string $token, bool $paymentReturn = false): Response
-    {
+    public function renderTrackingResponse(
+        GuestApplicant $guest,
+        ?string $token = null,
+        bool $paymentReturn = false,
+        bool $syncPayment = true,
+    ): Response {
         $booking = $guest->booking;
 
         // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
-        if (in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
+        if ($syncPayment && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)) {
             $pendingPayment = $booking->payments()->where('status', 'pending')->latest()->first();
-            if ($pendingPayment && app(MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
-                $booking = $guest->booking->fresh();
+            if ($pendingPayment) {
+                try {
+                    if (app(MidtransSnapService::class)->syncPaymentStatus($pendingPayment)) {
+                        $booking = $booking->fresh();
+                    }
+                } catch (\Throwable $exception) {
+                    report($exception);
+                }
             }
         }
 

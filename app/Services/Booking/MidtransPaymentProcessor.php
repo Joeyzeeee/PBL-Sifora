@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 class MidtransPaymentProcessor
 {
     /** @return array{status: int, message: string} */
-    public function process(array $payload): array
+    public function process(array $payload, bool $trustedDirectCall = false): array
     {
         $orderId = $payload['order_id'] ?? null;
         $statusCode = $payload['status_code'] ?? null;
@@ -46,7 +46,12 @@ class MidtransPaymentProcessor
         }
 
         $calculatedSignature = hash('sha512', $orderId.$statusCode.$grossAmount.$signatureSecret);
-        if (! hash_equals($calculatedSignature, $signatureKey)) {
+        $serverKeySignature = hash('sha512', $orderId.$statusCode.$grossAmount.(string) config('services.midtrans.server_key'));
+
+        $signatureMatches = hash_equals($calculatedSignature, $signatureKey)
+            || ($trustedDirectCall && hash_equals($serverKeySignature, $signatureKey));
+
+        if (! $signatureMatches) {
             Log::warning('Midtrans notification signature tidak valid.', ['order_id' => $orderId]);
 
             return $this->result(403, 'Invalid signature');
@@ -91,7 +96,8 @@ class MidtransPaymentProcessor
                 }
             }
             if (! $booking?->isGuestExternalRental()
-                || $booking->facility?->code !== config('sifora.graha_facility_code')) {
+                || ! $booking->facility?->isGraha()
+                || ! $booking->facility?->allow_external) {
                 return $this->result(409, 'Payment route is only available for external Graha rental');
             }
             if (in_array($payment->status, ['paid', 'paid_late'], true)
@@ -102,25 +108,31 @@ class MidtransPaymentProcessor
             $invoice = $payment->invoice;
             $approvalsComplete = $this->approvalsComplete($booking);
             $settledAt = $successfulPayment ? $this->settledAt($payload) : null;
-            $settledByDeadline = $successfulPayment && $booking->payment_due_at
-                && ($booking->payment_due_at->isFuture() || ($settledAt && $settledAt->lessThanOrEqualTo($booking->payment_due_at)));
+            $dueAt = $booking->payment_due_at ?: $invoice?->due_at;
+            $settledByDeadline = $successfulPayment
+                && (! $dueAt || $dueAt->isFuture() || ($settledAt && $settledAt->lessThanOrEqualTo($dueAt)));
             $requiresRecoveryCheck = $successfulPayment
-                && ($booking->status === 'payment_expired' || ! $booking->payment_due_at?->isFuture());
+                && ($booking->status === 'payment_expired' || ($dueAt && $dueAt->isPast()));
             $hasConflict = $requiresRecoveryCheck && $this->hasExclusiveConflict($booking);
+            $priceConsistent = $booking->price_amount === null
+                || (float) $booking->price_amount <= 0
+                || (int) round((float) $booking->price_amount) === (int) $invoice?->total;
             $normalSettlement = $successfulPayment
-                && $booking->status === 'awaiting_payment'
+                && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)
                 && $payment->status === 'pending'
                 && $invoice?->status === 'issued'
                 && (int) $invoice->total === (int) $payment->amount
+                && $priceConsistent
                 && $approvalsComplete && $settledByDeadline && ! $hasConflict;
             $automaticExpiryRecovery = $successfulPayment
                 && $booking->status === 'payment_expired'
                 && $payment->status === 'expired'
                 && $invoice?->status === 'expired'
                 && (int) $invoice->total === (int) $payment->amount
+                && $priceConsistent
                 && $approvalsComplete && $settledAt
-                && $booking->payment_due_at
-                && $settledAt->lessThanOrEqualTo($booking->payment_due_at)
+                && $dueAt
+                && $settledAt->lessThanOrEqualTo($dueAt)
                 && ! $hasConflict;
 
             if ($successfulPayment && ! $normalSettlement && ! $automaticExpiryRecovery) {
@@ -169,7 +181,14 @@ class MidtransPaymentProcessor
                         ? 'Pembayaran sebelum tenggat diverifikasi melalui rekonsiliasi Midtrans; expiry otomatis dipulihkan.'
                         : 'Pembayaran terverifikasi oleh Midtrans.',
                 );
-                $booking->update(['approved_at' => now(), 'cancelled_at' => null]);
+                $bookingUpdates = [
+                    'approved_at' => now(),
+                    'cancelled_at' => null,
+                ];
+                if ($booking->price_amount === null || (float) $booking->price_amount <= 0) {
+                    $bookingUpdates['price_amount'] = $invoice->total;
+                }
+                $booking->update($bookingUpdates);
                 app(GuestPaymentNoticeService::class)->markPending($payment);
                 $this->afterCommit($booking->id);
 

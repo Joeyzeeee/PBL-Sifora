@@ -36,6 +36,11 @@
         @if($canDownload)<a class="sf-button sf-button-light" href="{{ $downloadUrl }}">Unduh Invoice PDF</a>@else<p>PDF invoice sedang disiapkan. Periksa kembali beberapa saat.</p>@endif
         @if($canPay)
             <form method="POST" action="{{ $payUrl }}">@csrf<button class="sf-button sf-button-primary" type="submit">Bayar Sekarang</button></form>
+        @elseif($invoice && ($invoice->status === 'paid' || $invoice->payment?->status === 'paid'))
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <svg class="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
+                Lunas & Terverifikasi
+            </span>
         @endif
     </div>
     @error('payment')<p role="alert">{{ $message }}</p>@enderror
