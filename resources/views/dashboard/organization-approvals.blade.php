@@ -27,9 +27,11 @@
                     </p>
                     <strong>{{ $approval->booking->event_name }}</strong>
                     <p class="text-on-surface-variant">
-                        {{ $approval->booking->applicant_type === 'external'
-                            ? ($approval->booking->guestApplicant?->institution_name ?? $approval->booking->guestApplicant?->name ?? 'Peminjam Eksternal')
-                            : ($approval->booking->organization?->name ?? 'Organisasi Mahasiswa') }}
+                        {{ match ($approval->booking->applicant_type) {
+                            'external' => $approval->booking->guestApplicant?->institution_name ?? $approval->booking->guestApplicant?->name ?? 'Peminjam Eksternal',
+                            'student' => $approval->booking->user?->name ?? 'Pemohon Pribadi',
+                            default => $approval->booking->organization?->name ?? 'Organisasi Mahasiswa',
+                        } }}
                         · {{ $approval->booking->facility?->name }}
                     </p>
                     <p class="mt-1 text-xs font-semibold text-amber-700">

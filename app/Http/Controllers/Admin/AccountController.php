@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +39,7 @@ class AccountController extends Controller
             'password' => ['required', 'string', 'min:12', 'confirmed'],
         ]);
 
-        DB::transaction(function () use ($data): void {
+        DB::transaction(function () use ($request, $data): void {
             $user = User::create([
                 'name' => $data['name'],
                 'login_id' => $data['login_id'],
@@ -49,6 +50,7 @@ class AccountController extends Controller
                 'must_change_password' => true,
             ]);
             $user->syncRoles([Role::findOrCreate($data['role'], 'web')]);
+            $this->recordChange($request, $user, 'account.created', "Role: {$data['role']}. Status: aktif.");
         });
 
         return redirect()->route('admin.accounts.index')->with('status', 'Akun dibuat. Berikan kredensial awal melalui saluran yang aman; pengguna wajib mengganti kata sandi saat login.');
@@ -70,7 +72,7 @@ class AccountController extends Controller
             throw ValidationException::withMessages(['role' => 'Anda tidak dapat mencabut akses BAU akun sendiri.']);
         }
 
-        DB::transaction(function () use ($user, $data): void {
+        DB::transaction(function () use ($request, $user, $data): void {
             $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             if ($locked->hasRole('bau') && ($data['role'] !== 'bau' || $data['account_status'] !== 'active')
                 && User::role('bau')->where('account_status', 'active')->where('id', '!=', $locked->id)->count() === 0) {
@@ -87,8 +89,19 @@ class AccountController extends Controller
             }
             $locked->save();
             $locked->syncRoles([Role::findOrCreate($data['role'], 'web')]);
+            $this->recordChange($request, $locked, 'account.updated', "Role: {$data['role']}. Status: {$data['account_status']}."
+                .(! empty($data['password']) ? ' Kata sandi awal diatur ulang.' : ''));
         });
 
         return redirect()->route('admin.accounts.index')->with('status', 'Akun diperbarui.');
+    }
+
+    private function recordChange(Request $request, User $account, string $action, string $description): void
+    {
+        ActivityLog::create([
+            'user_id' => $request->user()->id, 'action' => $action,
+            'subject_type' => User::class, 'subject_id' => $account->id,
+            'description' => $description, 'ip_address' => $request->ip(),
+        ]);
     }
 }

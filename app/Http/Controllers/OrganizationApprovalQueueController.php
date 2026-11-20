@@ -93,23 +93,18 @@ class OrganizationApprovalQueueController extends Controller
                 && (int) $approval->document_version === (int) $approval->booking->document_version
                 && $workflow->isCanonical($approval->booking))->values();
 
-        // 2. Antrean persetujuan fasilitas eksternal untuk pimpinan / Wadir II (setelah disetujui BAU)
-        $externalPending = collect();
+        // 2. Antrean persetujuan fasilitas untuk Wadir II.
+        $facilityPending = collect();
         if ($user->hasRole('leadership') && $isWadirII) {
-            $externalPending = BookingApproval::with(['booking.facility', 'booking.guestApplicant'])
-                ->where('role_name', 'leadership')
-                ->where('status', 'pending')
-                ->whereNotNull('assigned_at')
-                ->whereHas('booking', fn ($b) => $b->where('applicant_type', 'external')
-                    ->whereIn('status', ['submitted', 'under_review'])
-                    ->whereHas('approvals', fn ($bau) => $bau->where('role_name', 'bau')->where('status', 'approved')))
+            $facilityPending = BookingApproval::pendingFacilityReview()
+                ->with(['booking.facility', 'booking.guestApplicant', 'booking.user'])
                 ->latest()
                 ->get();
         }
 
         // 3. Gabungkan antrean sesuai kewenangan
         if ($user->hasRole('leadership') && $isWadirII && ! $isDual) {
-            $pending = $externalPending->concat($orgPending->filter(fn ($a) => $a->role_name === OrganizationApprovalService::WADIR_II))
+            $pending = $facilityPending->concat($orgPending->filter(fn ($a) => $a->role_name === OrganizationApprovalService::WADIR_II))
                 ->sortByDesc('created_at')->values();
         } elseif ($user->hasRole('leadership') && $isWadirIII && ! $isDual) {
             $pending = $orgPending->filter(fn ($a) => $a->role_name === OrganizationApprovalService::WADIR_III)
@@ -141,7 +136,7 @@ class OrganizationApprovalQueueController extends Controller
 
             $pending = $advisorDirect->concat($orgPending)->unique('id')->sortByDesc('created_at')->values();
         } else {
-            $pending = $externalPending->concat($orgPending)->sortByDesc('created_at')->values();
+            $pending = $facilityPending->concat($orgPending)->sortByDesc('created_at')->values();
         }
 
         $legacy = $user->hasRole('bau')

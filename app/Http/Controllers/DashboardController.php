@@ -405,15 +405,10 @@ class DashboardController extends Controller
                     ->orderBy('effective_date')->get();
                 $data['pendingGrahaRatesCount'] = $data['pendingGrahaRates']->count();
                 // 1. Antrean persetujuan fasilitas untuk Wadir II:
-                // a. Tamu eksternal yang sudah disetujui BAU (tahap 'leadership')
+                // a. Pengajuan pribadi dan penyewaan eksternal pada tahap leadership.
                 // b. Organisasi mahasiswa kanonik yang memerlukan pengesahan Wadir II (tahap 'wadir_ii')
-                $externalWadirII = BookingApproval::where('role_name', 'leadership')
-                    ->where('status', 'pending')
-                    ->whereNotNull('assigned_at')
-                    ->whereHas('booking', fn ($booking) => $booking->where('applicant_type', 'external')
-                        ->whereIn('status', ['submitted', 'under_review'])
-                        ->whereHas('approvals', fn ($bau) => $bau->where('role_name', 'bau')->where('status', 'approved')))
-                    ->with(['booking.facility', 'booking.guestApplicant'])
+                $facilityWadirII = BookingApproval::pendingFacilityReview()
+                    ->with(['booking.facility', 'booking.guestApplicant', 'booking.user'])
                     ->latest()
                     ->get();
 
@@ -428,7 +423,7 @@ class DashboardController extends Controller
                     ->filter(fn ($approval) => $authority->canReview($approval, $user))
                     ->values();
 
-                $wadirIIQueue = $externalWadirII->concat($orgWadirII)->sortByDesc('created_at')->values();
+                $wadirIIQueue = $facilityWadirII->concat($orgWadirII)->sortByDesc('created_at')->values();
                 $data['wadirIIPendingApprovals'] = $wadirIIQueue;
                 $data['wadirIIPendingCount'] = $wadirIIQueue->count();
 

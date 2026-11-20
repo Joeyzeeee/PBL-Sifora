@@ -12,8 +12,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+#[Group('internal')]
 class FacilityCatalogAdminTest extends TestCase
 {
     use RefreshDatabase;
@@ -63,6 +65,9 @@ class FacilityCatalogAdminTest extends TestCase
         $this->post(route('admin.fasilitas.store'), $this->payload(['code' => 'aula-101']))
             ->assertRedirect(route('admin.fasilitas', ['edit' => 'AULA-101']));
         $facility = Facility::where('code', 'AULA-101')->firstOrFail();
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $this->bau->id, 'action' => 'facility.created', 'subject_id' => $facility->id,
+        ]);
         $this->assertSame('Aula Uji Kampus', $facility->name);
         $this->assertSame(150, $facility->capacity);
         $this->get(route('admin.fasilitas', ['edit' => $facility->code]))
@@ -80,6 +85,10 @@ class FacilityCatalogAdminTest extends TestCase
         ]))->assertRedirect();
         $this->assertSame('Aula Diperbarui', $facility->fresh()->name);
         $this->assertSame('inactive', $facility->fresh()->status);
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $this->bau->id, 'action' => 'facility.updated', 'subject_id' => $facility->id,
+            'description' => 'Fasilitas AULA-101. Status: available → inactive.',
+        ]);
         $this->assertSame('0.00', $facility->fresh()->rental_price);
 
         $csv = $this->get(route('admin.fasilitas.export'))->assertOk();

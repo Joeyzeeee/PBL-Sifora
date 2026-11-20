@@ -80,6 +80,7 @@ class FacilityCatalogController extends Controller
         $facility = DB::transaction(function () use ($request, $data): Facility {
             $facility = Facility::create($data);
             $this->handleUploadedImages($request, $facility);
+            $this->recordCatalogChange($request, $facility, 'facility.created', $facility->status);
 
             return $facility;
         });
@@ -93,12 +94,24 @@ class FacilityCatalogController extends Controller
         $data = $this->validatedFacility($request, $facility);
 
         DB::transaction(function () use ($request, $facility, $data): void {
+            $facility = Facility::whereKey($facility->id)->lockForUpdate()->firstOrFail();
+            $previousStatus = $facility->status;
             $facility->update($data);
             $this->handleUploadedImages($request, $facility);
+            $this->recordCatalogChange($request, $facility, 'facility.updated', $previousStatus.' → '.$facility->status);
         });
 
-        return redirect()->route('admin.fasilitas', ['edit' => $facility->code])
+        return redirect()->route('admin.fasilitas', ['edit' => $data['code']])
             ->with('success', 'Data fasilitas dan foto berhasil diperbarui.');
+    }
+
+    private function recordCatalogChange(Request $request, Facility $facility, string $action, string $status): void
+    {
+        ActivityLog::create([
+            'user_id' => $request->user()->id, 'action' => $action,
+            'subject_type' => Facility::class, 'subject_id' => $facility->id,
+            'description' => 'Fasilitas '.$facility->code.'. Status: '.$status.'.', 'ip_address' => $request->ip(),
+        ]);
     }
 
     public function destroy(Request $request, Facility $facility): RedirectResponse

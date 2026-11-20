@@ -351,3 +351,22 @@
     border-radius: 14px;
     line-height: 1.45;
 }
+
+.sf-nav-submenu .sf-nav-restricted {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 11px 13px;
+    border-radius: 10px;
+    color: #64748b;
+    background: #f1f5f9;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: not-allowed;
+}
+
+.sf-nav-submenu .sf-nav-restricted small {
+    color: #94a3b8;
+    font-size: 10px;
+    font-weight: 600;
+}

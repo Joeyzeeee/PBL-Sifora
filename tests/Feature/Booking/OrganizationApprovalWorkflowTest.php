@@ -22,8 +22,10 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+#[Group('internal')]
 class OrganizationApprovalWorkflowTest extends TestCase
 {
     use RefreshDatabase;
