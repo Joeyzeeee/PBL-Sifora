@@ -27,14 +27,21 @@ class OrganizationController extends Controller
     public function store(Request $request)
     {
         $data = $this->validatedOrganization($request);
-        Organization::create($data);
+        DB::transaction(function () use ($request, $data): void {
+            $organization = Organization::create($data);
+            $this->recordChange($request, $organization, 'organization.created');
+        });
 
         return back()->with('status', 'Organisasi berhasil ditambahkan.');
     }
 
     public function update(Request $request, Organization $organization)
     {
-        $organization->update($this->validatedOrganization($request));
+        $data = $this->validatedOrganization($request);
+        DB::transaction(function () use ($request, $organization, $data): void {
+            $organization->update($data);
+            $this->recordChange($request, $organization, 'organization.updated');
+        });
 
         return back()->with('status', 'Organisasi berhasil diperbarui.');
     }
@@ -92,6 +99,16 @@ class OrganizationController extends Controller
         });
 
         return back()->with('status', 'Keanggotaan dinonaktifkan.');
+    }
+
+    private function recordChange(Request $request, Organization $organization, string $action): void
+    {
+        ActivityLog::create([
+            'user_id' => $request->user()->id, 'action' => $action,
+            'subject_type' => Organization::class, 'subject_id' => $organization->id,
+            'description' => $organization->is_active ? 'Status organisasi: aktif.' : 'Status organisasi: tidak aktif.',
+            'ip_address' => $request->ip(),
+        ]);
     }
 
     private function validatedOrganization(Request $request): array

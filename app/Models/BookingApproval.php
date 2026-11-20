@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -52,6 +53,17 @@ class BookingApproval extends Model
     public function booking(): BelongsTo
     {
         return $this->belongsTo(Booking::class);
+    }
+
+    /** Tahap fasilitas aktif. Pemanggil memeriksa penugasan Wadir II terlebih dahulu. */
+    public function scopePendingFacilityReview(Builder $query): Builder
+    {
+        return $query->where('role_name', 'leadership')->where('status', 'pending')->whereNotNull('assigned_at')
+            ->whereHas('booking', fn (Builder $booking) => $booking
+                ->whereIn('status', ['submitted', 'under_review'])
+                ->where(fn (Builder $applicant) => $applicant->where('applicant_type', 'student')
+                    ->orWhere(fn (Builder $external) => $external->where('applicant_type', 'external')
+                        ->whereHas('approvals', fn (Builder $bau) => $bau->where('role_name', 'bau')->where('status', 'approved')))));
     }
 
     public function approver(): BelongsTo

@@ -149,62 +149,11 @@
                     @error('partner_organization_id') <span class="block text-xs font-medium text-error">{{ $message }}</span> @enderror
                 </div>
             @else
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label class="relative flex items-start gap-3 p-3.5 rounded-xl border {{ $applicant_type === 'student' ? 'border-secondary bg-secondary-fixed/20 shadow-sm' : 'border-outline-variant/60 hover:bg-surface-container-low' }} cursor-pointer transition-all">
-                        <input type="radio" wire:model.live="applicant_type" value="student" class="mt-0.5 text-secondary focus:ring-secondary">
-                        <div class="flex flex-col">
-                            <span class="text-xs sm:text-sm font-bold text-on-surface">Pribadi / Mahasiswa</span>
-                            <span class="text-[11px] text-on-surface-variant">Untuk kegiatan akademik perorangan atau kelompok belajar</span>
-                        </div>
-                    </label>
-
-                    <label class="relative flex items-start gap-3 p-3.5 rounded-xl border {{ $applicant_type === 'organization' ? 'border-secondary bg-secondary-fixed/20 shadow-sm' : 'border-outline-variant/60 hover:bg-surface-container-low' }} {{ $leadOrganizations->isEmpty() ? 'opacity-60 cursor-not-allowed bg-surface-container-low/40' : 'cursor-pointer' }} transition-all">
-                        <input type="radio" wire:model.live="applicant_type" value="organization" {{ $leadOrganizations->isEmpty() ? 'disabled' : '' }} class="mt-0.5 text-secondary focus:ring-secondary">
-                        <div class="flex flex-col">
-                            <div class="flex items-center gap-2">
-                                <span class="text-xs sm:text-sm font-bold text-on-surface">Organisasi Mahasiswa (Ormawa)</span>
-                                @if($leadOrganizations->isEmpty())
-                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10px] font-bold">
-                                        <span class="material-symbols-outlined text-[12px]">lock</span> Terkunci
-                                    </span>
-                                @endif
-                            </div>
-                            <span class="text-[11px] text-on-surface-variant">Hanya dapat dipilih oleh Ketua / Penanggung Jawab aktif</span>
-                        </div>
-                    </label>
-                </div>
-                @error('applicant_type') <span class="text-xs text-error font-medium block">{{ $message }}</span> @enderror
-
-                @if($leadOrganizations->isEmpty())
-                    <div class="mt-2 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 shadow-sm">
-                        <span class="material-symbols-outlined text-[20px] text-amber-600 shrink-0">info</span>
-                        <div>
-                            <strong class="font-bold">Opsi Ormawa Terkunci:</strong>
-                            <span>Anda saat ini tidak terdaftar sebagai Ketua atau Penanggung Jawab pada organisasi mahasiswa aktif manapun. Sesuai kebijakan kampus, hanya Ketua / PJ yang berwenang mengajukan peminjaman atas nama Ormawa.</span>
-                        </div>
-                    </div>
-                @else
-                    @if($applicant_type === 'organization')
-                        <div class="space-y-2 pt-2">
-                            <label for="organization_id" class="block text-xs font-bold uppercase tracking-wider text-on-surface-variant">
-                                Pilih Organisasi yang Diwakili <span class="text-error">*</span>
-                            </label>
-                            <select 
-                                id="organization_id" 
-                                wire:model.live="organization_id"
-                                class="w-full h-11 px-3.5 rounded-xl border border-outline-variant/60 bg-surface text-on-surface text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-secondary/20 focus:border-secondary transition-all"
-                            >
-                                <option value="">-- Pilih Organisasi --</option>
-                                @foreach($leadOrganizations as $org)
-                                    <option value="{{ $org->id }}">
-                                        {{ $org->name }} ({{ $org->abbreviation ?? $org->name }})
-                                    </option>
-                                @endforeach
-                            </select>
-                            @error('organization_id') <span class="text-xs text-error font-medium block">{{ $message }}</span> @enderror
-                        </div>
-                    @endif
-                @endif
+                <p class="rounded-xl border border-outline-variant/60 p-3.5 text-sm">
+                    <strong>Peminjaman pribadi</strong>
+                </p>
+                @error('applicant_type') <span class="text-xs font-medium text-error">{{ $message }}</span> @enderror
+                @error('organization_id') <span class="text-xs font-medium text-error">{{ $message }}</span> @enderror
 
             @endif
         </div>

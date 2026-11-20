@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 class MaintenanceModuleTest extends TestCase
@@ -119,6 +120,7 @@ class MaintenanceModuleTest extends TestCase
         ], $extra));
     }
 
+    #[Group('internal')]
     public function test_mvp_blocks_each_confirmed_session_without_staff_and_bau_decides_after_time_elapsed(): void
     {
         $start = CarbonImmutable::now('Asia/Jakarta')->addDays(5)->setTime(9, 0);
@@ -170,6 +172,7 @@ class MaintenanceModuleTest extends TestCase
         $this->assertNull(FacilityAvailability::reason($this->graha, $laterToday, $laterToday->addHour()));
     }
 
+    #[Group('internal')]
     public function test_mvp_missing_duration_rolls_back_booking_confirmation_and_bau_can_extend_or_hold_repair(): void
     {
         $this->graha->update(['maintenance_duration_minutes' => null]);
@@ -204,6 +207,7 @@ class MaintenanceModuleTest extends TestCase
         $this->assertSame(1, $task->blocks()->where('block_type', 'repair')->where('is_active', true)->count());
     }
 
+    #[Group('internal')]
     public function test_mvp_reschedule_preserves_old_block_when_new_schedule_cannot_be_created(): void
     {
         $start = CarbonImmutable::now('Asia/Jakarta')->addDays(8)->setTime(9, 0);

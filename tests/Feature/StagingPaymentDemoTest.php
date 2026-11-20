@@ -47,12 +47,21 @@ class StagingPaymentDemoTest extends TestCase
         $this->createGrahaWithSimulationRate();
 
         $this->get(route('guest.booking.create'))->assertNotFound();
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Pinjam Fasilitas')
+            ->assertSee('Akses uji terbatas')
+            ->assertDontSee('href="'.route('guest.booking.create').'">Pinjam Fasilitas</a>', false);
 
         $link = URL::temporarySignedRoute('staging.demo.access', now()->addMinutes(30));
         $this->get($link)->assertRedirect(route('guest.booking.create'));
         $this->get(route('guest.booking.create'))
             ->assertOk()
             ->assertSee(StagingDemoMode::LABEL);
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('href="'.route('guest.booking.create').'">Pinjam Fasilitas</a>', false)
+            ->assertDontSee('Akses uji terbatas');
     }
 
     public function test_public_catalog_search_detail_and_availability_do_not_expose_demo_graha_or_rate(): void

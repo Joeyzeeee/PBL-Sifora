@@ -16,8 +16,10 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+#[Group('internal')]
 class StudentBookingWizardTest extends TestCase
 {
     use RefreshDatabase;

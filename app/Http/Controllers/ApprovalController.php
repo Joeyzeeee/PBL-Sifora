@@ -129,6 +129,10 @@ class ApprovalController extends Controller
             if (! in_array($booking->status, ['submitted', 'under_review'], true)) {
                 return response()->json(['message' => 'Pengajuan ini tidak sedang menunggu persetujuan.'], 403);
             }
+            if ($booking->applicant_type === 'student' && $booking->approvals()
+                ->where('step_order', '<', $approval->step_order)->where('status', '!=', 'approved')->exists()) {
+                return response()->json(['message' => 'Tahap persetujuan sebelumnya belum selesai.'], 403);
+            }
             if ($booking->applicant_type === 'external'
                 && $approval->role_name === 'leadership'
                 && ! $booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()) {

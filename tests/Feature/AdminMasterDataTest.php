@@ -9,8 +9,10 @@ use App\Models\Facility;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+#[Group('internal')]
 class AdminMasterDataTest extends TestCase
 {
     use RefreshDatabase;
@@ -36,6 +38,13 @@ class AdminMasterDataTest extends TestCase
         $advisor = User::where('login_id', 'DOS-1001')->firstOrFail();
         $this->assertTrue($advisor->hasRole('advisor'));
         $this->assertTrue($advisor->must_change_password);
+        $this->assertDatabaseHas('activity_logs', ['user_id' => $this->bau->id, 'action' => 'account.created',
+            'subject_id' => $advisor->id, 'description' => 'Role: advisor. Status: aktif.']);
+        $this->patch(route('admin.accounts.update', $advisor), [
+            'name' => $advisor->name, 'login_id' => $advisor->login_id,
+            'email' => $advisor->email, 'role' => 'advisor', 'account_status' => 'active',
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('activity_logs', ['user_id' => $this->bau->id, 'action' => 'account.updated', 'subject_id' => $advisor->id]);
 
         $this->post(route('admin.accounts.store'), [
             'name' => 'Mahasiswa Uji', 'login_id' => 'MHS-1001', 'role' => 'student',
@@ -49,6 +58,12 @@ class AdminMasterDataTest extends TestCase
             'type' => 'student_organization', 'advisor_user_id' => $advisor->id, 'is_active' => 1,
         ])->assertSessionHasNoErrors();
         $org = Organization::where('name', 'Himpunan Informatika')->firstOrFail();
+        $this->assertDatabaseHas('activity_logs', ['user_id' => $this->bau->id, 'action' => 'organization.created', 'subject_id' => $org->id]);
+        $this->patch(route('admin.organizations.update', $org), [
+            'name' => $org->name, 'abbreviation' => 'HMI',
+            'type' => 'student_organization', 'advisor_user_id' => $advisor->id, 'is_active' => 1,
+        ])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('activity_logs', ['user_id' => $this->bau->id, 'action' => 'organization.updated', 'subject_id' => $org->id]);
         $this->post(route('admin.organizations.members.store', $org), [
             'user_id' => $student->id, 'position' => 'ketua',
         ])->assertSessionHasNoErrors();

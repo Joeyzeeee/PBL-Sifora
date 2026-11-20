@@ -16,8 +16,10 @@ use App\Models\User;
 use App\Services\Booking\OrganizationAuthorityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+#[Group('internal')]
 class OrganizationAuthorityTest extends TestCase
 {
     use RefreshDatabase;

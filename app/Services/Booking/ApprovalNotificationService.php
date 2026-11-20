@@ -33,7 +33,9 @@ class ApprovalNotificationService
 
         $recipients = match ($approval->role_name) {
             'bau' => User::role('bau')->where('account_status', 'active')->whereNotNull('email')->get(),
-            'leadership' => User::role('leadership')->where('account_status', 'active')->whereNotNull('email')->get(),
+            'leadership' => User::role('leadership')->where('account_status', 'active')->whereNotNull('email')->get()
+                ->filter(fn (User $user) => $approval->booking->applicant_type !== 'student'
+                    || app(OrganizationApprovalService::class)->hasActiveAppointment($user, ['wadir_ii'])),
             'advisor' => $this->advisorRecipient($approval),
             OrganizationApprovalService::CHAIR, OrganizationApprovalService::BEM => $this->organizationRecipients($approval, 'student'),
             OrganizationApprovalService::ADVISOR => $this->organizationRecipients($approval, 'advisor'),

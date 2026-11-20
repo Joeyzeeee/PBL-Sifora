@@ -334,7 +334,7 @@ class GrahaInvoiceFlowTest extends TestCase
         $result = $this->submit();
         $invoice = $this->approve($result['booking']);
         $invoice->payment->update(['redirect_url' => null, 'snap_token' => null]);
-        Http::swap(new Factory);
+        Http::swap((new Factory)->preventStrayRequests());
         Http::fake(['app.sandbox.midtrans.com/*' => Http::response(['error' => 'Unauthorized'], 401)]);
 
         $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
