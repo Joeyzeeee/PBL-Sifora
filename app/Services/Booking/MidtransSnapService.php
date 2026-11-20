@@ -7,6 +7,7 @@ use App\Support\MidtransEnvironment;
 use App\Support\StagingDemoMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\URL;
 
 class MidtransSnapService
 {
@@ -54,10 +55,10 @@ class MidtransSnapService
                     'order_id' => $payment->order_id,
                     'gross_amount' => (int) $payment->amount,
                 ],
-                // Redirect ini hanya membawa pengguna ke halaman lacak generik.
-                // Status browser tidak pernah dipakai untuk melunasi transaksi.
+                // Callback memakai signed capability khusus invoice. Parameter status
+                // browser tetap tidak pernah dipakai untuk melunasi transaksi.
                 'callbacks' => [
-                    'finish' => $this->finishUrl(),
+                    'finish' => $this->finishUrl($payment),
                 ],
                 'customer_details' => [
                     'first_name' => $booking->guestApplicant?->name,
@@ -98,14 +99,36 @@ class MidtransSnapService
         return $result['status'] === 200 && $payment->fresh()->status === 'paid';
     }
 
-    private function finishUrl(): string
+    private function finishUrl(Payment $payment): string
     {
-        $url = (string) (config('services.midtrans.finish_url') ?: route('guest.track.index'));
+        $invoice = $payment->invoice;
+        if (! $invoice) {
+            throw new \RuntimeException('Invoice pembayaran Midtrans tidak ditemukan.');
+        }
+
+        $url = URL::temporarySignedRoute(
+            'guest.payment.return',
+            now()->addDays(max(1, (int) config('sifora.invoice_link_days', 7))),
+            ['invoice' => $invoice->id],
+        );
         $parts = parse_url($url);
         if (! in_array($parts['scheme'] ?? null, ['http', 'https'], true)
             || empty($parts['host'])
             || in_array(strtolower($parts['host']), ['example.com', 'www.example.com'], true)) {
             throw new \RuntimeException('MIDTRANS_FINISH_URL harus berupa URL aplikasi yang valid.');
+        }
+        if (! app()->environment(['local', 'testing']) && $parts['scheme'] !== 'https') {
+            throw new \RuntimeException('Callback pembayaran Midtrans wajib menggunakan HTTPS.');
+        }
+
+        $configured = (string) config('services.midtrans.finish_url');
+        if ($configured !== '') {
+            $configuredParts = parse_url($configured);
+            if (! in_array($configuredParts['scheme'] ?? null, ['http', 'https'], true)
+                || empty($configuredParts['host'])
+                || strcasecmp((string) $configuredParts['host'], (string) $parts['host']) !== 0) {
+                throw new \RuntimeException('Host MIDTRANS_FINISH_URL harus sama dengan host aplikasi SIFORA.');
+            }
         }
 
         return $url;

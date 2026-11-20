@@ -19,6 +19,7 @@ use App\Services\Booking\OfficialDocumentDataFactory;
 use App\Services\Booking\PermitService;
 use App\Support\FacilityAvailability;
 use App\Support\GuestBookingWindows;
+use App\Support\GuestPaymentReturnAccess;
 use App\Support\SimplePdf;
 use App\Support\StagingDemoMode;
 use Illuminate\Http\JsonResponse;
@@ -204,8 +205,12 @@ class GuestBookingController extends Controller
         return redirect()->to($url.'?submitted=1');
     }
 
-    public function trackIndex(Request $request): Response
+    public function trackIndex(Request $request, GuestPaymentReturnAccess $returnAccess): Response
     {
+        if (! $request->has('kode') && $returnBooking = $returnAccess->booking($request)) {
+            return $this->renderTracking($returnBooking->guestApplicant, null, true);
+        }
+
         $input = $request->query('kode');
         $code = is_string($input) ? strtoupper(trim($input)) : '';
         $searched = $input !== null;
@@ -368,7 +373,7 @@ class GuestBookingController extends Controller
         return $this->renderTracking($booking->guestApplicant, null);
     }
 
-    private function renderTracking(GuestApplicant $guest, ?string $token): Response
+    private function renderTracking(GuestApplicant $guest, ?string $token, bool $paymentReturn = false): Response
     {
         $booking = $guest->booking;
 
@@ -394,12 +399,37 @@ class GuestBookingController extends Controller
         $downloadUrl = $invoice ? URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
         $payUrl = $invoice ? URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(30), ['invoice' => $invoice->id]) : null;
 
+        $paymentVerified = $booking->status === 'approved'
+            && $booking->payments->contains('status', 'paid')
+            && $booking->invoices->contains('status', 'paid');
+        $permitRecoveryFailed = false;
         $permit = app(GuestPermitAccess::class)->documentFor($booking);
+        if ($paymentVerified && ! $permit) {
+            try {
+                app(PermitService::class)->issueIfReady($booking);
+                $booking = $booking->fresh(['facility', 'documents', 'statusHistories', 'payments', 'invoices.payment']);
+                $invoice = $booking->invoices->first();
+                $permit = app(GuestPermitAccess::class)->documentFor($booking);
+                if ($permit) {
+                    app(GuestPaymentNoticeService::class)->sendIfReady($booking);
+                }
+            } catch (\Throwable $exception) {
+                $permitRecoveryFailed = true;
+                report($exception);
+            }
+        }
         $permitDownloadUrl = $permit ? URL::temporarySignedRoute(
             'guest.public.permit.download', now()->addMinutes(30), ['booking' => $booking->id, 'document' => $permit->id]
         ) : null;
 
-        return response()->view('public.guest-track', compact('booking', 'guest', 'token', 'invoice', 'downloadUrl', 'payUrl', 'permitDownloadUrl'))
+        $paymentConfirmationPending = $paymentReturn
+            && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)
+            && $booking->payments->contains('status', 'pending');
+
+        return response()->view('public.guest-track', compact(
+            'booking', 'guest', 'token', 'invoice', 'downloadUrl', 'payUrl', 'permitDownloadUrl',
+            'paymentReturn', 'paymentVerified', 'paymentConfirmationPending', 'permitRecoveryFailed'
+        ))
             ->header('Cache-Control', 'private, no-store')
             ->header('Referrer-Policy', 'no-referrer');
     }
@@ -432,8 +462,12 @@ class GuestBookingController extends Controller
         ]);
     }
 
-    public function preparePayment(string $token, MidtransSnapService $gateway): RedirectResponse
-    {
+    public function preparePayment(
+        Request $request,
+        string $token,
+        MidtransSnapService $gateway,
+        GuestPaymentReturnAccess $returnAccess,
+    ): RedirectResponse {
         $guest = $this->findGuest($token);
         $booking = $guest->booking;
         abort_unless($booking->status === 'awaiting_payment' && $booking->payment_due_at?->isFuture(), 409);
@@ -486,14 +520,15 @@ class GuestBookingController extends Controller
         }
 
         try {
-            $gateway->initiate($payment);
+            $payment = $gateway->initiate($payment);
+            $returnAccess->grant($request, $payment);
         } catch (\Throwable $exception) {
             report($exception);
 
             return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: '.$exception->getMessage()]);
         }
 
-        return back();
+        return redirect()->away($payment->redirect_url);
     }
 
     private function findGuest(string $token): GuestApplicant

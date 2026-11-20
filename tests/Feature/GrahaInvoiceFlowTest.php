@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Jobs\SendGuestInvoiceEmail;
 use App\Mail\GuestInvoiceMail;
-use App\Notifications\GuestTrackingLinkRenewed;
 use App\Models\Booking;
 use App\Models\BookingSession;
 use App\Models\Facility;
@@ -12,8 +11,13 @@ use App\Models\FacilityDailyRate;
 use App\Models\OrganizationPosition;
 use App\Models\RentalInvoice;
 use App\Models\User;
+use App\Notifications\GuestTrackingLinkRenewed;
 use App\Services\Booking\GuestBookingService;
+use App\Support\MidtransEnvironment;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory;
+use Illuminate\Mail\MailManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -29,7 +33,9 @@ class GrahaInvoiceFlowTest extends TestCase
     use RefreshDatabase;
 
     private Facility $facility;
+
     private User $bau;
+
     private User $leader;
 
     protected function setUp(): void
@@ -40,7 +46,11 @@ class GrahaInvoiceFlowTest extends TestCase
         Notification::fake();
         Role::findOrCreate('bau', 'web');
         Role::findOrCreate('leadership', 'web');
-        config(['sifora.graha_facility_code' => 'GRAHA-TEST', 'services.midtrans.server_key' => 'test_server_key']);
+        config([
+            'sifora.graha_facility_code' => 'GRAHA-TEST',
+            'services.midtrans.server_key' => 'test_server_key',
+            'services.midtrans.signature_secret_key' => null,
+        ]);
         Http::fake(['app.sandbox.midtrans.com/*' => Http::response([
             'token' => 'snap-test', 'redirect_url' => 'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-test',
         ])]);
@@ -51,6 +61,7 @@ class GrahaInvoiceFlowTest extends TestCase
             'capacity' => 100, 'status' => 'available', 'allow_external' => true,
             'requires_payment' => true, 'rental_price' => 100000,
             'opening_time' => '07:00', 'closing_time' => '17:00',
+            'maintenance_duration_minutes' => 60,
         ]);
         $this->bau = User::factory()->create(['account_status' => 'active']);
         $this->bau->assignRole('bau');
@@ -79,6 +90,7 @@ class GrahaInvoiceFlowTest extends TestCase
     private function submit(string $event = 'Seminar Graha', int $days = 1, int $startDays = 8): array
     {
         $first = now()->addDays($startDays)->toDateString();
+
         return app(GuestBookingService::class)->submit([
             'name' => 'Tamu Uji', 'email' => 'tamu@example.test', 'phone' => '08123456789',
             'identity_type' => 'ktp', 'identity_number' => '1234567890',
@@ -97,6 +109,7 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->actingAs($this->bau)->postJson('/approvals/'.$bau->id.'/process', ['status' => 'approved'])->assertOk();
         $this->assertSame(0, $booking->invoices()->count());
         $this->actingAs($this->leader)->postJson('/approvals/'.$wad->id.'/process', ['status' => 'approved'])->assertOk();
+
         return $booking->invoices()->firstOrFail();
     }
 
@@ -133,6 +146,7 @@ class GrahaInvoiceFlowTest extends TestCase
         Notification::assertSentOnDemand(GuestTrackingLinkRenewed::class, function ($notification) use (&$newUrl) {
             $actions = $notification->toMail(new \stdClass)->viewData['actions'];
             $newUrl = collect($actions)->firstWhere('label', 'Lacak Pengajuan')['url'] ?? null;
+
             return true;
         });
         $this->assertNotNull($newUrl);
@@ -157,6 +171,7 @@ class GrahaInvoiceFlowTest extends TestCase
         Notification::assertSentOnDemand(GuestTrackingLinkRenewed::class, function ($notification) use (&$verifyUrl) {
             $verifyUrl = collect($notification->toMail(new \stdClass)->viewData['actions'])
                 ->firstWhere('label', 'Verifikasi Email')['url'] ?? null;
+
             return true;
         });
         $this->assertStringContainsString('/email/', $verifyUrl);
@@ -191,7 +206,7 @@ class GrahaInvoiceFlowTest extends TestCase
         config(['services.midtrans.production' => false]);
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('Production Server Key tidak boleh dipakai');
-        \App\Support\MidtransEnvironment::assertServerKeyMatchesEnvironment('Mid-server-example');
+        MidtransEnvironment::assertServerKeyMatchesEnvironment('Mid-server-example');
     }
 
     public function test_valid_signed_payment_redirects_to_sandbox_and_expired_invoice_is_blocked(): void
@@ -208,13 +223,118 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->post($payUrl)->assertStatus(409);
     }
 
+    public function test_snap_return_keeps_private_context_without_trusting_browser_status(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit('Seminar Return Midtrans');
+        $booking = $result['booking'];
+        $invoice = $this->approve($booking);
+        $payment = $invoice->payment;
+        $finishUrl = null;
+
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
+        $this->post($payUrl)->assertRedirect('https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-test');
+        Http::assertSent(function ($request) use (&$finishUrl, $payment) {
+            if (str_contains($request->url(), '/snap/v1/transactions')
+                && $request['transaction_details']['order_id'] === $payment->order_id) {
+                $finishUrl = $request['callbacks']['finish'];
+
+                return true;
+            }
+
+            return false;
+        });
+        $this->assertIsString($finishUrl);
+        $this->assertStringContainsString('/lacak/pembayaran/'.$invoice->id.'/kembali', $finishUrl);
+        $this->assertStringNotContainsString($result['token'], $finishUrl);
+
+        $wrongOrderUrl = $finishUrl.'&order_id=ORDER-LAIN&status_code=200&transaction_status=settlement';
+        $this->get($wrongOrderUrl)->assertForbidden();
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+
+        $returnUrl = $finishUrl.'&order_id='.rawurlencode($payment->order_id)
+            .'&status_code=200&transaction_status=settlement';
+        $this->get($returnUrl)->assertRedirect(route('guest.track.index'));
+
+        Http::fake([
+            'api.sandbox.midtrans.com/*' => Http::response([
+                'order_id' => $payment->order_id,
+                'status_code' => '201',
+                'gross_amount' => '125000.00',
+                'transaction_status' => 'pending',
+                'signature_key' => hash('sha512', $payment->order_id.'201'.'125000.00'.'test_server_key'),
+            ], 200),
+        ]);
+        $this->get(route('guest.track.index'))
+            ->assertOk()
+            ->assertSee('Seminar Return Midtrans')
+            ->assertSee('Menunggu konfirmasi pembayaran Midtrans')
+            ->assertDontSee('Pembayaran lunas telah diverifikasi');
+        $this->assertSame('pending', $payment->fresh()->status);
+
+        $payload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => '125000.00',
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'return-flow-settlement',
+            'fraud_status' => 'accept',
+        ];
+        $payload['signature_key'] = hash('sha512', $payment->order_id.'200'.'125000.00'.'test_server_key');
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+
+        $this->get(route('guest.track.index'))
+            ->assertOk()
+            ->assertSee('Pembayaran lunas telah diverifikasi')
+            ->assertSee('Unduh Surat Izin PDF');
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertDatabaseHas('booking_documents', [
+            'booking_id' => $booking->id,
+            'document_type' => 'surat_izin',
+        ]);
+    }
+
+    public function test_snap_return_signature_cannot_be_reused_for_another_invoice(): void
+    {
+        $this->rate(125000);
+        $first = $this->submit('Invoice Pertama');
+        $firstInvoice = $this->approve($first['booking']);
+        $second = $this->submit('Invoice Kedua', 1, 10);
+        $secondInvoice = $this->approve($second['booking']);
+        $finishUrl = null;
+
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $firstInvoice->id]);
+        $this->post($payUrl)->assertRedirect();
+        Http::assertSent(function ($request) use (&$finishUrl, $firstInvoice) {
+            if (str_contains($request->url(), '/snap/v1/transactions')
+                && $request['transaction_details']['order_id'] === $firstInvoice->payment->order_id) {
+                $finishUrl = $request['callbacks']['finish'];
+
+                return true;
+            }
+
+            return false;
+        });
+
+        $tampered = str_replace($firstInvoice->id, $secondInvoice->id, $finishUrl);
+        $this->get($tampered)->assertForbidden();
+        $this->get(route('guest.track.index'))
+            ->assertOk()
+            ->assertSee('Invoice Pertama')
+            ->assertDontSee('Invoice Kedua');
+        $this->assertSame('pending', $firstInvoice->payment->fresh()->status);
+        $this->assertSame('pending', $secondInvoice->payment->fresh()->status);
+    }
+
     public function test_midtrans_unauthorized_keeps_invoice_pending_and_explains_checkout_failure(): void
     {
         $this->rate(125000);
         $result = $this->submit();
         $invoice = $this->approve($result['booking']);
         $invoice->payment->update(['redirect_url' => null, 'snap_token' => null]);
-        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::swap(new Factory);
         Http::fake(['app.sandbox.midtrans.com/*' => Http::response(['error' => 'Unauthorized'], 401)]);
 
         $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
@@ -225,6 +345,30 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->assertSame('issued', $invoice->fresh()->status);
         $this->assertSame('pending', $invoice->payment->fresh()->status);
         $this->assertNull($invoice->payment->fresh()->redirect_url);
+    }
+
+    public function test_missing_midtrans_key_never_simulates_payment_outside_local_environment(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit('Tidak Boleh Simulasi di Staging');
+        $invoice = $this->approve($result['booking']);
+        $originalEnvironment = app()->environment();
+        $this->withoutMiddleware(PreventRequestForgery::class);
+        app()->detectEnvironment(fn () => 'staging');
+        config(['services.midtrans.server_key' => null]);
+
+        try {
+            $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
+            $this->post($payUrl)
+                ->assertRedirect()
+                ->assertSessionHasErrors('payment');
+        } finally {
+            app()->detectEnvironment(fn () => $originalEnvironment);
+        }
+
+        $this->assertSame('issued', $invoice->fresh()->status);
+        $this->assertSame('pending', $invoice->payment->fresh()->status);
+        $this->assertSame('awaiting_payment', $result['booking']->fresh()->status);
     }
 
     public function test_wadir_approval_issues_one_invoice_and_verified_email_with_private_tracking(): void
@@ -248,6 +392,7 @@ class GrahaInvoiceFlowTest extends TestCase
             $this->assertStringContainsString('Lihat Tagihan dan Bayar', $html);
             $this->assertStringContainsString('Total tagihan', $plain);
             $this->assertStringNotContainsString('Regards, Laravel', $html);
+
             return true;
         });
         Storage::disk('local')->assertExists($invoice->pdf_path);
@@ -343,7 +488,7 @@ class GrahaInvoiceFlowTest extends TestCase
         }
         $this->assertSame('failed', $invoice->fresh()->email_status);
         $this->assertSame(1, $result['booking']->invoices()->count());
-        Mail::swap(new \Illuminate\Mail\MailManager(app()));
+        Mail::swap(new MailManager(app()));
         Mail::fake();
         $this->actingAs($this->bau)->post(route('admin.invoices.resend', $invoice))->assertRedirect();
         $this->assertSame('sent', $invoice->fresh()->email_status);

@@ -10,13 +10,17 @@ use App\Models\User;
 use App\Notifications\GuestBookingStatusUpdated;
 use App\Notifications\GuestPaymentConfirmed;
 use App\Notifications\GuestTrackingLink;
+use App\Services\Booking\GuestPaymentNoticeService;
+use App\Services\Booking\MidtransSnapService;
+use App\Services\Booking\PermitService;
 use App\Support\FacilityAvailability;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -76,6 +80,7 @@ class GuestBookingFlowTest extends TestCase
             'effective_date' => now()->subDay()->toDateString(), 'status' => 'approved',
             'proposed_by' => $bau->id, 'approved_by' => $leader->id, 'approved_at' => now(),
         ]);
+
         return $facility;
     }
 
@@ -195,9 +200,9 @@ class GuestBookingFlowTest extends TestCase
         $this->actingAs($leader)->postJson('/approvals/'.$first->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $this->assertSame('awaiting_payment', $first->fresh()->status);
         $this->assertSame(1, $first->invoices()->count());
-        $this->assertNull(app(\App\Services\Booking\PermitService::class)->issueIfReady($first));
+        $this->assertNull(app(PermitService::class)->issueIfReady($first));
         $this->assertDatabaseMissing('generated_documents', ['booking_id' => $first->id]);
-        $prematureUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+        $prematureUrl = URL::temporarySignedRoute(
             'guest.public.permit.download', now()->addHour(),
             ['booking' => $first->id, 'document' => $first->documents()->firstOrFail()->id]
         );
@@ -241,6 +246,7 @@ class GuestBookingFlowTest extends TestCase
             $this->assertStringContainsString('SIFORA', $plain);
             $this->assertStringNotContainsString('Regards, Laravel', $html);
             $this->assertStringNotContainsString('Hello!', $html);
+
             return true;
         });
         $this->assertNotSame($permitUrl, $emailTrackUrl);
@@ -267,7 +273,7 @@ class GuestBookingFlowTest extends TestCase
         Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
         $this->assertNotNull($payment->fresh()->last_notified_at);
         $this->assertSame(['sent' => 0, 'waiting' => 0, 'failed' => 0],
-            app(\App\Services\Booking\GuestPaymentNoticeService::class)->retryPending());
+            app(GuestPaymentNoticeService::class)->retryPending());
     }
 
     public function test_payment_email_retries_after_pdf_failure_and_is_not_sent_twice(): void
@@ -289,11 +295,11 @@ class GuestBookingFlowTest extends TestCase
             'signature_key' => hash('sha512', $payment->order_id.'200'.'125000.00'.'test_server_key'),
         ];
 
-        $permit = \Mockery::mock(\App\Services\Booking\PermitService::class);
+        $permit = \Mockery::mock(PermitService::class);
         $permit->shouldReceive('issueIfReady')->andThrow(new \RuntimeException('PDF storage unavailable'));
-        app()->instance(\App\Services\Booking\PermitService::class, $permit);
+        app()->instance(PermitService::class, $permit);
         $this->postJson('/midtrans/webhook', $payload)->assertOk();
-        app()->forgetInstance(\App\Services\Booking\PermitService::class);
+        app()->forgetInstance(PermitService::class);
 
         $this->assertSame('paid', $payment->fresh()->status);
         $this->assertNull($payment->fresh()->last_notified_at);
@@ -310,11 +316,11 @@ class GuestBookingFlowTest extends TestCase
         $payment->fresh()->update(['last_notified_at' => null]);
         Notification::shouldReceive('send')->once()->andThrow(new \RuntimeException('SMTP unavailable'));
         $this->assertSame(['sent' => 0, 'waiting' => 0, 'failed' => 1],
-            app(\App\Services\Booking\GuestPaymentNoticeService::class)->retryPending());
+            app(GuestPaymentNoticeService::class)->retryPending());
         $this->assertNull($payment->fresh()->last_notified_at);
         Notification::fake();
         $this->assertSame(['sent' => 1, 'waiting' => 0, 'failed' => 0],
-            app(\App\Services\Booking\GuestPaymentNoticeService::class)->retryPending());
+            app(GuestPaymentNoticeService::class)->retryPending());
         Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
     }
 
@@ -331,10 +337,16 @@ class GuestBookingFlowTest extends TestCase
         $this->actingAs($leader)->postJson('/approvals/'.$booking->approvals()->where('role_name', 'leadership')->firstOrFail()->id.'/process', ['status' => 'approved'])->assertOk();
         $payment = $booking->payments()->firstOrFail();
         $payment->update(['redirect_url' => null]);
-        app(\App\Services\Booking\MidtransSnapService::class)->initiate($payment);
-        Http::assertSent(fn ($request) => $request['transaction_details']['gross_amount'] === 125000
-            && $request['callbacks']['finish'] === route('guest.track.index')
-            && ! str_contains($request['callbacks']['finish'], 'example.com'));
+        app(MidtransSnapService::class)->initiate($payment);
+        Http::assertSent(function ($request) use ($payment) {
+            $finishUrl = $request['callbacks']['finish'];
+
+            return $request['transaction_details']['gross_amount'] === 125000
+                && str_contains($finishUrl, '/lacak/pembayaran/'.$payment->invoice->id.'/kembali')
+                && str_contains($finishUrl, 'expires=')
+                && str_contains($finishUrl, 'signature=')
+                && ! str_contains($finishUrl, 'example.com');
+        });
         $this->assertNotNull($payment->fresh()->redirect_url);
     }
 
@@ -500,7 +512,7 @@ class GuestBookingFlowTest extends TestCase
         $this->get(route('approval.review', $wadApproval))->assertForbidden();
         $this->postJson('/approvals/'.$wadApproval->id.'/process', ['status' => 'approved'])->assertForbidden();
 
-        \App\Models\OrganizationPosition::create([
+        OrganizationPosition::create([
             'user_id' => $leader->id,
             'position' => 'wadir_ii',
             'starts_on' => now()->subDay(),
