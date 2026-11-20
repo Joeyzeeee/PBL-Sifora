@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\Booking;
 use App\Models\FacilityDailyRate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use RuntimeException;
 
@@ -57,6 +58,36 @@ class StagingDemoMode
     {
         return $this->enabled()
             && (int) $request->session()->get('sifora_staging_demo_until', 0) > now()->getTimestamp();
+    }
+
+    /**
+     * Isolasi katalog bersifat fail-closed hanya di staging ketika demo diminta.
+     * Production tidak berubah walaupun flag demo tersetel keliru.
+     */
+    public function shouldHideGrahaFromVisitor(Request $request): bool
+    {
+        if (! app()->environment('staging') || ! $this->requested()) {
+            return false;
+        }
+
+        if ($this->authorized($request)) {
+            return false;
+        }
+
+        $user = $request->user();
+
+        return ! $user?->hasAnyRole(['student', 'advisor', 'bau', 'leadership']);
+    }
+
+    public function constrainVisitorFacilities(Builder $query, Request $request): Builder
+    {
+        if ($this->shouldHideGrahaFromVisitor($request)) {
+            $table = $query->getModel()->getTable();
+            $grahaCode = strtoupper((string) (config('sifora.graha_facility_code') ?: 'GRH-01'));
+            $query->whereRaw("UPPER({$table}.code) <> ?", [$grahaCode]);
+        }
+
+        return $query;
     }
 
     public function isDemoBooking(Booking $booking): bool

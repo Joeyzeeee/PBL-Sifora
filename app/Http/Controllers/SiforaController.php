@@ -6,6 +6,7 @@ use App\Models\Facility;
 use App\Models\FacilityCategory;
 use App\Support\FacilityAvailability;
 use App\Support\SimplePdf;
+use App\Support\StagingDemoMode;
 use Illuminate\Http\Response;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,7 @@ use Illuminate\View\View;
 
 class SiforaController
 {
-    public function home(): View
+    public function home(Request $request, StagingDemoMode $demo): View
     {
         $data = [
             'categories' => collect(),
@@ -30,13 +31,29 @@ class SiforaController
         try {
             $withImages = ['category:id,name', 'images:id,facility_id,image_path,is_primary,created_at'];
 
-            $data['categories'] = FacilityCategory::query()->orderBy('name')->get(['id', 'name']);
-            $data['featured'] = Facility::query()->active()->with($withImages)
+            $categories = FacilityCategory::query();
+            if ($demo->shouldHideGrahaFromVisitor($request)) {
+                $categories->whereHas('facilities', function ($query) use ($demo, $request): void {
+                    $query->active();
+                    $demo->constrainVisitorFacilities($query, $request);
+                });
+            }
+            $data['categories'] = $categories->orderBy('name')->get(['id', 'name']);
+            $featured = Facility::query()->active()->with($withImages);
+            $demo->constrainVisitorFacilities($featured, $request);
+            $data['featured'] = $featured
                 ->orderByDesc('capacity')->orderBy('name')->limit(3)->get();
-            $data['facilityCount'] = Facility::query()->active()->count();
+            $facilityCount = Facility::query()->active();
+            $demo->constrainVisitorFacilities($facilityCount, $request);
+            $data['facilityCount'] = $facilityCount->count();
             $data['categoryCount'] = FacilityCategory::query()
-                ->whereHas('facilities', fn ($q) => $q->active())->count();
-            $data['todayFacilities'] = Facility::query()->active()
+                ->whereHas('facilities', function ($query) use ($demo, $request): void {
+                    $query->active();
+                    $demo->constrainVisitorFacilities($query, $request);
+                })->count();
+            $todayFacilities = Facility::query()->active();
+            $demo->constrainVisitorFacilities($todayFacilities, $request);
+            $data['todayFacilities'] = $todayFacilities
                 ->orderBy('name')->limit(6)
                 ->get(['id', 'code', 'name', 'location', 'capacity', 'opening_time', 'closing_time']);
             $data['statusMap'] = FacilityAvailability::statusMap($data['todayFacilities'], Carbon::now());
@@ -87,7 +104,6 @@ class SiforaController
         ]);
     }
 
-
     public function mahasiswaDashboard(): View
     {
         return view('sifora.dashboard-mahasiswa');
@@ -106,7 +122,7 @@ class SiforaController
         return view('sifora.katalog');
     }
 
-    public function fasilitasShow(Request $request, ?string $facility = null): View|RedirectResponse
+    public function fasilitasShow(Request $request, StagingDemoMode $demo, ?string $facility = null): View|RedirectResponse
     {
         if (auth()->check() && auth()->user()->hasRole('advisor')) {
             return redirect()->route('facility.approvals.index');
@@ -116,8 +132,10 @@ class SiforaController
             return redirect()->route('fasilitas.index');
         }
 
-        $model = Facility::query()->active()
-            ->with(['category:id,name', 'images:id,facility_id,image_path,is_primary,created_at'])
+        $facilityQuery = Facility::query()->active()
+            ->with(['category:id,name', 'images:id,facility_id,image_path,is_primary,created_at']);
+        $demo->constrainVisitorFacilities($facilityQuery, $request);
+        $model = $facilityQuery
             ->where('code', $facility)
             ->firstOrFail();
 

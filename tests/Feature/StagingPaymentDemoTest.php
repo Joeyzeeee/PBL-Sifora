@@ -32,6 +32,8 @@ class StagingPaymentDemoTest extends TestCase
         Notification::fake();
         Role::findOrCreate('bau', 'web');
         Role::findOrCreate('leadership', 'web');
+        Role::findOrCreate('student', 'web');
+        Role::findOrCreate('external', 'web');
         config(['sifora.graha_facility_code' => 'GRH-01']);
         Http::fake(['app.sandbox.midtrans.com/*' => Http::response([
             'token' => 'snap-staging-demo-test',
@@ -51,6 +53,112 @@ class StagingPaymentDemoTest extends TestCase
         $this->get(route('guest.booking.create'))
             ->assertOk()
             ->assertSee(StagingDemoMode::LABEL);
+    }
+
+    public function test_public_catalog_search_detail_and_availability_do_not_expose_demo_graha_or_rate(): void
+    {
+        $this->enableSafeDemo();
+        $graha = $this->createGrahaWithSimulationRate();
+        $publicCategory = FacilityCategory::create(['id' => (string) Str::uuid(), 'name' => 'Aula Umum']);
+        Facility::create([
+            'facility_category_id' => $publicCategory->id,
+            'code' => 'AULA-PUBLIK',
+            'name' => 'Aula Publik Lain',
+            'capacity' => 200,
+            'status' => Facility::STATUS_ACTIVE,
+            'allow_external' => false,
+            'requires_payment' => false,
+            'rental_price' => 0,
+        ]);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Aula Publik Lain')
+            ->assertDontSee('Graha Polinema')
+            ->assertDontSee('Rp 5.000.000');
+        $this->get(route('fasilitas.index', ['q' => 'Graha']))
+            ->assertOk()
+            ->assertDontSee('Graha Polinema')
+            ->assertDontSee('Gedung Serbaguna')
+            ->assertDontSee('Rp 5.000.000');
+        $this->get(route('fasilitas.show', ['facility' => 'GRH-01']))->assertNotFound();
+        $this->getJson(route('guest.booking.availability', [
+            'facility_id' => $graha->id,
+            'booking_date' => now()->addDays(10)->toDateString(),
+            'start_time' => '09:00',
+            'end_time' => '11:00',
+        ]))->assertNotFound();
+    }
+
+    public function test_signed_demo_tester_can_view_graha_rate_detail_and_check_availability(): void
+    {
+        $this->enableSafeDemo();
+        $graha = $this->createGrahaWithSimulationRate();
+
+        $this->get(URL::temporarySignedRoute('staging.demo.access', now()->addMinutes(30)))
+            ->assertRedirect(route('guest.booking.create'));
+        $this->get(route('fasilitas.index', ['q' => 'Graha']))
+            ->assertOk()
+            ->assertSee('Graha Polinema')
+            ->assertSee('Gedung Serbaguna')
+            ->assertSee('Rp 5.000.000');
+        $this->get(route('fasilitas.show', ['facility' => 'GRH-01']))
+            ->assertOk()
+            ->assertSee('Graha Polinema')
+            ->assertSee('Rp 5.000.000');
+        $this->getJson(route('guest.booking.availability', [
+            'facility_id' => $graha->id,
+            'booking_date' => now()->addDays(10)->toDateString(),
+            'start_time' => '09:00',
+            'end_time' => '11:00',
+        ]))->assertOk()->assertJson(['status' => 'available']);
+    }
+
+    public function test_internal_student_catalog_is_not_changed_by_staging_demo_isolation(): void
+    {
+        $this->enableSafeDemo();
+        $this->createGrahaWithSimulationRate();
+        $student = User::factory()->create(['account_status' => 'active', 'must_change_password' => false]);
+        $student->assignRole('student');
+
+        $this->actingAs($student)->get(route('fasilitas.index'))
+            ->assertOk()
+            ->assertSee('Graha Polinema');
+        $this->get(route('fasilitas.show', ['facility' => 'GRH-01']))
+            ->assertOk()
+            ->assertSee('Graha Polinema');
+    }
+
+    public function test_production_catalog_behavior_is_unchanged_even_if_demo_flag_is_misconfigured(): void
+    {
+        config(['sifora.staging_demo.enabled' => true]);
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->createGrahaWithSimulationRate();
+
+        $this->get(route('fasilitas.index'))
+            ->assertOk()
+            ->assertSee('Graha Polinema')
+            ->assertSee('Rp 5.000.000');
+        $this->get(route('fasilitas.show', ['facility' => 'GRH-01']))
+            ->assertOk()
+            ->assertSee('Graha Polinema');
+    }
+
+    public function test_external_account_shortcuts_do_not_expose_demo_graha_rate(): void
+    {
+        $this->enableSafeDemo();
+        $this->createGrahaWithSimulationRate();
+        $external = User::factory()->create([
+            'account_status' => 'active',
+            'must_change_password' => false,
+            'email_verified_at' => now(),
+        ]);
+        $external->assignRole('external');
+
+        $this->actingAs($external)->get(route('mitra.home'))
+            ->assertOk()
+            ->assertDontSee('Graha Polinema')
+            ->assertDontSee('Rp 5.000.000');
     }
 
     public function test_authorized_guest_submission_is_snapshotted_and_pdf_data_is_clearly_labeled(): void
