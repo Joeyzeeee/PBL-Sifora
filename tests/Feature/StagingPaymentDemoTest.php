@@ -323,6 +323,7 @@ class StagingPaymentDemoTest extends TestCase
     private function enableSafeDemo(): void
     {
         $this->app->detectEnvironment(fn () => 'staging');
+        URL::forceScheme('https');
         config([
             'sifora.staging_demo.enabled' => true,
             'sifora.staging_demo.access_minutes' => 60,
