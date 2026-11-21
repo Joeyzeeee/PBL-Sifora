@@ -9,6 +9,7 @@
 @endpush
 
 @section('content')
+@php($guestBorrowRestricted = app(\App\Support\StagingDemoMode::class)->shouldHideGrahaFromVisitor(request()))
 <a href="#main-content" class="sf-skip-link">Lewati ke konten utama</a>
 
 <div class="sf-landing-shell">
@@ -20,7 +21,11 @@
                 <h1 id="hero-title">Platform Peminjaman Fasilitas Polinema</h1>
                 <p>Temukan fasilitas kampus, periksa ketersediaan jadwal, dan ajukan peminjaman dengan mudah melalui SIFORA.</p>
                 <div class="sf-hero-actions">
-                    <a href="{{ route('guest.booking.create') }}" class="sf-button sf-button-primary sf-button-large">Ajukan sebagai Tamu</a>
+                    @if($guestBorrowRestricted)
+                        <a href="{{ \App\Support\SafeRoute::to('login') }}" class="sf-button sf-button-primary sf-button-large">Masuk untuk Mengajukan</a>
+                    @else
+                        <a href="{{ route('guest.booking.create') }}" class="sf-button sf-button-primary sf-button-large">Ajukan sebagai Tamu</a>
+                    @endif
                     <a href="{{ route('fasilitas.index') }}" class="sf-button sf-button-light sf-button-large">Lihat Fasilitas</a>
                 </div>
                 <div class="sf-hero-stats" aria-label="Ringkasan layanan">
@@ -72,8 +77,11 @@
         </section>
 
         <section class="sf-panel sf-cta" aria-labelledby="cta-title">
-            <div><span class="sf-section-label">Mulai dari sini</span><h2 id="cta-title">Siap mengadakan kegiatan di Polinema?</h2><p>Pihak eksternal dapat mengajukan tanpa akun. Sivitas kampus masuk dengan akun internal.</p></div>
-            <div class="sf-cta-actions"><a class="sf-button sf-button-primary sf-button-large" href="{{ route('guest.booking.create') }}">Pinjam sebagai Tamu</a><a class="sf-button sf-button-light sf-button-large" href="{{ \App\Support\SafeRoute::to('login') }}">Masuk Internal</a></div>
+            <div><span class="sf-section-label">Mulai dari sini</span><h2 id="cta-title">Siap mengadakan kegiatan di Polinema?</h2><p>{{ $guestBorrowRestricted ? 'Pengajuan baru pada lingkungan pengujian ini digunakan oleh sivitas kampus melalui akun internal.' : 'Pihak eksternal dapat mengajukan tanpa akun. Sivitas kampus masuk dengan akun internal.' }}</p></div>
+            <div class="sf-cta-actions">
+                @unless($guestBorrowRestricted)<a class="sf-button sf-button-primary sf-button-large" href="{{ route('guest.booking.create') }}">Pinjam sebagai Tamu</a>@endunless
+                <a class="sf-button sf-button-light sf-button-large" href="{{ \App\Support\SafeRoute::to('login') }}">Masuk Internal</a>
+            </div>
         </section>
     </main>
 

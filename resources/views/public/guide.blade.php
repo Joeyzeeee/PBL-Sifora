@@ -10,6 +10,7 @@
 @endpush
 
 @section('content')
+@php($guestBorrowRestricted = app(\App\Support\StagingDemoMode::class)->shouldHideGrahaFromVisitor(request()))
 <a href="#main-content" class="sf-skip-link">Lewati ke konten utama</a>
 <div id="top" class="sf-public-shell">
     @include('public.partials.header', ['active' => 'panduan'])
@@ -48,7 +49,14 @@
                 <li><strong>4. Review dan pembayaran</strong><span>BAU meninjau pengajuan tamu. Jika disetujui dan fasilitas berbayar, selesaikan pembayaran melalui tautan lacak.</span></li>
                 <li><strong>5. Pantau keputusan</strong><span>Simpan tautan lacak pribadi, unduh PDF permohonan, lalu unduh Surat Izin setelah proses selesai.</span></li>
             </ol>
-            <div class="sf-guide-actions"><a class="sf-button sf-button-primary" href="{{ route('fasilitas.index') }}">Lihat katalog fasilitas</a><a class="sf-button sf-button-light" href="{{ route('guest.booking.create') }}">Mulai pengajuan eksternal</a></div>
+            <div class="sf-guide-actions">
+                <a class="sf-button sf-button-primary" href="{{ route('fasilitas.index') }}">Lihat katalog fasilitas</a>
+                @if($guestBorrowRestricted)
+                    <a class="sf-button sf-button-light" href="{{ \App\Support\SafeRoute::to('login') }}">Masuk untuk mengajukan</a>
+                @else
+                    <a class="sf-button sf-button-light" href="{{ route('guest.booking.create') }}">Mulai pengajuan eksternal</a>
+                @endif
+            </div>
         </section>
     </main>
     @include('public.partials.footer')

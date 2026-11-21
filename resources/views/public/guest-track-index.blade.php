@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="{{ asset('assets/sifora/guest.css') }}">
 @endpush
 @section('content')
+@php($guestBorrowRestricted = app(\App\Support\StagingDemoMode::class)->shouldHideGrahaFromVisitor(request()))
 <div class="sf-public-shell">
     @include('public.partials.header', ['active' => 'lacak'])
     <main class="sf-guest-main">
@@ -74,7 +75,13 @@
                 @endif
             @endif
         </div>
-        <p class="sf-track-secondary">Belum mengajukan? <a href="{{ route('guest.booking.create') }}">Mulai peminjaman fasilitas</a></p>
+        <p class="sf-track-secondary">
+            @if($guestBorrowRestricted)
+                Pengajuan tamu baru hanya tersedia melalui akses penguji yang diberikan BAU.
+            @else
+                Belum mengajukan? <a href="{{ route('guest.booking.create') }}">Mulai peminjaman fasilitas</a>
+            @endif
+        </p>
     </main>
     @include('public.partials.footer')
 </div>

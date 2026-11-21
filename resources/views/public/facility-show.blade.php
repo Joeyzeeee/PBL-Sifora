@@ -20,7 +20,10 @@
         \App\Support\FacilityAvailability::REASON_HELD => 'Slot ditahan sementara untuk pembayaran pengajuan lain.',
     ];
     $guestAvailable = $facility->allow_external && $facility->code === config('sifora.graha_facility_code');
-    $apply = $guestAvailable
+    $guestFormAllowed = ! auth()->check()
+        && $guestAvailable
+        && ! app(\App\Support\StagingDemoMode::class)->shouldHideGrahaFromVisitor(request());
+    $apply = $guestFormAllowed
         ? route('guest.booking.create', array_filter(['fasilitas' => $facility->code, 'tanggal' => request('tanggal'), 'mulai' => request('mulai'), 'selesai' => request('selesai')]))
         : \App\Support\SafeRoute::to('peminjaman.create', array_filter(['fasilitas' => $facility->code, 'tanggal' => request('tanggal'), 'mulai' => request('mulai'), 'selesai' => request('selesai')]));
 @endphp
@@ -84,7 +87,7 @@
                         <p class="sf-note">Ketersediaan bersifat informatif; keputusan akhir ditetapkan saat pengajuan diproses.</p>
                     @endif
                     <a href="{{ $apply }}" class="sf-button sf-button-primary sf-apply-button">Ajukan Peminjaman</a>
-                    <p class="sf-signin-note">{{ $guestAvailable ? 'Pihak eksternal dapat mengajukan Graha tanpa akun, minimal H-7 sebelum kegiatan.' : 'Form tamu eksternal tersedia khusus Graha.' }} Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
+                    <p class="sf-signin-note">{{ $guestFormAllowed ? 'Pihak eksternal dapat mengajukan Graha tanpa akun, minimal H-7 sebelum kegiatan.' : 'Pengajuan fasilitas pada sesi ini dilakukan melalui akun internal.' }} Pengguna kampus dapat <a href="{{ \App\Support\SafeRoute::to('login') }}">masuk sebagai sivitas internal</a>.</p>
                 </section>
 
                 <section class="sf-detail-card sf-busy-card">

@@ -1,7 +1,7 @@
 @php($active = $active ?? '')
 @php($borrowUrl = auth()->check() && ! auth()->user()->hasRole('external') ? \App\Support\SafeRoute::to('peminjaman.create') : route('guest.booking.create'))
 @php($trackUrl = auth()->check() && ! auth()->user()->hasRole('external') ? \App\Support\SafeRoute::to('peminjaman.track') : route('guest.track.index'))
-@php($guestBorrowRestricted = ! auth()->check() && app(\App\Support\StagingDemoMode::class)->shouldHideGrahaFromVisitor(request()))
+@php($guestBorrowRestricted = app(\App\Support\StagingDemoMode::class)->shouldHideGrahaFromVisitor(request()))
 <header class="sf-clay-nav" id="top-nav">
     <a href="{{ route('home') }}" class="sf-brand" aria-label="SIFORA, kembali ke beranda">
         <img src="{{ asset('assets/sifora/logo.png') }}" alt="Logo SIFORA" class="sf-brand-logo">
@@ -16,7 +16,7 @@
             <div class="sf-nav-submenu">
                 <a href="{{ route('fasilitas.index') }}">Katalog Fasilitas</a>
                 @if($guestBorrowRestricted)
-                    <span class="sf-nav-restricted" aria-disabled="true" title="Gunakan tautan penguji staging yang diberikan BAU">Pinjam Fasilitas <small>Akses uji terbatas</small></span>
+                    <a class="sf-nav-restricted" href="{{ \App\Support\SafeRoute::to('login') }}" title="Masuk menggunakan akun internal">Pinjam Fasilitas <small>Masuk akun internal</small></a>
                 @else
                     <a href="{{ $borrowUrl }}">Pinjam Fasilitas</a>
                 @endif
@@ -50,7 +50,7 @@
                 <div class="sf-nav-submenu">
                     <a href="{{ route('fasilitas.index') }}">Katalog Fasilitas</a>
                     @if($guestBorrowRestricted)
-                        <span class="sf-nav-restricted" aria-disabled="true" title="Gunakan tautan penguji staging yang diberikan BAU">Pinjam Fasilitas <small>Akses uji terbatas</small></span>
+                        <a class="sf-nav-restricted" href="{{ \App\Support\SafeRoute::to('login') }}" title="Masuk menggunakan akun internal">Pinjam Fasilitas <small>Masuk akun internal</small></a>
                     @else
                         <a href="{{ $borrowUrl }}">Pinjam Fasilitas</a>
                     @endif
