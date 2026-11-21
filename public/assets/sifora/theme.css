@@ -84,7 +84,18 @@ td, th{font-variant-numeric:tabular-nums}
 /* ---------- Detail ---------- */
 img{image-rendering:auto}
 hr{border-color:var(--sf-line)}
-.material-symbols-outlined{font-variation-settings:'FILL' 0,'wght' 450,'GRAD' 0,'opsz' 24}
+.material-symbols-outlined{
+  font-family:'Material Symbols Outlined'!important;
+  font-variation-settings:'FILL' 0,'wght' 450,'GRAD' 0,'opsz' 24;
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  vertical-align:middle!important;
+  line-height:1!important;
+  text-align:center!important;
+  flex-shrink:0;
+  user-select:none;
+}
 
 /* satu gerakan halus saat halaman dibuka */
 @media (prefers-reduced-motion:no-preference){
@@ -103,7 +114,24 @@ hr{border-color:var(--sf-line)}
 .sf-hide{display:none!important}
 
 /* ---------- Sidebar ---------- */
-aside.fixed > div:first-child > div:first-child{background:transparent;height:68px;padding-left:20px;padding-right:20px}
+aside.fixed > div:first-child,
+aside#app-sidebar > div:first-child,
+aside.fixed > div:first-child > div:first-child{
+  background:transparent;
+  height:64px!important;
+  min-height:64px!important;
+  max-height:64px!important;
+  padding-left:20px;
+  padding-right:20px;
+  flex-shrink:0;
+  box-sizing:border-box;
+}
+header.sticky, header.fixed{
+  height:64px!important;
+  min-height:64px!important;
+  max-height:64px!important;
+  box-sizing:border-box;
+}
 aside.fixed nav{padding:6px 12px;display:flex;flex-direction:column;gap:2px}
 aside.fixed nav a{
   min-height:42px; padding:0 14px; border-radius:12px; color:#5a5c7c;
@@ -216,12 +244,12 @@ header.fixed nav a:not([aria-current="page"]):hover{background:#f1f2fd}
 .sf-bau-nav-group[open]>.sf-bau-nav-chevron,
 .sf-bau-nav-group[open]>summary .sf-bau-nav-chevron{transform:rotate(180deg)}
 .sf-bau-submenu{
-  display:flex; flex-direction:column; gap:3px; margin:4px 0 8px 21px;
-  padding:3px 0 3px 10px; border-left:1px solid #d9dcf3;
+  display:flex; flex-direction:column; gap:2px; margin:4px 0 8px 18px;
+  padding:2px 0 2px 10px; border-left:1px solid #d9dcf3;
 }
 .sf-bau-submenu>a{
-  display:grid!important; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:8px;
-  min-height:52px!important; padding:7px 9px!important; border-radius:11px!important;
+  display:flex!important; align-items:center; gap:10px;
+  min-height:38px!important; padding:6px 10px!important; border-radius:10px!important;
   color:#656784!important; background:transparent!important; box-shadow:none!important;
 }
 .sf-bau-submenu>a:hover{background:#f4f4ff!important;color:#30325c!important}
@@ -230,10 +258,10 @@ header.fixed nav a:not([aria-current="page"]):hover{background:#f1f2fd}
   box-shadow:inset 3px 0 0 #6366f1!important;
 }
 .sf-bau-submenu>a>span:last-child{display:flex;min-width:0;flex-direction:column;gap:1px}
-.sf-bau-submenu strong{font-size:12.5px;line-height:1.3;font-weight:750}
-.sf-bau-submenu small{overflow:hidden;color:#888aa5;font-size:10px;line-height:1.3;white-space:nowrap;text-overflow:ellipsis}
+.sf-bau-submenu strong{font-size:13px;line-height:1.2;font-weight:600}
+.sf-bau-submenu small{overflow:hidden;color:#888aa5;font-size:10px;line-height:1.2;white-space:nowrap;text-overflow:ellipsis}
 .sf-bau-submenu>a.is-active small{color:#6863aa}
-.sf-bau-submenu>a>.material-symbols-outlined{font-size:18px;color:#777994}
+.sf-bau-submenu>a>.material-symbols-outlined{font-size:18px;color:#777994;flex-shrink:0}
 .sf-bau-submenu>a.is-active>.material-symbols-outlined{color:#4f46e5}
 .sf-bau-step{
   display:flex!important; width:22px; height:22px; align-items:center; justify-content:center;
@@ -241,6 +269,10 @@ header.fixed nav a:not([aria-current="page"]):hover{background:#f1f2fd}
   background:#fff; font-size:10px; font-weight:800;
 }
 .sf-bau-submenu>a.is-active .sf-bau-step{border-color:#c7d2fe;color:#4338ca;background:#fff}
+.sf-bau-submenu-compact>a{
+  min-height:36px!important;
+  padding:5px 9px!important;
+}
 .sf-bau-submenu-compact>a>.material-symbols-outlined{font-size:18px;color:#777994}
 .sf-bau-submenu-compact>a.is-active>.material-symbols-outlined{color:#4f46e5}
 

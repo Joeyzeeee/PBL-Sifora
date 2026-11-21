@@ -30,7 +30,7 @@
 
     <!-- Local compiled Vite Assets -->
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('assets/sifora/theme.css') }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/sifora/theme.css') }}?v={{ filemtime(public_path('assets/sifora/theme.css')) }}"/>
 
     @stack('head')
 </head>
