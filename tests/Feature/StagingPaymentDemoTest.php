@@ -50,8 +50,18 @@ class StagingPaymentDemoTest extends TestCase
         $this->get(route('home'))
             ->assertOk()
             ->assertSee('Pinjam Fasilitas')
-            ->assertSee('Akses uji terbatas')
-            ->assertDontSee('href="'.route('guest.booking.create').'">Pinjam Fasilitas</a>', false);
+            ->assertSee('Masuk akun internal')
+            ->assertSee('Masuk untuk Mengajukan')
+            ->assertSee('href="'.route('login').'"', false)
+            ->assertDontSee('href="'.route('guest.booking.create'), false);
+        $this->get(route('panduan'))
+            ->assertOk()
+            ->assertSee('Masuk untuk mengajukan')
+            ->assertDontSee('href="'.route('guest.booking.create'), false);
+        $this->get(route('guest.track.index'))
+            ->assertOk()
+            ->assertSee('Pengajuan tamu baru hanya tersedia melalui akses penguji yang diberikan BAU.')
+            ->assertDontSee('href="'.route('guest.booking.create'), false);
 
         $link = URL::temporarySignedRoute('staging.demo.access', now()->addMinutes(30));
         $this->get($link)->assertRedirect(route('guest.booking.create'));
@@ -61,7 +71,8 @@ class StagingPaymentDemoTest extends TestCase
         $this->get(route('home'))
             ->assertOk()
             ->assertSee('href="'.route('guest.booking.create').'">Pinjam Fasilitas</a>', false)
-            ->assertDontSee('Akses uji terbatas');
+            ->assertSee('Ajukan sebagai Tamu')
+            ->assertDontSee('Masuk akun internal');
     }
 
     public function test_public_catalog_search_detail_and_availability_do_not_expose_demo_graha_or_rate(): void
@@ -135,7 +146,9 @@ class StagingPaymentDemoTest extends TestCase
             ->assertSee('Graha Polinema');
         $this->get(route('fasilitas.show', ['facility' => 'GRH-01']))
             ->assertOk()
-            ->assertSee('Graha Polinema');
+            ->assertSee('Graha Polinema')
+            ->assertSee('href="'.route('peminjaman.create', ['fasilitas' => 'GRH-01']).'"', false)
+            ->assertDontSee('href="'.route('guest.booking.create'), false);
     }
 
     public function test_production_catalog_behavior_is_unchanged_even_if_demo_flag_is_misconfigured(): void
@@ -168,6 +181,10 @@ class StagingPaymentDemoTest extends TestCase
             ->assertOk()
             ->assertDontSee('Graha Polinema')
             ->assertDontSee('Rp 5.000.000');
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('Masuk akun internal')
+            ->assertDontSee('href="'.route('guest.booking.create'), false);
     }
 
     public function test_authorized_guest_submission_is_snapshotted_and_pdf_data_is_clearly_labeled(): void

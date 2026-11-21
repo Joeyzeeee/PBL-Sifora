@@ -362,7 +362,13 @@
     background: #f1f5f9;
     font-size: 13px;
     font-weight: 700;
-    cursor: not-allowed;
+    cursor: pointer;
+}
+
+.sf-nav-submenu .sf-nav-restricted:hover,
+.sf-nav-submenu .sf-nav-restricted:focus-visible {
+    color: #1d4ed8;
+    background: #e0e7ff;
 }
 
 .sf-nav-submenu .sf-nav-restricted small {
