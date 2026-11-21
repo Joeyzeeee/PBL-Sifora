@@ -12,6 +12,7 @@
         'success' => 'bg-emerald-50 text-emerald-700',
         'warning' => 'bg-amber-50 text-amber-700',
         'danger' => 'bg-red-50 text-red-700',
+        'info' => 'bg-sky-50 text-sky-700',
     ];
 @endphp
 
@@ -24,6 +25,8 @@
                 <p class="mt-1 text-xs text-on-surface-variant">{{ $hint }}</p>
             @endif
         </div>
-        <span class="material-symbols-outlined grid size-10 place-items-center rounded-xl {{ $tones[$tone] ?? $tones['primary'] }}">{{ $icon }}</span>
+        <div class="flex size-10 shrink-0 items-center justify-center rounded-xl {{ $tones[$tone] ?? $tones['primary'] }}">
+            <span class="material-symbols-outlined text-[22px] leading-none">{{ $icon }}</span>
+        </div>
     </div>
 </article>

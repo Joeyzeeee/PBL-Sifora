@@ -27,7 +27,7 @@
         @if($invoiceMode)<input type="hidden" name="invoice" value="1">@endif
         <label class="relative lg:col-span-5">
             <span class="sr-only">Cari pengajuan</span>
-            <span class="material-symbols-outlined pointer-events-none absolute left-3 top-2.5 text-xl text-outline">search</span>
+            <span class="material-symbols-outlined pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xl text-outline">search</span>
             <input name="q" value="{{ request('q') }}" class="h-11 w-full rounded-xl border-0 bg-surface-container pl-10 pr-3 text-sm text-on-surface ring-1 ring-inset ring-outline-variant focus:ring-2 focus:ring-secondary" placeholder="Cari nomor, kegiatan, pemohon, atau organisasi">
         </label>
         <label class="lg:col-span-3">
@@ -49,12 +49,12 @@
             </select>
         </label>
         <div class="flex gap-2 lg:col-span-1">
-            <button class="grid h-11 flex-1 place-items-center rounded-xl bg-secondary text-on-secondary" title="Terapkan filter">
-                <span class="material-symbols-outlined">filter_alt</span>
+            <button class="flex h-11 flex-1 items-center justify-center rounded-xl bg-secondary text-on-secondary hover:bg-secondary/90 transition-colors" title="Terapkan filter">
+                <span class="material-symbols-outlined text-[20px] leading-none">filter_alt</span>
             </button>
             @if(request()->hasAny(['q', 'status', 'facility']))
-                <a href="{{ $invoiceMode ? route('admin.pengajuan', ['invoice' => 1]) : url()->current() }}" class="grid h-11 flex-1 place-items-center rounded-xl bg-surface-container text-on-surface-variant" title="Bersihkan filter">
-                    <span class="material-symbols-outlined">restart_alt</span>
+                <a href="{{ $invoiceMode ? route('admin.pengajuan', ['invoice' => 1]) : url()->current() }}" class="flex h-11 flex-1 items-center justify-center rounded-xl bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors" title="Bersihkan filter">
+                    <span class="material-symbols-outlined text-[20px] leading-none">restart_alt</span>
                 </a>
             @endif
         </div>

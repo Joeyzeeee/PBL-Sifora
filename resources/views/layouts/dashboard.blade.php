@@ -19,7 +19,7 @@
     
     <!-- Local compiled Tailwind & application assets -->
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    <link rel="stylesheet" href="{{ asset('assets/sifora/theme.css') }}"/>
+    <link rel="stylesheet" href="{{ asset('assets/sifora/theme.css') }}?v={{ filemtime(public_path('assets/sifora/theme.css')) }}"/>
 
     <style>
         ::-webkit-scrollbar { width: 6px; height: 6px; }
@@ -44,21 +44,22 @@
     <!-- Sidebar (White, institutional, clean) -->
     <aside id="app-sidebar" class="fixed top-0 bottom-0 left-0 w-64 bg-surface-container-lowest border-r border-outline-variant/50 z-50 flex flex-col justify-between transition-transform duration-300 -translate-x-full md:translate-x-0 select-none shadow-[0_1px_8px_rgba(30,27,75,0.04)]">
         
-        <div class="flex flex-col flex-1 overflow-y-auto">
-            <!-- Brand Header -->
-            <div class="h-16 px-5 flex items-center justify-between border-b border-surface-container-high/60 bg-surface-container-low/30">
-                <a href="{{ route('dashboard') }}" class="flex items-center gap-3 group">
-                    <img alt="Logo Polinema SIFORA" class="h-8 w-auto object-contain" src="{{ asset('assets/sifora/logo.png') }}"/>
-                    <div class="flex flex-col">
-                        <span class="font-headline-sm text-[17px] font-bold text-on-surface tracking-tight group-hover:text-secondary transition-colors leading-tight">SIFORA</span>
-                        <span class="text-[11px] font-semibold text-secondary uppercase tracking-wider leading-none">{{ $roleTitle }}</span>
-                    </div>
-                </a>
-                <button class="md:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface" onclick="toggleSidebar()" aria-label="Tutup Menu">
-                    <span class="material-symbols-outlined text-[20px]">close</span>
-                </button>
-            </div>
+        <!-- Brand Header (Fixed top, perfectly aligned with Navbar h-16) -->
+        <div class="h-16 px-5 flex items-center justify-between border-b border-surface-container-high/60 bg-surface-container-low/30 shrink-0">
+            <a href="{{ route('dashboard') }}" class="flex items-center gap-3 group">
+                <img alt="Logo Polinema SIFORA" class="h-8 w-auto object-contain" src="{{ asset('assets/sifora/logo.png') }}"/>
+                <div class="flex flex-col">
+                    <span class="font-headline-sm text-[17px] font-bold text-on-surface tracking-tight group-hover:text-secondary transition-colors leading-tight">SIFORA</span>
+                    <span class="text-[11px] font-semibold text-secondary uppercase tracking-wider leading-none">{{ $roleTitle }}</span>
+                </div>
+            </a>
+            <button class="md:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface" onclick="toggleSidebar()" aria-label="Tutup Menu">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+            </button>
+        </div>
 
+        <!-- Scrollable Navigation Area -->
+        <div class="flex flex-col flex-1 min-h-0 overflow-y-auto">
             <!-- Navigation Sections -->
             <div class="px-4 py-3">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-outline px-2">{{ $authUser?->hasRole('bau') ? 'Navigasi BAU' : 'Menu Utama' }}</span>
@@ -106,7 +107,7 @@
         </div>
 
         <!-- Sidebar Footer & User Card -->
-        <div class="p-3 border-t border-surface-container-high/60 bg-surface-container-low/20">
+        <div class="p-3 border-t border-surface-container-high/60 bg-surface-container-low/20 shrink-0">
             <div class="p-3 rounded-xl bg-surface-container border border-outline-variant/40 flex items-center justify-between gap-3">
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-8 h-8 rounded-full bg-secondary text-on-secondary flex items-center justify-center font-bold text-xs flex-shrink-0">
@@ -119,7 +120,7 @@
                 </div>
                 <form action="{{ route('logout') }}" method="POST" class="inline">
                     @csrf
-                    <button type="submit" title="Keluar dari sistem" class="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/40 transition-colors">
+                    <button type="submit" title="Keluar dari sistem" class="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/40 transition-colors flex items-center justify-center">
                         <span class="material-symbols-outlined text-[18px]">logout</span>
                     </button>
                 </form>
