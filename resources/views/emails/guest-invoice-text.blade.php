@@ -2,6 +2,9 @@ SIFORA — Tagihan Penyewaan Graha
 @if(app(\App\Support\StagingDemoMode::class)->isDemoBooking($invoice->booking))
 {{ \App\Support\StagingDemoMode::LABEL }}
 @endif
+@if(\App\Support\ProductionDemo::marked($invoice->booking))
+{{ \App\Support\ProductionDemo::TRANSACTION_LABEL }}
+@endif
 
 Yth. {{ $invoice->booking->guestApplicant->name }},
 Pengajuan Anda telah diverifikasi BAU dan disetujui Wadir II.

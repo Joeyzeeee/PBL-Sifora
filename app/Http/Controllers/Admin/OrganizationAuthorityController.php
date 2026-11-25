@@ -11,6 +11,7 @@ use App\Models\OrganizationMember;
 use App\Models\OrganizationPosition;
 use App\Models\OrganizationTerm;
 use App\Models\User;
+use App\Support\SystemRoles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -29,9 +30,9 @@ class OrganizationAuthorityController extends Controller
         return view('admin.organizations.authorities', [
             'ready' => $ready,
             'organizations' => Organization::where('is_active', true)->orderBy('name')->get(),
-            'students' => User::role('student')->where('account_status', 'active')->orderBy('name')->get(),
-            'advisors' => User::role('advisor')->where('account_status', 'active')->orderBy('name')->get(),
-            'leaders' => User::role('leadership')->where('account_status', 'active')->orderBy('name')->get(),
+            'students' => SystemRoles::activeUsersWithRole('student'),
+            'advisors' => SystemRoles::activeUsersWithRole('advisor'),
+            'leaders' => SystemRoles::activeUsersWithRole('leadership'),
             'terms' => $ready ? OrganizationTerm::with('organization')->orderByDesc('starts_on')->get() : collect(),
             'positions' => $ready ? OrganizationPosition::with(['user', 'organization'])->orderByDesc('created_at')->limit(100)->get() : collect(),
             'mandates' => $ready ? OrganizationMandate::with(['recipient', 'organization'])->orderByDesc('created_at')->limit(100)->get() : collect(),

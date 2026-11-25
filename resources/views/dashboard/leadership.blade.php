@@ -578,12 +578,12 @@
                             <p class="text-xs text-on-surface-variant mt-1">Berlaku {{ $rate->effective_date?->format('d M Y') }} · {{ $rate->note }}</p>
                         </div>
                         <div class="flex gap-2">
-                            <form method="POST" action="{{ route('leadership.graha.rates.decide', $rate) }}">
+                            <form method="POST" action="{{ route('leadership.graha.rates.decide', $rate) }}" data-confirm="Sahkan tarif Graha Rp {{ number_format((float) $rate->daily_amount, 0, ',', '.') }} / hari ini?" data-confirm-title="Sahkan Tarif Graha" data-confirm-variant="confirm" data-confirm-ok="Ya, Sahkan">
                                 @csrf
                                 <input type="hidden" name="decision" value="approved">
                                 <button type="submit" class="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">Sahkan</button>
                             </form>
-                            <form method="POST" action="{{ route('leadership.graha.rates.decide', $rate) }}">
+                            <form method="POST" action="{{ route('leadership.graha.rates.decide', $rate) }}" data-confirm="Tolak usulan tarif Graha ini?" data-confirm-title="Tolak Usulan Tarif" data-confirm-variant="danger" data-confirm-ok="Ya, Tolak">
                                 @csrf
                                 <input type="hidden" name="decision" value="rejected">
                                 <button type="submit" class="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">Tolak</button>

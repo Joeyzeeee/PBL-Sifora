@@ -31,6 +31,9 @@ class GuestBookingRevisionService
         try {
             DB::transaction(function () use ($guest, $data, $windows, &$pdfPath, &$supportingPath, &$verificationToken, &$trackingToken): void {
                 $booking = Booking::whereKey($guest->booking_id)->lockForUpdate()->firstOrFail();
+                if (! \App\Support\ProductionDemo::matches($booking)) {
+                    throw ValidationException::withMessages(['revision' => 'Lingkungan pengajuan berbeda dari mode aplikasi aktif.']);
+                }
                 if ($booking->status !== 'revision_required') {
                     throw ValidationException::withMessages(['revision' => 'Pengajuan ini tidak sedang menunggu revisi.']);
                 }

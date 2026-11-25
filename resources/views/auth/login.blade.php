@@ -82,12 +82,8 @@
 
                             <button type="submit" class="sf-auth-submit"><span data-submit-text>Masuk Sekarang</span><span aria-hidden="true">→</span></button>
                         </form>
-
-                        <p class="sf-auth-register">Belum memiliki akun? <a href="{{ route('register') }}">Daftar Akun</a></p>
                     </div>
                 </div>
-
-                <p class="sf-auth-support">Butuh bantuan untuk mengakses akun? <a href="{{ route('password.request') }}">Panduan Aktivasi</a></p>
             </section>
         </div>
     </main>

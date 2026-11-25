@@ -17,6 +17,7 @@ class GuestPaymentConfirmed extends Notification
         private string $permitUrl,
         private string $trackingUrl,
         private bool $stagingDemo = false,
+        private bool $productionDemo = false,
     ) {}
 
     public function via(object $notifiable): array
@@ -30,13 +31,17 @@ class GuestPaymentConfirmed extends Notification
             ? [StagingDemoMode::LABEL, 'Pembayaran Sandbox terverifikasi. Dokumen uji simulasi tersedia sebagai PDF dan tidak berlaku sebagai Surat Izin resmi.']
             : ['Pembayaran pengajuan Anda telah diverifikasi oleh sistem. Surat Izin yang telah diterbitkan tersedia sebagai PDF.'];
 
+        if ($this->productionDemo) {
+            $paragraphs = [\App\Support\ProductionDemo::TRANSACTION_LABEL, \App\Support\ProductionDemo::LABEL];
+        }
+
         return SiforaMail::notification(
-            $this->stagingDemo ? 'SIFORA - Pembayaran Uji dan Dokumen Simulasi' : 'SIFORA — Pembayaran Berhasil dan Surat Izin Tersedia',
+            ($this->productionDemo || $this->stagingDemo) ? 'SIFORA - Pembayaran Uji dan Dokumen Simulasi' : 'SIFORA — Pembayaran Berhasil dan Surat Izin Tersedia',
             'Pembayaran terverifikasi',
             $paragraphs,
             ['Kode pengajuan' => $this->bookingCode, 'Nomor invoice' => $this->invoiceNumber,
                 'Fasilitas' => $this->facilityName, 'Total pembayaran' => 'Rp '.number_format((float) $this->amount, 0, ',', '.')],
-            [['label' => $this->stagingDemo ? 'Unduh Dokumen Uji (PDF)' : 'Unduh Surat Izin (PDF)', 'url' => $this->permitUrl],
+            [['label' => ($this->productionDemo || $this->stagingDemo) ? 'Unduh Dokumen Uji (PDF)' : 'Unduh Surat Izin (PDF)', 'url' => $this->permitUrl],
                 ['label' => 'Lacak Pengajuan', 'url' => $this->trackingUrl]],
             'Kedua tautan berlaku 7 hari. Jika kedaluwarsa, minta tautan pribadi baru melalui halaman Lacak. Jangan bagikan email ini.'
         );

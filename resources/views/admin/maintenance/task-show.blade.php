@@ -57,7 +57,7 @@
                                         @csrf
                                         <button type="submit" class="rounded-lg bg-secondary px-3 py-1.5 text-xs font-semibold text-on-secondary">Buat Tautan Baru</button>
                                     </form>
-                                    <form method="POST" action="{{ route('admin.maintenance.assignments.token_revoke', $assignment) }}">
+                                    <form method="POST" action="{{ route('admin.maintenance.assignments.token_revoke', $assignment) }}" data-confirm="Cabut token akses petugas ini? Tautan yang sudah dibagikan tidak dapat dipakai lagi." data-confirm-title="Cabut Token Petugas" data-confirm-variant="danger" data-confirm-ok="Ya, Cabut Token">
                                         @csrf
                                         <button type="submit" class="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700">Cabut Token</button>
                                     </form>

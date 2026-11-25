@@ -2,10 +2,10 @@
 
 namespace Database\Seeders;
 
+use App\Support\SystemRoles;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
-use Spatie\Permission\Models\Role;
 
 class InternalTestingRoleSeeder extends Seeder
 {
@@ -15,8 +15,6 @@ class InternalTestingRoleSeeder extends Seeder
             throw new RuntimeException('Katalog role pengujian hanya dapat dibuat pada SQLite dengan APP_ENV=testing.');
         }
 
-        foreach (['student', 'advisor', 'bau', 'leadership'] as $role) {
-            Role::findOrCreate($role, 'web');
-        }
+        SystemRoles::ensureCoreRoles();
     }
 }

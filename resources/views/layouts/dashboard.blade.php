@@ -148,6 +148,8 @@
 
             <!-- Topbar Right Items -->
             <div class="flex items-center gap-3 sm:gap-4">
+                <x-demo-indicator variant="pill" />
+
                 <!-- System Status Indicator -->
                 <div class="hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container text-xs text-on-surface-variant">
                     <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -180,34 +182,12 @@
         <!-- Main Workspace -->
         <main class="flex-1 w-full overflow-x-hidden min-w-0 p-4 sm:p-6 lg:p-8 bg-background">
             <div class="max-w-7xl mx-auto w-full min-w-0 flex flex-col gap-6">
-
-                <!-- Flash Alerts -->
-                @if(session('status'))
-                    <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-3 shadow-sm animate-fade-in">
-                        <span class="material-symbols-outlined text-[20px] text-emerald-600">check_circle</span>
-                        <span>{{ session('status') }}</span>
-                    </div>
-                @endif
-
-                @if(session('warning'))
-                    <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm flex items-center gap-3 shadow-sm animate-fade-in">
-                        <span class="material-symbols-outlined text-[20px] text-amber-600">warning</span>
-                        <span>{{ session('warning') }}</span>
-                    </div>
-                @endif
-
-                @if(session('error'))
-                    <div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center gap-3 shadow-sm animate-fade-in">
-                        <span class="material-symbols-outlined text-[20px] text-rose-600">error</span>
-                        <span>{{ session('error') }}</span>
-                    </div>
-                @endif
-
-                @yield('content')
+@yield('content')
             </div>
         </main>
     </div>
 
+    <x-global-feedback />
     <script>
         function toggleSidebar() {
             const sidebar = document.getElementById('app-sidebar');

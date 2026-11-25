@@ -253,7 +253,11 @@ class BookingDocumentService
     {
         $booking->loadMissing(['facility', 'partnerOrganization', 'user.externalProfile', 'documents']);
         $guest = $booking->user_id === null ? $booking->guestApplicant : null;
+        $demoLines = \App\Support\ProductionDemo::marked($booking)
+            ? [\App\Support\ProductionDemo::TRANSACTION_LABEL, \App\Support\ProductionDemo::LABEL, '']
+            : [];
         $pdf = SimplePdf::render('Formulir Permohonan Peminjaman', [
+            ...$demoLines,
             'Status: Menunggu Verifikasi - bukan Surat Izin.',
             'Nomor: '.$booking->booking_code,
             'Diajukan: '.$booking->submitted_at?->format('d-m-Y H:i').' WIB',

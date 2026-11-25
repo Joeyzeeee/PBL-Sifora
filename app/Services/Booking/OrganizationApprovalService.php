@@ -211,6 +211,9 @@ final class OrganizationApprovalService
         }
         DB::transaction(function () use ($item, $user, $status, $note): void {
             $booking = Booking::whereKey($item->booking_id)->lockForUpdate()->firstOrFail();
+            if (! \App\Support\ProductionDemo::matches($booking)) {
+                abort(409, 'Lingkungan pengajuan berbeda dari mode aplikasi aktif.');
+            }
             $approval = BookingApproval::whereKey($item->id)->lockForUpdate()->firstOrFail();
             $approval->setRelation('booking', $booking);
             if (! $this->isCanonical($booking) || ! in_array($booking->status, ['submitted', 'under_review'], true)

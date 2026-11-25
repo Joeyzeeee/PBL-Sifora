@@ -111,7 +111,7 @@
                                         <button type="submit" class="rounded-lg bg-secondary px-3 py-1.5 font-semibold text-on-secondary">Simpan Perubahan</button>
                                     </div>
                                 </form>
-                                <form method="POST" action="{{ route('admin.maintenance.shifts.cancel', $shift) }}" class="mt-2 flex gap-2 border-t border-outline-variant/40 pt-2">
+                                <form method="POST" action="{{ route('admin.maintenance.shifts.cancel', $shift) }}" data-confirm="Batalkan jadwal piket petugas ini?" data-confirm-title="Batalkan Shift Piket" data-confirm-variant="danger" data-confirm-ok="Ya, Batalkan Shift" class="mt-2 flex gap-2 border-t border-outline-variant/40 pt-2">
                                     @csrf
                                     <input type="text" name="reason" required placeholder="Alasan pembatalan shift..." class="h-8 flex-1 rounded-lg bg-surface px-2.5 ring-1 ring-outline-variant">
                                     <button type="submit" class="rounded-lg bg-red-600 px-3 py-1 font-semibold text-white">Batalkan Shift</button>

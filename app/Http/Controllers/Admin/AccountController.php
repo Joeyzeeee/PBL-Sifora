@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\User;
+use App\Support\SystemRoles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -14,7 +15,7 @@ use Spatie\Permission\Models\Role;
 
 class AccountController extends Controller
 {
-    private const ROLES = ['student', 'advisor', 'bau', 'leadership'];
+    private const ROLES = SystemRoles::CORE;
 
     public function index(Request $request)
     {

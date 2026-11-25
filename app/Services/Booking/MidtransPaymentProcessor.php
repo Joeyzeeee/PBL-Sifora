@@ -89,6 +89,9 @@ class MidtransPaymentProcessor
             }
 
             $booking = Booking::whereKey($payment->booking_id)->lockForUpdate()->first();
+            if ($booking && ! \App\Support\ProductionDemo::matches($booking)) {
+                return $this->result(409, 'Payment environment mismatch');
+            }
             if ($booking && app(StagingDemoMode::class)->isDemoBooking($booking)) {
                 try {
                     app(StagingDemoMode::class)->assertSafe();

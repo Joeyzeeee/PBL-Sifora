@@ -40,6 +40,9 @@ class PermitDocumentIdentity
                 ? self::SIMULATION : self::INVALID;
         }
 
+        if (\App\Support\ProductionDemo::marked($booking)) {
+            return $hasSimulationRate ? self::INVALID : self::SIMULATION;
+        }
         return $hasSimulationRate ? self::INVALID : self::OPERATIONAL;
     }
 
@@ -51,12 +54,16 @@ class PermitDocumentIdentity
     public function matchesStoredFile(string $kind, string $number, string $pdf): bool
     {
         if ($kind === self::SIMULATION) {
+            if (str_starts_with($number, self::TEST_NUMBER_PREFIX.'DEMO-')) {
+                return str_contains($pdf, iconv('UTF-8', 'Windows-1252', \App\Support\ProductionDemo::LABEL));
+            }
             return str_starts_with($number, self::TEST_NUMBER_PREFIX)
                 && str_contains($pdf, self::PDF_MARKER);
         }
 
         return $kind === self::OPERATIONAL
             && ! str_starts_with($number, self::TEST_NUMBER_PREFIX)
+            && ! str_contains($pdf, 'BUKAN SURAT IZIN RESMI')
             && ! str_contains($pdf, self::PDF_MARKER);
     }
 }

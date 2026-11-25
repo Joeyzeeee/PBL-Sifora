@@ -19,6 +19,7 @@ final class OfficialDocumentDataFactory
         $paymentStatus = (string) ($invoice->payment?->status ?? 'pending');
 
         return array_merge($this->identity(), [
+            'is_production_demo' => \App\Support\ProductionDemo::marked($invoice->booking),
             'environment_label' => $this->environmentLabel($invoice->booking),
             'invoice_number' => $invoice->invoice_number,
             'booking_code' => $invoice->booking->booking_code,
@@ -217,7 +218,8 @@ final class OfficialDocumentDataFactory
         $attachment = $booking->sessions->count() > 1 ? '1 (satu) Berkas Lampiran Jadwal' : '-';
 
         return array_merge($this->identity(), [
-            'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION,
+            'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION && ! \App\Support\ProductionDemo::marked($booking),
+            'is_production_demo' => \App\Support\ProductionDemo::marked($booking),
             'environment_label' => $this->environmentLabel($booking),
             'document_number' => $number,
             'issued_at' => $this->indonesianDate($issuedAt, 'd F Y, H.i').' WIB',
@@ -232,9 +234,9 @@ final class OfficialDocumentDataFactory
             'schedule' => $this->schedule($booking),
             'booking_code' => $booking->booking_code,
             'attachment_text' => $attachment,
-            'signatory_title' => config('sifora.documents.signatory_title'),
-            'signatory_name' => config('sifora.documents.signatory_name'),
-            'signatory_nip' => config('sifora.documents.signatory_nip'),
+            'signatory_title' => \App\Support\ProductionDemo::marked($booking) ? 'Wakil Direktur II' : config('sifora.documents.signatory_title'),
+            'signatory_name' => \App\Support\ProductionDemo::marked($booking) ? null : config('sifora.documents.signatory_name'),
+            'signatory_nip' => \App\Support\ProductionDemo::marked($booking) ? null : config('sifora.documents.signatory_nip'),
             'verification_url' => $verificationUrl,
         ]);
     }
@@ -284,6 +286,9 @@ final class OfficialDocumentDataFactory
 
     private function environmentLabel(Booking $booking): ?string
     {
+        if (\App\Support\ProductionDemo::marked($booking)) {
+            return \App\Support\ProductionDemo::TRANSACTION_LABEL;
+        }
         return app(StagingDemoMode::class)->isDemoBooking($booking) ? StagingDemoMode::LABEL : null;
     }
 

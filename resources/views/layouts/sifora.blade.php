@@ -36,6 +36,7 @@
 </head>
 <body class="@yield('bodyClass', 'bg-background font-body-md text-on-surface antialiased')">
     @yield('content')
+    <x-global-feedback />
     @stack('scripts')
 </body>
 </html>

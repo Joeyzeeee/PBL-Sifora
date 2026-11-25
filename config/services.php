@@ -38,8 +38,8 @@ return [
     'midtrans' => [
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'signature_secret_key' => env('MIDTRANS_SIGNATURE_SECRET_KEY'),
-        'production' => env('MIDTRANS_PRODUCTION', env('MIDTRANS_IS_PRODUCTION', false)),
-        'production_merchant_verified' => env('MIDTRANS_PRODUCTION_MERCHANT_VERIFIED', false),
+        'production' => filter_var(env('MIDTRANS_PRODUCTION', env('MIDTRANS_IS_PRODUCTION', false)), FILTER_VALIDATE_BOOL),
+        'production_merchant_verified' => filter_var(env('MIDTRANS_PRODUCTION_MERCHANT_VERIFIED', false), FILTER_VALIDATE_BOOL),
         'ca_bundle' => env('MIDTRANS_CA_BUNDLE'),
         'finish_url' => env('MIDTRANS_FINISH_URL'),
         // Legacy merchant only: opt in explicitly when its signature secret is the Server Key.

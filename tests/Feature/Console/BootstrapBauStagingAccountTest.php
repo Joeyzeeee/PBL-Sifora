@@ -126,6 +126,7 @@ class BootstrapBauStagingAccountTest extends TestCase
     public function test_legacy_bau_marker_is_also_treated_as_an_existing_account(): void
     {
         $this->allowIsolatedTestDatabase();
+        $rolesBefore = Role::count();
         User::factory()->create(['role' => 'bau', 'account_status' => 'active']);
 
         $this->artisan('sifora:bootstrap-bau-staging')
@@ -133,12 +134,13 @@ class BootstrapBauStagingAccountTest extends TestCase
             ->assertExitCode(1);
 
         $this->assertSame(1, User::count());
-        $this->assertSame(0, Role::count());
+        $this->assertSame($rolesBefore, Role::count());
     }
 
     public function test_weak_password_is_rejected_without_persisting_user_or_role(): void
     {
         $this->allowIsolatedTestDatabase();
+        $rolesBefore = Role::count();
 
         $this->artisan('sifora:bootstrap-bau-staging')
             ->expectsConfirmation('Lanjutkan membuat akun BAU pengujian pertama di VPS staging?', 'yes')
@@ -150,7 +152,7 @@ class BootstrapBauStagingAccountTest extends TestCase
             ->assertExitCode(1);
 
         $this->assertSame(0, User::count());
-        $this->assertSame(0, Role::count());
+        $this->assertSame($rolesBefore, Role::count());
     }
 
     private function allowIsolatedTestDatabase(): void

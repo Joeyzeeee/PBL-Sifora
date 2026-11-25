@@ -12,7 +12,7 @@
         <div class="rounded-2xl bg-white border-2 border-rose-400 shadow-sm p-6 sm:p-8 space-y-6">
             <div class="rounded-xl bg-rose-700 text-white px-5 py-4">
                 <h1 class="text-xl font-bold">Dokumen Simulasi Terverifikasi</h1>
-                <p class="mt-2 font-semibold">SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI</p>
+                <p class="mt-2 font-semibold">{{ $demo_label ?? 'SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI' }}</p>
             </div>
             <p class="text-sm text-rose-900">Dokumen ini merupakan hasil pengujian SIFORA dan bukan Surat Izin resmi. Token QR hanya memvalidasi keberadaan dan integritas catatan pengujian. Kegiatan atau peminjaman belum memperoleh izin operasional kampus dari dokumen ini.</p>
             <dl class="divide-y divide-slate-100 text-xs">
@@ -72,6 +72,7 @@
             </div>
         </div>
     @elseif($status === 'revoked')
+        @if($demo_label ?? null)<p class="font-semibold">{{ $demo_label }}</p>@endif
         <div class="rounded-2xl bg-white border border-rose-200 shadow-sm p-6 sm:p-8 space-y-4">
             <h1 class="text-lg font-bold text-rose-700">{{ $is_simulation ? 'Catatan Simulasi Tidak Berlaku' : 'Surat Izin Telah Dicabut' }}</h1>
             <p class="text-sm text-slate-600">Catatan ini sudah tidak berlaku. Hubungi Bagian Administrasi Umum untuk informasi lebih lanjut.</p>

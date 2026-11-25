@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\ActivityLog;
 use App\Models\User;
 use App\Support\ProductionBauBootstrapGuard;
+use App\Support\SystemRoles;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -119,7 +120,8 @@ class BootstrapBauProductionAccount extends Command
                     throw new RuntimeException('Akun administrator BAU sudah diinisialisasi oleh proses lain.');
                 }
 
-                $role = Role::findOrCreate('bau', 'web');
+                SystemRoles::ensureCoreRoles();
+                $role = Role::findByName('bau', 'web');
                 if ($role->guard_name !== 'web') {
                     throw new RuntimeException('Role BAU tidak menggunakan guard web.');
                 }

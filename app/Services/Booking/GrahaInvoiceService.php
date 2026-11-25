@@ -23,6 +23,9 @@ class GrahaInvoiceService
     /** Dipanggil di dalam transaksi keputusan Wadir II. */
     public function issue(Booking $booking, BookingApproval $approval, bool $recovery = false): RentalInvoice
     {
+        if (! \App\Support\ProductionDemo::matches($booking)) {
+            throw ValidationException::withMessages(['invoice' => 'Lingkungan invoice berbeda dari pengajuan.']);
+        }
         $existing = RentalInvoice::where('approval_id', $approval->id)->first();
         if ($existing) {
             return $existing;

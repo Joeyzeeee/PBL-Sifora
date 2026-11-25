@@ -18,7 +18,9 @@ class ReportController extends Controller
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
-        $bookings = Booking::query()
+        $demoIds = Booking::where('pricing_snapshot->production_demo', true)->select('id');
+        $officialReport = ! \App\Support\ProductionDemo::enabled();
+        $bookings = Booking::query()->whereIn('id', $demoIds, 'and', $officialReport)
             ->when($data['from'] ?? null, fn ($q, $date) => $q->whereDate('created_at', '>=', $date))
             ->when($data['to'] ?? null, fn ($q, $date) => $q->whereDate('created_at', '<=', $date));
 
@@ -28,8 +30,8 @@ class ReportController extends Controller
             'bookingCount' => (clone $bookings)->count(),
             'approvedCount' => (clone $bookings)->where('status', 'approved')->count(),
             'facilityCount' => Facility::count(),
-            'invoiceOpenCount' => RentalInvoice::where('status', 'issued')->count(),
-            'paidCount' => Payment::where('status', 'paid')->count(),
+            'invoiceOpenCount' => RentalInvoice::where('status', 'issued')->whereIn('booking_id', $demoIds, 'and', $officialReport)->count(),
+            'paidCount' => Payment::where('status', 'paid')->whereIn('booking_id', $demoIds, 'and', $officialReport)->count(),
             'maintenancePendingCount' => MaintenanceTask::where('status', 'pending_verification')->count(),
             'recentBookings' => $bookings->with(['facility', 'user', 'guestApplicant'])->latest()->limit(30)->get(),
         ]);

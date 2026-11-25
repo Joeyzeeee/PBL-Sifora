@@ -58,7 +58,7 @@
         <x-admin.panel title="Riwayat status"><ol class="space-y-3 p-5 text-xs text-on-surface-variant">@foreach($booking->statusHistories as $history)<li>{{ $history->created_at?->format('d M Y H:i') }} · {{ $history->note }}</li>@endforeach</ol></x-admin.panel>
         @if($canDecide)
             <x-admin.panel title="Keputusan Anda">
-                <form method="POST" action="{{ url('/approvals/'.$approval->id.'/process') }}" class="space-y-4 p-5" onsubmit="return confirm('Simpan keputusan persetujuan ini?')">
+                <form method="POST" action="{{ url('/approvals/'.$approval->id.'/process') }}" class="space-y-4 p-5" data-confirm="Simpan keputusan persetujuan ini? Keputusan akan dicatat dalam riwayat audit." data-confirm-title="Konfirmasi Keputusan" data-confirm-variant="confirm" data-confirm-ok="Ya, Simpan Keputusan">
                     @csrf
                     <label class="block text-sm font-semibold">Keputusan
                         <select name="status" required class="mt-2 w-full rounded-xl border border-outline-variant bg-surface-container p-3 text-sm">

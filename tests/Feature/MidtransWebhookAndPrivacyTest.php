@@ -135,8 +135,9 @@ class MidtransWebhookAndPrivacyTest extends TestCase
         $bau = $booking->approvals()->where('role_name', 'bau')->reorder()->orderByDesc('step_order')->firstOrFail();
         $wad = $booking->approvals()->where('role_name', 'leadership')->reorder()->orderByDesc('step_order')->firstOrFail();
 
-        $this->actingAs($this->bau)->postJson('/approvals/'.$bau->id.'/process', ['status' => 'approved'])->assertOk();
-        $this->actingAs($this->leader)->postJson('/approvals/'.$wad->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->withSession(['_token' => 'fixture-csrf']);
+        $this->actingAs($this->bau)->postJson('/approvals/'.$bau->id.'/process', ['status' => 'approved', '_token' => 'fixture-csrf'])->assertOk();
+        $this->actingAs($this->leader)->postJson('/approvals/'.$wad->id.'/process', ['status' => 'approved', '_token' => 'fixture-csrf'])->assertOk();
 
         $invoice = $booking->invoices()->firstOrFail();
         $payment = $booking->payments()->firstOrFail();
@@ -165,6 +166,389 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'payment_type' => $status === 'capture' ? 'credit_card' : 'bank_transfer',
             'fraud_status' => $fraud,
         ];
+    }
+
+    public function test_production_demonstration_uses_verified_sandbox_and_permanently_identifies_its_documents(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'sifora.demo_mode' => true,
+            'sifora.documents.public_base_url' => 'https://sifora.example.test',
+            'sifora.documents.officially_approved' => false,
+            'sifora.documents.signatory_name' => 'Excluded signatory',
+            'sifora.documents.signatory_nip' => 'Excluded NIP',
+            'services.midtrans.production' => false,
+            'services.midtrans.legacy_server_key_signature' => false,
+            'services.midtrans.server_key' => 'SB-Mid-server-fixture',
+            'services.midtrans.signature_secret_key' => 'separate-sandbox-fixture',
+        ]);
+        URL::forceRootUrl('https://sifora.example.test');
+        URL::forceScheme('https');
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $payment = $data['payment'];
+        $this->assertStringStartsWith('DEMO-', $booking->booking_code);
+        $this->assertStringContainsString('DEMO-', $data['invoice']->invoice_number);
+        $this->assertStringContainsString('DEMO-', $payment->order_id);
+        app(MidtransSnapService::class)->initiate($payment);
+        Http::assertSent(fn ($r) => $r->url() === 'https://app.sandbox.midtrans.com/snap/v1/transactions');
+        $invoicePdf = Storage::disk('local')->get($data['invoice']->pdf_path);
+        $this->assertStringContainsString('MIDTRANS SANDBOX', $invoicePdf);
+        $this->assertStringContainsString('BUKAN TAGIHAN RESMI', $invoicePdf);
+        $this->assertStringNotContainsString('BUKAN SURAT IZIN RESMI', $invoicePdf);
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertDatabaseCount('generated_documents', 0);
+        $signed = function ($status, $amount = null) use ($payment) {
+            $p = $this->signedStatus($payment, $status);
+            $p['gross_amount'] = $amount ?? $p['gross_amount'];
+            $p['signature_key'] = hash('sha512', $p['order_id'].$p['status_code'].$p['gross_amount'].'separate-sandbox-fixture');
+            return $p;
+        };
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'settlement'))->assertForbidden();
+        $this->postJson('/midtrans/webhook', $signed('settlement', '1.00'))->assertStatus(422);
+        $this->postJson('/midtrans/webhook', $signed('pending'))->assertOk();
+        $this->assertDatabaseCount('generated_documents', 0);
+        Http::fake(['api.sandbox.midtrans.com/*' => Http::response($signed('settlement'))]);
+        $this->assertSame(200, app(MidtransReconciliationService::class)->reconcile($payment)['status']);
+        $this->postJson('/midtrans/webhook', $signed('settlement'))->assertOk();
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $document = \App\Models\GeneratedDocument::sole();
+        $this->actingAs($this->bau)->get(route('admin.laporan'))->assertOk()
+            ->assertViewHas('paidCount', 1)->assertViewHas('bookingCount', 1);
+        $pdf = Storage::disk('local')->get($document->file_path);
+        foreach (['DEMONSTRASI', 'BUKAN SURAT IZIN RESMI', 'VERIFIKASI DOKUMEN DEMONSTRASI - BUKAN IZIN RESMI',
+            'Wakil Direktur II', 'Persetujuan tercatat pada SIFORA',
+            'Nama dan NIP pejabat', 'tidak mengklaim'] as $label) {
+            $this->assertStringContainsString($label, $pdf);
+        }
+        $this->assertStringNotContainsString('VERIFIKASI DOKUMEN DIGITAL RESMI', $pdf);
+        $this->assertStringNotContainsString('Excluded', $pdf);
+        preg_match('~/dokumen/verifikasi/([A-Za-z0-9]{32})~', $pdf, $matches);
+        $this->assertNotEmpty($matches[1] ?? null);
+        $this->getJson(route('document.verify', $matches[1]))->assertOk()->assertJsonPath('status', 'simulation')
+            ->assertJsonPath('demo_label', \App\Support\ProductionDemo::LABEL)->assertDontSee('external@example.test');
+        $this->get(route('document.verify', ['token' => $matches[1], 'view' => 'html']))
+            ->assertOk()->assertSee(\App\Support\ProductionDemo::LABEL)->assertDontSee('Keabsahan: Resmi Sistem SIFORA');
+        $requests = Http::recorded()->count();
+        config(['services.midtrans.production' => true, 'services.midtrans.production_merchant_verified' => true,
+            'services.midtrans.server_key' => 'Mid-server-fixture']);
+        $this->postJson('/midtrans/webhook', $signed('settlement'))->assertStatus(503);
+        try {
+            app(MidtransReconciliationService::class)->reconcile($payment);
+            self::fail('Demo accepted live configuration');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Sandbox', $e->getMessage());
+        }
+        config(['sifora.demo_mode' => false, 'services.midtrans.signature_secret_key' => 'live-fixture']);
+        $this->assertSame(409, app(MidtransReconciliationService::class)->reconcile($payment)['status']);
+        $this->getJson(route('document.verify', $matches[1]))->assertStatus(409);
+        $this->assertSame($requests, Http::recorded()->count());
+        $this->get(route('admin.laporan'))->assertOk()->assertViewHas('paidCount', 0)->assertViewHas('bookingCount', 0);
+    }
+
+    public function test_production_mode_rejects_sandbox_and_incomplete_permit_when_demo_mode_is_false(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $payment = $data['payment'];
+
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'sifora.demo_mode' => false,
+            'sifora.documents.public_base_url' => 'https://sifora.example.test',
+            'sifora.documents.officially_approved' => false,
+            'sifora.documents.signatory_name' => null,
+            'sifora.documents.signatory_nip' => null,
+            'services.midtrans.production' => false,
+            'services.midtrans.production_merchant_verified' => false,
+            'services.midtrans.server_key' => 'SB-Mid-server-fixture',
+            'services.midtrans.signature_secret_key' => 'separate-sandbox-fixture',
+        ]);
+
+        $requestsBefore = Http::recorded()->count();
+        Http::preventStrayRequests();
+        $amount = number_format((float) $payment->amount, 2, '.', '');
+        $sandboxPayload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'TRX-SANDBOX-BLOCKED',
+            'payment_type' => 'bank_transfer',
+            'fraud_status' => 'accept',
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'separate-sandbox-fixture'),
+        ];
+
+        $this->postJson('/midtrans/webhook', $sandboxPayload)->assertStatus(503);
+        $this->assertSame('pending', $payment->fresh()->status);
+
+        try {
+            app(MidtransSnapService::class)->initiate($payment);
+            self::fail('Sandbox checkout succeeded in production with demo_mode=false');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Pembayaran production belum diaktifkan', $e->getMessage());
+        }
+
+        try {
+            app(MidtransReconciliationService::class)->reconcile($payment);
+            self::fail('Sandbox reconciliation succeeded in production with demo_mode=false');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Pembayaran production belum diaktifkan', $e->getMessage());
+        }
+        $this->assertCount($requestsBefore, Http::recorded());
+
+        // Even an approved internal booking cannot issue an official permit while officially_approved=false
+        $student = User::factory()->create(['account_status' => 'active']);
+        $internal = Booking::create([
+            'booking_code' => 'BK-20261125-INT001',
+            'user_id' => $student->id,
+            'facility_id' => $this->facility->id,
+            'applicant_type' => 'student',
+            'event_name' => 'Kegiatan Internal Resmi',
+            'purpose' => 'Pengujian penolakan izin tanpa pengesahan',
+            'participant_count' => 20,
+            'start_at' => now()->addDays(5),
+            'end_at' => now()->addDays(5)->addHours(2),
+            'status' => 'approved',
+            'price_amount' => 0,
+        ]);
+        \App\Models\BookingApproval::create([
+            'booking_id' => $internal->id,
+            'step_order' => 1,
+            'role_name' => 'bau',
+            'step_name' => 'BAU',
+            'status' => 'approved',
+            'approver_id' => $this->bau->id,
+            'decided_at' => now(),
+        ]);
+
+        try {
+            app(PermitService::class)->issueIfReady($internal);
+            self::fail('Official permit issued in production with officially_approved=false');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('Penerbitan Surat Izin belum diaktifkan', $e->getMessage());
+        }
+        $this->assertDatabaseCount('generated_documents', 0);
+    }
+
+    public function test_production_demo_simulate_payment_command_never_settles_without_midtrans_settlement(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'sifora.demo_mode' => true,
+            'sifora.documents.public_base_url' => 'https://sifora.example.test',
+            'sifora.documents.officially_approved' => false,
+            'services.midtrans.production' => false,
+            'services.midtrans.legacy_server_key_signature' => false,
+            'services.midtrans.server_key' => 'SB-Mid-server-fixture',
+            'services.midtrans.signature_secret_key' => 'separate-sandbox-fixture',
+        ]);
+
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $payment = $data['payment'];
+
+        $pending = $this->signedStatus($payment, 'pending');
+        $pending['signature_key'] = hash('sha512', $pending['order_id'].$pending['status_code'].$pending['gross_amount'].'separate-sandbox-fixture');
+        Http::fake(['api.sandbox.midtrans.com/*' => Http::response($pending)]);
+
+        $this->artisan('booking:simulate-payment', ['code' => $booking->booking_code])->assertExitCode(1);
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertDatabaseCount('generated_documents', 0);
+    }
+
+    public function test_production_demo_enforces_positive_sandbox_key_format_and_disables_legacy_signature(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'sifora.demo_mode' => true,
+            'services.midtrans.production' => false,
+            'services.midtrans.legacy_server_key_signature' => true,
+            'services.midtrans.server_key' => 'SB-Mid-server-fixture',
+            'services.midtrans.signature_secret_key' => 'separate-sandbox-fixture',
+        ]);
+
+        try {
+            \App\Support\MidtransEnvironment::assertServerKeyMatchesEnvironment('SB-Mid-server-fixture');
+            self::fail('Demo allowed legacy_server_key_signature=true');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('MIDTRANS_LEGACY_SERVER_KEY_SIGNATURE=false', $e->getMessage());
+        }
+
+        config(['services.midtrans.legacy_server_key_signature' => false]);
+        foreach ([
+            ['short', 'separate-sandbox-fixture'],
+            ['SB-Mid-server-123', 'separate-sandbox-fixture'],
+            ['SB-Mid-client-12345678', 'separate-sandbox-fixture'],
+            ['Mid-client-12345678', 'separate-sandbox-fixture'],
+            ['Mid-server-production-12345', 'separate-sandbox-fixture'],
+            ['test_server_key_123456', 'separate-sandbox-fixture'],
+            ['SB-Mid-server-fixture', ''],
+            ['SB-Mid-server-fixture', 'too-short'],
+            ['SB-Mid-server-fixture', 'SB-Mid-client-12345678'],
+            ['SB-Mid-server-fixture', 'Mid-server-production-12345'],
+            ['SB-Mid-server-fixture', "invalid\nsecret-token-123456"],
+        ] as [$serverKey, $secret]) {
+            config([
+                'services.midtrans.server_key' => $serverKey,
+                'services.midtrans.signature_secret_key' => $secret,
+            ]);
+            try {
+                \App\Support\MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
+                self::fail("Invalid sandbox credential accepted: {$serverKey}");
+            } catch (\RuntimeException) {
+                $this->assertTrue(true);
+            }
+        }
+
+        config(['services.midtrans.signature_secret_key' => 'separate-sandbox-fixture']);
+        \App\Support\MidtransEnvironment::assertServerKeyMatchesEnvironment('SB-Mid-server-fixture');
+        \App\Support\MidtransEnvironment::assertServerKeyMatchesEnvironment('new-format-sandbox-server-key');
+        $this->assertTrue(true);
+    }
+
+    public function test_production_demo_preserves_immutable_identity_across_student_organization_and_guest_revision(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'sifora.demo_mode' => true,
+            'sifora.documents.public_base_url' => 'https://sifora.web.id',
+            'sifora.documents.officially_approved' => false,
+            'services.midtrans.production' => false,
+            'services.midtrans.legacy_server_key_signature' => false,
+            'services.midtrans.server_key' => 'SB-Mid-server-fixture',
+            'services.midtrans.signature_secret_key' => 'separate-sandbox-fixture',
+        ]);
+
+        // 1. Student personal booking gets DEMO- prefix, production_demo=true, and simulation permit
+        Role::findOrCreate('student', 'web');
+        $student = User::factory()->create(['account_status' => 'active', 'login_id' => '2241720001']);
+        $student->assignRole('student');
+        $studentBooking = Booking::create([
+            'booking_code' => 'BK-20261125-STU001',
+            'user_id' => $student->id,
+            'facility_id' => $this->facility->id,
+            'applicant_type' => 'student',
+            'event_name' => 'Latihan Mahasiswa Demo',
+            'purpose' => 'Kegiatan latihan demonstrasi',
+            'participant_count' => 25,
+            'start_at' => now()->addDays(4)->setTime(9, 0),
+            'end_at' => now()->addDays(4)->setTime(12, 0),
+            'status' => 'approved',
+            'price_amount' => 0,
+        ]);
+        \App\Models\BookingApproval::create([
+            'booking_id' => $studentBooking->id,
+            'step_order' => 1,
+            'role_name' => 'bau',
+            'step_name' => 'BAU',
+            'status' => 'approved',
+            'approver_id' => $this->bau->id,
+            'decided_at' => now(),
+        ]);
+        $this->assertSame('DEMO-BK-20261125-STU001', $studentBooking->booking_code);
+        $this->assertTrue(\App\Support\ProductionDemo::marked($studentBooking));
+        $studentPermit = app(PermitService::class)->issueIfReady($studentBooking->fresh());
+        $this->assertStringStartsWith('UJI-SIFORA/DEMO-BK-', $studentPermit->document_number);
+        $studentPdf = Storage::disk('local')->get($studentPermit->file_path);
+        $this->assertStringContainsString('https://sifora.web.id/dokumen/verifikasi/', $studentPdf);
+        $this->assertStringContainsString('DEMONSTRASI', $studentPdf);
+        $this->assertStringContainsString('VERIFIKASI DOKUMEN DEMONSTRASI - BUKAN IZIN RESMI', $studentPdf);
+        $this->assertStringNotContainsString('VERIFIKASI DOKUMEN DIGITAL RESMI', $studentPdf);
+
+        // 2. Tampering DEMO- prefix or production_demo flag fails closed
+        try {
+            $studentBooking->update(['booking_code' => 'BK-20261125-STU001']);
+            self::fail('Booking allowed stripping DEMO- prefix');
+        } catch (\LogicException $e) {
+            $this->assertStringContainsString('Identitas demonstrasi', $e->getMessage());
+        }
+        try {
+            $studentBooking->update(['pricing_snapshot' => ['production_demo' => false]]);
+            self::fail('Booking allowed clearing production_demo');
+        } catch (\LogicException $e) {
+            $this->assertStringContainsString('Identitas demonstrasi', $e->getMessage());
+        }
+
+        // 3. Guest booking revision preserves DEMO- prefix and production_demo=true
+        $day = now()->addDays(9)->toDateString();
+        $submission = app(GuestBookingService::class)->submit([
+            'name' => 'Pemohon Revisi',
+            'email' => 'revisi@example.test',
+            'phone' => '08123456789',
+            'identity_type' => 'ktp',
+            'identity_number' => '1234567890123456',
+            'institution_name' => 'PT Revisi Demo',
+            'facility_id' => $this->facility->id,
+            'event_name' => 'Acara Revisi Awal',
+            'purpose' => 'Pengujian revisi demonstrasi',
+            'participant_count' => 100,
+            'booking_date' => $day,
+            'end_date' => $day,
+            'start_time' => '08:00',
+            'end_time' => '12:00',
+        ], (string) Str::uuid());
+        $guestBooking = $submission['booking'];
+        $originalCode = $guestBooking->booking_code;
+        $this->assertStringStartsWith('DEMO-EXT-', $originalCode);
+        $bauApproval = $guestBooking->approvals()->where('role_name', 'bau')->firstOrFail();
+        $this->withSession(['_token' => 'fixture-csrf']);
+        $this->actingAs($this->bau)->postJson('/approvals/'.$bauApproval->id.'/process', [
+            'status' => 'revision', 'notes' => 'Perbaiki jadwal', '_token' => 'fixture-csrf',
+        ])->assertOk();
+
+        app(\App\Services\Booking\GuestBookingRevisionService::class)->revise($guestBooking->guestApplicant->fresh(), [
+            'name' => 'Pemohon Revisi',
+            'email' => 'revisi@example.test',
+            'phone' => '08123456789',
+            'identity_type' => 'ktp',
+            'identity_number' => '1234567890123456',
+            'institution_name' => 'PT Revisi Demo',
+            'facility_id' => $this->facility->id,
+            'event_name' => 'Acara Revisi Final',
+            'purpose' => 'Pengujian revisi demonstrasi final',
+            'participant_count' => 120,
+            'booking_date' => $day,
+            'end_date' => $day,
+            'start_time' => '09:00',
+            'end_time' => '13:00',
+        ]);
+        $revised = $guestBooking->fresh();
+        $this->assertSame($originalCode, $revised->booking_code);
+        $this->assertTrue(\App\Support\ProductionDemo::marked($revised));
+
+        // 4. Organization booking also receives DEMO- prefix & production_demo=true
+        $org = \App\Models\Organization::create([
+            'name' => 'UKM Demo P10',
+            'code' => 'UKM-DEMO-P10',
+            'is_active' => true,
+        ]);
+        $orgBooking = Booking::create([
+            'booking_code' => 'DRF-20261125-ORG001',
+            'user_id' => $student->id,
+            'organization_id' => $org->id,
+            'facility_id' => $this->facility->id,
+            'applicant_type' => 'organization',
+            'event_name' => 'Kegiatan Ormawa Demo',
+            'purpose' => 'Pengujian organisasi demo',
+            'participant_count' => 50,
+            'start_at' => now()->addDays(6)->setTime(9, 0),
+            'end_at' => now()->addDays(6)->setTime(12, 0),
+            'status' => 'draft',
+            'price_amount' => 0,
+        ]);
+        $this->assertSame('DEMO-DRF-20261125-ORG001', $orgBooking->booking_code);
+        $this->assertTrue(\App\Support\ProductionDemo::marked($orgBooking));
+
+        // Cross-mode approval rejected when demo_mode is turned off
+        config(['sifora.demo_mode' => false]);
+        $reopenedBau = $revised->approvals()->where('status', 'pending')->firstOrFail();
+        $this->actingAs($this->bau)->postJson('/approvals/'.$reopenedBau->id.'/process', [
+            'status' => 'approved', '_token' => 'fixture-csrf',
+        ])->assertStatus(409);
     }
 
     public function test_verified_simulation_settlement_issues_only_test_pdf_and_qr_remains_simulation_after_recovery(): void

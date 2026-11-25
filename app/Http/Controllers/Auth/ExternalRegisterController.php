@@ -20,6 +20,8 @@ class ExternalRegisterController extends Controller
 {
     public function showRegistrationForm(): View|RedirectResponse
     {
+        abort_unless(config('sifora.allow_external_registration'), 404);
+
         if (Auth::check()) {
             return redirect()->route('dashboard');
         }
@@ -29,6 +31,8 @@ class ExternalRegisterController extends Controller
 
     public function register(Request $request): RedirectResponse
     {
+        abort_unless(config('sifora.allow_external_registration'), 404);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email'],
