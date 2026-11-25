@@ -15,6 +15,7 @@
 @endphp
 @if($invoice)
 <section class="sf-guest-payment" aria-labelledby="invoice-heading">
+    @if(\App\Support\ProductionDemo::marked($invoice->booking))<p class="sf-guest-alert"><strong>{{ \App\Support\ProductionDemo::TRANSACTION_LABEL }}</strong></p>@endif
     @if(app(\App\Support\StagingDemoMode::class)->isDemoBooking($invoice->booking))<div class="sf-guest-alert" role="alert"><strong>{{ \App\Support\StagingDemoMode::LABEL }}</strong></div>@endif
     <h2 id="invoice-heading">Tagihan Penyewaan Graha</h2>
     <dl class="sf-guest-review">

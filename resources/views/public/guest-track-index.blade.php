@@ -22,7 +22,7 @@
             <form method="GET" action="{{ route('guest.track.index') }}" class="sf-track-form">
                 <label for="tracking-code">Kode pengajuan</label>
                 <div class="sf-track-form-row">
-                    <input id="tracking-code" name="kode" value="{{ $code }}" placeholder="EXT-20261108-ABC123" maxlength="19" autocomplete="off" spellcheck="false" required aria-describedby="tracking-help">
+                    <input id="tracking-code" name="kode" value="{{ $code }}" placeholder="EXT-20261108-ABC123" maxlength="24" autocomplete="off" spellcheck="false" required aria-describedby="tracking-help">
                     <button class="sf-button sf-button-primary" type="submit">Lacak Pengajuan</button>
                 </div>
                 <p id="tracking-help">Contoh: EXT-20261108-ABC123. Gunakan kode dari halaman berhasil atau email pengajuan.</p>
@@ -32,7 +32,7 @@
                 <h2>Minta tautan lacak pribadi</h2>
                 <p>Jika tautan pribadi hilang atau kedaluwarsa, masukkan kode pengajuan dan email PIC yang terdaftar. Tautan sebelumnya akan diganti.</p>
                 <label for="renew-code">Kode pengajuan</label>
-                <input id="renew-code" name="code" value="{{ old('code', $code) }}" placeholder="EXT-20261108-ABC123" maxlength="19" required>
+                <input id="renew-code" name="code" value="{{ old('code', $code) }}" placeholder="EXT-20261108-ABC123" maxlength="24" required>
                 <label for="renew-email">Email PIC</label>
                 <input id="renew-email" name="email" type="email" value="{{ old('email') }}" required>
                 <button class="sf-button sf-button-light" type="submit">Kirim tautan baru</button>
@@ -45,6 +45,7 @@
                 @if($booking)
                     <section class="sf-track-result" aria-labelledby="tracking-result-title" role="status">
                         <span class="sf-section-label">Hasil pelacakan</span>
+                        @if(\App\Support\ProductionDemo::marked($booking))<p class="sf-guest-alert" role="alert"><strong>{{ \App\Support\ProductionDemo::TRANSACTION_LABEL }}</strong></p>@endif
                         <h2 id="tracking-result-title">{{ $booking->booking_code }}</h2>
                         <dl class="sf-guest-review">
                             <div><dt>Status</dt><dd>{{ match($booking->status) { 'submitted' => 'Menunggu Review BAU', 'under_review' => 'Diverifikasi BAU · Menunggu Wadir II', 'awaiting_payment' => 'Disetujui Wadir II · Menunggu Pembayaran', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'payment_expired', 'expired' => 'Dibatalkan: pembayaran melewati tenggat', 'cancelled' => 'Dibatalkan', default => 'Dalam Proses' } }}</dd></div>

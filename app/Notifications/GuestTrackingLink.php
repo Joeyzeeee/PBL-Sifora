@@ -9,7 +9,7 @@ use Illuminate\Notifications\Notification;
 
 class GuestTrackingLink extends Notification
 {
-    public function __construct(private string $code, private string $url, private string $verificationUrl, private bool $stagingDemo = false) {}
+    public function __construct(private string $code, private string $url, private string $verificationUrl, private bool $stagingDemo = false, private bool $productionDemo = false) {}
 
     public function via(object $notifiable): array
     {
@@ -19,7 +19,9 @@ class GuestTrackingLink extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $paragraphs = ['Pengajuan fasilitas menunggu pemeriksaan BAU.', 'Verifikasi alamat email agar tagihan dapat dikirim setelah seluruh persetujuan selesai.'];
-        if ($this->stagingDemo) {
+        if ($this->productionDemo) {
+            array_unshift($paragraphs, \App\Support\ProductionDemo::TRANSACTION_LABEL);
+        } elseif ($this->stagingDemo) {
             array_unshift($paragraphs, StagingDemoMode::LABEL);
         }
 

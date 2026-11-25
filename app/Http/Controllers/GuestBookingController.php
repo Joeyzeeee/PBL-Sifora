@@ -186,7 +186,8 @@ class GuestBookingController extends Controller
             Notification::route('mail', $data['email'])
                 ->notify(new GuestTrackingLink($result['booking']->booking_code, $url,
                     route('guest.email.verify', $result['verificationToken']),
-                    app(StagingDemoMode::class)->isDemoBooking($result['booking'])));
+                    app(StagingDemoMode::class)->isDemoBooking($result['booking']),
+                    \App\Support\ProductionDemo::marked($result['booking'])));
         } catch (\Throwable $exception) {
             report($exception);
         }
@@ -201,7 +202,7 @@ class GuestBookingController extends Controller
         $input = $request->query('kode');
         $code = is_string($input) ? strtoupper(trim($input)) : '';
         $searched = $input !== null;
-        $invalid = $searched && ! preg_match('/^EXT-\d{8}-[A-Z0-9]{6}$/D', $code);
+        $invalid = $searched && ! preg_match('/^(?:DEMO-)?EXT-\d{8}-[A-Z0-9]{6}$/D', $code);
         $booking = $searched && ! $invalid
             ? Booking::where('booking_code', $code)
                 ->where('applicant_type', 'external')->whereNull('user_id')->first()
@@ -214,7 +215,7 @@ class GuestBookingController extends Controller
     public function renewTracking(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'code' => ['required', 'string', 'regex:/^EXT-\\d{8}-[A-Z0-9]{6}$/D'],
+            'code' => ['required', 'string', 'regex:/^(?:DEMO-)?EXT-\\d{8}-[A-Z0-9]{6}$/D'],
             'email' => ['required', 'email', 'max:255'],
         ]);
         $guest = GuestApplicant::whereHas('booking', fn ($query) => $query->where('booking_code', $data['code'])
@@ -229,6 +230,7 @@ class GuestBookingController extends Controller
                     route('guest.track', $token),
                     $verificationToken ? route('guest.email.verify', $verificationToken) : null,
                     app(StagingDemoMode::class)->isDemoBooking($guest->booking),
+                    \App\Support\ProductionDemo::marked($guest->booking),
                 ));
                 GuestApplicant::whereKey($guest->id)->where('tracking_token_hash', $guest->tracking_token_hash)
                     ->update([
@@ -333,6 +335,7 @@ class GuestBookingController extends Controller
                     $guest->booking->booking_code, route('guest.track', $activeToken),
                     route('guest.email.verify', $result['verificationToken']),
                     app(StagingDemoMode::class)->isDemoBooking($guest->booking),
+                    \App\Support\ProductionDemo::marked($guest->booking),
                 ));
             } catch (\Throwable $exception) {
                 report($exception);

@@ -161,6 +161,9 @@ class StudentBookingWizard extends Component
         try {
             $draft = DB::transaction(function () use ($windows, $facility, &$storedFiles): Booking {
             $draft = $this->draft_id ? $this->ownedDraft(true) : new Booking();
+            if ($draft->exists && ! \App\Support\ProductionDemo::matches($draft)) {
+                throw ValidationException::withMessages(['general' => 'Draf berasal dari mode lingkungan yang berbeda dan tidak dapat dilanjutkan.']);
+            }
             $this->assertDraftScope($draft);
             $this->assertEventMandateScope($draft, $windows, $facility);
             $draft->fill($this->bookingAttributes($windows, $facility, 'draft'));
@@ -208,6 +211,9 @@ class StudentBookingWizard extends Component
                 Facility::whereKey($facility->id)->lockForUpdate()->firstOrFail();
                 $draft = $this->draft_id ? $this->ownedDraft(true) : null;
                 if ($draft) {
+                    if (! \App\Support\ProductionDemo::matches($draft)) {
+                        throw ValidationException::withMessages(['general' => 'Draf berasal dari mode lingkungan yang berbeda dan tidak dapat dilanjutkan.']);
+                    }
                     $this->assertDraftScope($draft);
                     $this->assertEventMandateScope($draft, $windows, $facility);
                 }
@@ -424,7 +430,8 @@ class StudentBookingWizard extends Component
             'status' => $status, 'activity_context' => $this->applicant_type === 'organization' ? 'organization' : $this->activity_context,
             'has_external_partner' => $this->has_external_partner, 'is_commercial' => $this->is_commercial,
             // Tarif fasilitas berlaku untuk penyewa eksternal, bukan mahasiswa internal.
-            'price_amount' => 0, 'payment_due_at' => null, 'pricing_snapshot' => null,
+            'price_amount' => 0, 'payment_due_at' => null,
+            'pricing_snapshot' => \App\Support\ProductionDemo::enabled() ? ['production_demo' => true] : null,
             'organization_snapshot' => [
                 'student_name' => auth()->user()->name, 'nim' => auth()->user()->login_id,
                 'facility_name' => $facility->name,

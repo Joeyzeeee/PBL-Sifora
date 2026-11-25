@@ -9,7 +9,7 @@ use Illuminate\Notifications\Notification;
 
 class GuestTrackingLinkRenewed extends Notification
 {
-    public function __construct(private string $code, private string $url, private ?string $verificationUrl = null, private bool $stagingDemo = false) {}
+    public function __construct(private string $code, private string $url, private ?string $verificationUrl = null, private bool $stagingDemo = false, private bool $productionDemo = false) {}
 
     public function via(object $notifiable): array
     {
@@ -25,7 +25,9 @@ class GuestTrackingLinkRenewed extends Notification
         $actions[] = ['label' => 'Lacak Pengajuan', 'url' => $this->url];
 
         $paragraphs = ['Tautan baru di bawah menggantikan tautan lacak sebelumnya.'.($this->verificationUrl ? ' Verifikasi email diperlukan untuk menerima tagihan.' : '')];
-        if ($this->stagingDemo) {
+        if ($this->productionDemo) {
+            array_unshift($paragraphs, \App\Support\ProductionDemo::TRANSACTION_LABEL);
+        } elseif ($this->stagingDemo) {
             array_unshift($paragraphs, StagingDemoMode::LABEL);
         }
 

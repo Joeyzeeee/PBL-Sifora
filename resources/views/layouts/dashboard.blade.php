@@ -203,7 +203,10 @@
                     </div>
                 @endif
 
-                @yield('content')
+@if(\App\Support\ProductionDemo::enabled())
+    <p class="rounded-lg bg-amber-100 p-3 font-semibold text-amber-950">{{ \App\Support\ProductionDemo::TRANSACTION_LABEL }}</p>
+@endif
+@yield('content')
             </div>
         </main>
     </div>

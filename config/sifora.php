@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'demo_mode' => filter_var(env('SIFORA_DEMO_MODE', false), FILTER_VALIDATE_BOOL),
     // Kode fasilitas Graha yang boleh dipakai oleh formulir tamu eksternal.
     'graha_facility_code' => env('SIFORA_GRAHA_FACILITY_CODE', 'GRH-01'),
     'invoice_due_hours' => 24,

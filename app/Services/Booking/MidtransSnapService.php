@@ -30,6 +30,9 @@ class MidtransSnapService
                 throw new \RuntimeException('Pembayaran ini sudah tidak menunggu checkout.');
             }
             $booking = $payment->booking->loadMissing('guestApplicant');
+            if (! \App\Support\ProductionDemo::matches($booking)) {
+                throw new \RuntimeException('Lingkungan pembayaran berbeda dari pengajuan.');
+            }
             if (app(StagingDemoMode::class)->isDemoBooking($booking)) {
                 app(StagingDemoMode::class)->assertSafe();
             }

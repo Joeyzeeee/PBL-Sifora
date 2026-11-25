@@ -22,6 +22,9 @@ class MidtransReconciliationService
             return ['status' => 503, 'message' => 'Payment gateway not configured'];
         }
         MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
+        if (! $payment->booking || ! \App\Support\ProductionDemo::matches($payment->booking)) {
+            return ['status' => 409, 'message' => 'Payment environment mismatch'];
+        }
         if (app()->environment('staging')) {
             MidtransEnvironment::signatureSecretKey();
         }
@@ -34,7 +37,7 @@ class MidtransReconciliationService
             throw new \RuntimeException('Midtrans menolak permintaan status.', $response->status());
         }
         $payload = $response->json();
-        if (! is_array($payload)) {
+        if (! is_array($payload) || ($payload['order_id'] ?? null) !== $payment->order_id) {
             return ['status' => 502, 'message' => 'Invalid response from payment gateway'];
         }
 

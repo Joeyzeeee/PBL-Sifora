@@ -63,7 +63,8 @@ class DocumentVerificationController extends Controller
             return response()->json(['status' => 'invalid', 'message' => 'Dokumen belum dapat diverifikasi.'], 409);
         }
         if ($document->revoked_at !== null) {
-            $payload = ['status' => 'revoked', 'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION];
+            $payload = ['status' => 'revoked', 'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION,
+                'demo_label' => \App\Support\ProductionDemo::marked($booking) ? \App\Support\ProductionDemo::LABEL : null];
             return $request->query('view') === 'html'
                 ? response()->view('public.verification-result', $payload, 200)
                 : response()->json($payload, 200);
@@ -80,6 +81,7 @@ class DocumentVerificationController extends Controller
         $payload = [
             'status' => $kind === PermitDocumentIdentity::SIMULATION ? 'simulation' : 'valid',
             'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION,
+            'demo_label' => \App\Support\ProductionDemo::marked($booking) ? \App\Support\ProductionDemo::LABEL : null,
             'message' => $kind === PermitDocumentIdentity::SIMULATION
                 ? 'Catatan pengujian terverifikasi. Bukan Surat Izin resmi.'
                 : 'Dokumen operasional terverifikasi.',

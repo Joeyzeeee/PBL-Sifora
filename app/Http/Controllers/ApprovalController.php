@@ -74,6 +74,9 @@ class ApprovalController extends Controller
                 : back()->with('status', 'Keputusan persetujuan organisasi tersimpan.');
         }
         Gate::authorize('view', $booking);
+        if (! \App\Support\ProductionDemo::matches($booking)) {
+            return response()->json(['message' => 'Lingkungan pengajuan berbeda dari mode aplikasi aktif.'], 409);
+        }
 
         $decisionNote = $request->notes;
         if (app(StagingDemoMode::class)->isDemoBooking($booking)) {

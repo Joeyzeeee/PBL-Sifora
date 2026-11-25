@@ -14,7 +14,23 @@ class Booking extends Model
 
     protected static function booted(): void
     {
+        static::creating(function (self $booking): void {
+            if (\App\Support\ProductionDemo::enabled()) {
+                if (! str_starts_with((string) $booking->booking_code, 'DEMO-')) {
+                    $booking->booking_code = 'DEMO-'.$booking->booking_code;
+                }
+                $booking->pricing_snapshot = array_merge($booking->pricing_snapshot ?? [], ['production_demo' => true]);
+            }
+        });
         static::updating(function (self $booking): void {
+            $wasDemo = ($booking->getOriginal('pricing_snapshot')['production_demo'] ?? false) === true;
+            $isDemo = ($booking->pricing_snapshot['production_demo'] ?? false) === true;
+            $codeChanged = $booking->isDirty('booking_code')
+                && str_starts_with((string) $booking->getOriginal('booking_code'), 'DEMO-')
+                !== str_starts_with((string) $booking->booking_code, 'DEMO-');
+            if ($wasDemo !== $isDemo || $codeChanged) {
+                throw new \LogicException('Identitas demonstrasi pengajuan tidak dapat diubah.');
+            }
             if ($booking->getOriginal('status') !== 'draft'
                 && ($booking->isDirty('applicant_type') || $booking->isDirty('user_id'))) {
                 throw new \LogicException('Identitas jenis pemohon pada pengajuan terkirim tidak dapat diubah.');

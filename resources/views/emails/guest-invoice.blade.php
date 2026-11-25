@@ -1,6 +1,7 @@
 @extends('emails.layouts.sifora')
 @section('title', 'SIFORA — Tagihan Penyewaan Graha')
 @section('content')
+@if(\App\Support\ProductionDemo::marked($invoice->booking))<p><strong>{{ \App\Support\ProductionDemo::TRANSACTION_LABEL }}</strong></p>@endif
 @if(app(\App\Support\StagingDemoMode::class)->isDemoBooking($invoice->booking))<p style="padding:12px;background:#fff1f2;color:#9f1239;font-weight:bold">{{ \App\Support\StagingDemoMode::LABEL }}</p>@endif
 <h1 style="margin:0 0 18px;color:#12264a;font-size:23px">Tagihan Penyewaan Graha</h1>
 <p style="line-height:1.6">Yth. {{ $invoice->booking->guestApplicant->name }},</p>

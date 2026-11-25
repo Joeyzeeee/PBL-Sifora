@@ -81,6 +81,7 @@ class GuestPaymentNoticeService
                 ]),
                 URL::temporarySignedRoute('guest.track.email', $expiresAt, ['booking' => $booking->id]),
                 app(StagingDemoMode::class)->isDemoBooking($booking),
+                \App\Support\ProductionDemo::marked($booking),
             ));
             $locked->update(['last_notified_at' => now()]);
 

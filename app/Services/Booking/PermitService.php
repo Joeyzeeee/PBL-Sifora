@@ -46,11 +46,17 @@ class PermitService
                 $identity = app(PermitDocumentIdentity::class);
                 $kind = $identity->classify($booking);
                 if ($kind === PermitDocumentIdentity::INVALID
-                    || ($kind === PermitDocumentIdentity::SIMULATION && app()->environment('production'))) {
+                    || ($kind === PermitDocumentIdentity::SIMULATION && app()->environment('production')
+                        && ! \App\Support\ProductionDemo::marked($booking))) {
                     throw new \RuntimeException('Identitas dokumen pengujian tidak konsisten atau tidak diizinkan.');
                 }
 
                 $existing = GeneratedDocument::where('booking_id', $booking->id)->first();
+                if ($existing && \App\Support\ProductionDemo::marked($booking)
+                    && ($existing->document_number !== $identity->numberFor($booking)
+                        || $existing->document_type !== 'Dokumen Uji SIFORA - Simulasi')) {
+                    throw new \RuntimeException('Identitas dokumen historis berbeda dari pengajuan demonstrasi.');
+                }
                 $expectedPath = "private/booking_documents/{$booking->id}/surat-izin.pdf";
                 if ($existing && $existing->file_path !== $expectedPath) {
                     throw new \RuntimeException('Lokasi Surat Izin historis memerlukan pemeriksaan administratif.');
@@ -143,6 +149,11 @@ class PermitService
         }
         if (! app()->environment('production')) {
             return true;
+        }
+        if (\App\Support\ProductionDemo::enabled() || \App\Support\ProductionDemo::marked($booking)) {
+            return \App\Support\ProductionDemo::enabled() && \App\Support\ProductionDemo::marked($booking)
+                && config('services.midtrans.production') === false
+                && PublicDocumentUrl::verification('configuration-check') !== null;
         }
 
         $required = [

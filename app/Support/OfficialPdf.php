@@ -15,8 +15,9 @@ final class OfficialPdf
         $pdf->newPage();
         self::header($pdf, $data);
 
+        $demo = ! empty($data['is_production_demo']);
         $pdf->text(297.5, 724, 'INVOICE / TAGIHAN PENYEWAAN GRAHA', 15, true, [24, 52, 93], 'center');
-        $pdf->text(297.5, 707, 'Dokumen penagihan - bukan surat izin penggunaan fasilitas', 9, false, [80, 95, 116], 'center');
+        $pdf->text(297.5, 707, $demo ? ProductionDemo::INVOICE_LABEL : 'Dokumen penagihan - bukan surat izin penggunaan fasilitas', 9, $demo, $demo ? [155, 35, 35] : [80, 95, 116], 'center');
 
         $y = 678;
         $y = self::metaRow($pdf, $y, 'Nomor invoice', (string) $data['invoice_number']);
@@ -79,7 +80,7 @@ final class OfficialPdf
         $y -= 10;
         $pdf->wrappedText(48, $y, 499, 'Nominal pada invoice merupakan snapshot tarif resmi saat penerbitan. Perubahan tarif berikutnya tidak mengubah total tagihan ini. Status pembayaran final mengikuti transaksi yang telah diverifikasi oleh SIFORA.', 8, 12, false, [80, 95, 116]);
 
-        self::verification($pdf, $data, 'Invoice diterbitkan dari data pengajuan dan snapshot tarif SIFORA.');
+        self::verification($pdf, $data, $demo ? ProductionDemo::TRANSACTION_LABEL : 'Invoice diterbitkan dari data pengajuan dan snapshot tarif SIFORA.');
         self::footer($pdf, 'Invoice Eksternal');
 
         return $pdf->render();
@@ -379,8 +380,12 @@ final class OfficialPdf
         // Surat Izin diterbitkan oleh institusi/BAU, kop surat menggunakan kop dinas resmi kampus
         self::header($pdf, array_merge($data, ['organization_name' => null]));
 
+        $demo = $data['is_production_demo'] ?? false;
         $pdf->text(297.5, 725, 'SURAT IZIN PENGGUNAAN FASILITAS KAMPUS', 13.5, true, [20, 37, 63], 'center');
         $pdf->text(297.5, 708, strtoupper((string) $data['facility_name']), 10.5, true, [24, 52, 93], 'center');
+        if ($demo) {
+            $pdf->text(297.5, 691, ProductionDemo::LABEL, 12, true, [155, 35, 35], 'center');
+        }
 
         $y = 678;
         $y = self::metaRow($pdf, $y, 'Nomor', (string) $data['document_number']);
@@ -399,7 +404,7 @@ final class OfficialPdf
         $pdf->text(48, $y, 'Dengan hormat,', 9, false, [20, 37, 63]);
         $y -= 16;
         $lead = 'Berdasarkan permohonan penggunaan fasilitas yang telah diverifikasi dan disetujui secara berjenjang melalui sistem SIFORA, serta telah memenuhi seluruh ketentuan yang dipersyaratkan, dengan ini diberikan izin penggunaan fasilitas kampus dengan rincian berikut:';
-        $y = $pdf->wrappedText(48, $y, 499, $lead, 9, 13, false, [20, 37, 63]);
+        $y = $pdf->wrappedText(48, $y, 499, $demo ? 'Persetujuan ini tercatat dalam demonstrasi alur SIFORA. Dokumen ini tidak memberikan izin operasional penggunaan fasilitas kampus.' : $lead, 9, 13, false, [20, 37, 63]);
         $y -= 8;
 
         $pdf->fillRect(48, $y - 6, 499, 6, [242, 246, 252]);
@@ -424,15 +429,15 @@ final class OfficialPdf
             '4. Perubahan jadwal, perpanjangan waktu, atau kebutuhan fasilitas tambahan wajib dikoordinasikan dan disetujui pengelola fasilitas (BAU) sebelum pelaksanaan.',
             '5. Penyerahan kembali fasilitas setelah selesai kegiatan wajib dilakukan tepat waktu dalam kondisi bersih, rapi, dan berfungsi dengan baik kepada petugas BAU.',
         ];
-        foreach ($terms as $term) {
+        foreach ($demo ? [] : $terms as $term) {
             $y = $pdf->wrappedText(48, $y, 499, $term, 8, 11, false, [20, 37, 63]);
             $y -= 2;
         }
         $y -= 4;
-        $pdf->wrappedText(48, $y, 499, 'Demikian surat izin ini diterbitkan untuk dipergunakan sebagaimana mestinya. Atas perhatian dan kerja sama Saudara, kami sampaikan terima kasih.', 8.5, 12, false, [20, 37, 63]);
+        $pdf->wrappedText(48, $y, 499, $demo ? ProductionDemo::LABEL : 'Demikian surat izin ini diterbitkan untuk dipergunakan sebagaimana mestinya. Atas perhatian dan kerja sama Saudara, kami sampaikan terima kasih.', 8.5, 12, false, [20, 37, 63]);
 
         self::signature($pdf, $data);
-        self::verification($pdf, $data, 'Dokumen resmi SIFORA. Keabsahan mengikuti status verifikasi digital kampus.');
+        self::verification($pdf, $data, $demo ? ProductionDemo::LABEL : 'Dokumen resmi SIFORA. Keabsahan mengikuti status verifikasi digital kampus.');
         self::footer($pdf, 'Surat Izin Penggunaan Fasilitas');
 
         return $pdf->render();
@@ -491,7 +496,7 @@ final class OfficialPdf
     public static function header(PdfCanvas $pdf, array $data): void
     {
         if (! empty($data['environment_label'])) {
-            $pdf->text(297.5, 838, (string) $data['environment_label'], 7.5, true, [175, 34, 34], 'center');
+            $pdf->text(297.5, 831, (string) $data['environment_label'], 7.5, true, [175, 34, 34], 'center');
         }
         if (! empty($data['is_preview'])) {
             $pdf->text(120, 833, 'CONTOH - BUKAN DOKUMEN RESMI', 8, true, [175, 34, 34]);
@@ -672,16 +677,17 @@ final class OfficialPdf
     /** @param array<string, mixed> $data */
     private static function verification(PdfCanvas $pdf, array $data, string $note): void
     {
+        $demo = ! empty($data['is_production_demo']);
         $url = $data['verification_url'] ?? null;
         $pdf->fillRect(48, 48, 499, 44, [247, 249, 252]);
         if (is_string($url) && $url !== '') {
             $pdf->qr(56, 52, 36, $url);
-            $pdf->text(103, 78, 'VERIFIKASI DOKUMEN DIGITAL RESMI', 7.5, true, [24, 52, 93]);
+            $pdf->text(103, 78, $demo ? 'VERIFIKASI DOKUMEN DEMONSTRASI - BUKAN IZIN RESMI' : 'VERIFIKASI DOKUMEN DIGITAL RESMI', 7.5, true, $demo ? [155, 35, 35] : [24, 52, 93]);
             $pdf->wrappedText(103, 67, 430, $url, 6.5, 8.5, false, [68, 84, 110]);
             $pdf->text(103, 56, $note, 6.5, false, [80, 95, 116]);
         } else {
-            $pdf->text(60, 76, 'VERIFIKASI DOKUMEN DIGITAL', 7.5, true, [24, 52, 93]);
-            $pdf->wrappedText(60, 64, 475, 'URL/QR publik tidak dicetak karena domain HTTPS resmi belum dikonfigurasi.', 7, 9, false, [120, 53, 15]);
+            $pdf->text(60, 76, $demo ? 'CATATAN DEMONSTRASI - BUKAN DOKUMEN RESMI' : 'VERIFIKASI DOKUMEN DIGITAL', 7.5, true, $demo ? [155, 35, 35] : [24, 52, 93]);
+            $pdf->wrappedText(60, 64, 475, $demo ? 'Dokumen penagihan ini hanya untuk demonstrasi Midtrans Sandbox dan tidak berlaku sebagai tagihan resmi.' : 'URL/QR publik tidak dicetak karena domain HTTPS resmi belum dikonfigurasi.', 7, 9, false, [120, 53, 15]);
             $pdf->text(60, 53, $note, 6.5, false, [80, 95, 116]);
         }
     }
