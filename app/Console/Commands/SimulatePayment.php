@@ -3,19 +3,14 @@
 namespace App\Console\Commands;
 
 use App\Models\Booking;
-use App\Models\Payment;
-use App\Models\RentalInvoice;
-use App\Services\Booking\BookingWorkflowService;
-use App\Services\Booking\PermitService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 class SimulatePayment extends Command
 {
     protected $signature = 'booking:simulate-payment {code : Kode pengajuan booking (contoh: EXT-20261118-D5GIIE)}';
-    protected $description = 'Simulasikan pelunasan pembayaran booking eksternal di lokal tanpa gateway Midtrans';
+    protected $description = 'Rekonsiliasi status pembayaran eksternal dari server Midtrans';
 
-    public function handle(BookingWorkflowService $workflow, PermitService $permitService): int
+    public function handle(): int
     {
         $code = strtoupper(trim($this->argument('code')));
         $booking = Booking::with(['guestApplicant', 'invoices', 'payments'])->where('booking_code', $code)->first();
@@ -40,49 +35,8 @@ class SimulatePayment extends Command
             return self::SUCCESS;
         }
 
-        $invoice = $booking->invoices()->whereIn('status', ['issued'])->latest()->first();
+        $this->error('Pembayaran belum terverifikasi oleh server Midtrans. Status booking dan dokumen tidak diubah.');
 
-        DB::transaction(function () use ($booking, $payment, $invoice, $workflow, $permitService) {
-            if ($payment) {
-                $payment->update([
-                    'status' => 'paid',
-                    'transaction_id' => 'SIMULATED-' . time(),
-                    'payment_type' => 'bank_transfer_simulation',
-                    'paid_at' => now(),
-                ]);
-            }
-
-            if ($invoice) {
-                $invoice->update([
-                    'status' => 'paid',
-                    'paid_at' => now(),
-                ]);
-            }
-
-            $workflow->changeStatus($booking, 'approved', null, 'Pembayaran diverifikasi via simulasi lokal.');
-            $booking->update(['approved_at' => now()]);
-
-            $fresh = Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
-            $permit = $permitService->issueIfReady($fresh);
-
-            if ($permit && $payment) {
-                $notices = app(\App\Services\Booking\GuestPaymentNoticeService::class);
-                $notices->markPending($payment);
-                DB::afterCommit(function () use ($notices, $fresh): void {
-                    try {
-                        $notices->sendIfReady($fresh);
-                    } catch (\Throwable $exception) {
-                        report($exception);
-                    }
-                });
-            }
-        });
-
-        $this->info("Berhasil! Pembayaran untuk booking [{$code}] telah diset LUNAS (PAID).");
-        $this->info("- Status Booking: Disetujui (Approved)");
-        $this->info("- Surat Izin: Diterbitkan");
-        $this->info("- Email Konfirmasi Pembayaran: Dikirim ke Mailpit ({$booking->guestApplicant?->email})");
-
-        return self::SUCCESS;
+        return self::FAILURE;
     }
 }

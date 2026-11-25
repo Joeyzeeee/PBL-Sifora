@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
@@ -28,12 +29,24 @@ class AccountController extends Controller
         return view('admin.accounts.index', compact('users', 'search'));
     }
 
+    public function history(User $user)
+    {
+        abort_if($user->hasRole('external'), 403);
+
+        $logs = ActivityLog::query()->with('user')
+            ->where('subject_type', User::class)->where('subject_id', $user->id)
+            ->orderByDesc('created_at')->paginate(20);
+
+        return view('admin.accounts.history', compact('user', 'logs'));
+    }
+
     public function store(Request $request)
     {
+        $this->normalizeIdentity($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'login_id' => ['required', 'string', 'max:80', 'unique:users,login_id'],
-            'email' => ['nullable', 'email', 'max:255', 'unique:users,email'],
+            'login_id' => ['required', 'string', 'max:80', 'not_regex:/[\s@]/', 'unique:users,login_id', $this->uniqueIdentity('login_id')],
+            'email' => ['nullable', 'email', 'max:255', 'unique:users,email', $this->uniqueIdentity('email')],
             'phone' => ['nullable', 'string', 'max:30'],
             'role' => ['required', Rule::in(self::ROLES)],
             'password' => ['required', 'string', 'min:12', 'confirmed'],
@@ -59,10 +72,11 @@ class AccountController extends Controller
     public function update(Request $request, User $user)
     {
         abort_if($user->hasRole('external'), 403);
+        $this->normalizeIdentity($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'login_id' => ['required', 'string', 'max:80', Rule::unique('users', 'login_id')->ignore($user->id)],
-            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'login_id' => ['required', 'string', 'max:80', 'not_regex:/[\s@]/', Rule::unique('users', 'login_id')->ignore($user->id), $this->uniqueIdentity('login_id', $user)],
+            'email' => ['nullable', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id), $this->uniqueIdentity('email', $user)],
             'phone' => ['nullable', 'string', 'max:30'],
             'role' => ['required', Rule::in(self::ROLES)],
             'account_status' => ['required', Rule::in(['active', 'inactive'])],
@@ -94,6 +108,31 @@ class AccountController extends Controller
         });
 
         return redirect()->route('admin.accounts.index')->with('status', 'Akun diperbarui.');
+    }
+
+    private function normalizeIdentity(Request $request): void
+    {
+        $request->merge([
+            'login_id' => trim((string) $request->input('login_id', '')),
+            'email' => ($email = trim((string) $request->input('email', ''))) === '' ? null : Str::lower($email),
+        ]);
+    }
+
+    private function uniqueIdentity(string $field, ?User $except = null): \Closure
+    {
+        return function (string $attribute, mixed $value, \Closure $fail) use ($field, $except): void {
+            if (! is_string($value) || $value === '') {
+                return;
+            }
+
+            $query = User::query()->whereRaw("LOWER({$field}) = ?", [Str::lower($value)]);
+            if ($except) {
+                $query->whereKeyNot($except->id);
+            }
+            if ($query->exists()) {
+                $fail('Identitas ini sudah digunakan oleh akun lain.');
+            }
+        };
     }
 
     private function recordChange(Request $request, User $account, string $action, string $description): void

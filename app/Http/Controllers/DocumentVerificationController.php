@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\GeneratedDocument;
+use App\Services\Booking\GuestPermitAccess;
+use App\Services\Booking\PermitDocumentIdentity;
 use App\Services\Booking\PermitService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -45,20 +47,45 @@ class DocumentVerificationController extends Controller
                 'message' => 'Dokumen tidak valid atau tidak ditemukan.'
             ], 404);
         }
-        if ($document->booking->applicant_type === 'organization'
-            && ($document->booking->status !== 'approved'
-                || ! app(\App\Services\Booking\OrganizationApprovalService::class)->isComplete($document->booking))) {
+        $booking = $document->booking;
+        $kind = app(PermitDocumentIdentity::class)->classify($booking);
+        $expectedType = $kind === PermitDocumentIdentity::SIMULATION
+            ? 'Dokumen Uji SIFORA - Simulasi' : 'Surat Izin Peminjaman Sarana';
+        if ($kind === PermitDocumentIdentity::INVALID
+            || $document->document_type !== $expectedType
+            || ($kind === PermitDocumentIdentity::SIMULATION
+                && $document->document_number !== app(PermitDocumentIdentity::class)->numberFor($booking))
+            || ($kind === PermitDocumentIdentity::OPERATIONAL
+                && str_starts_with($document->document_number, PermitDocumentIdentity::TEST_NUMBER_PREFIX))) {
             if ($request->query('view') === 'html') {
                 return response()->view('public.verification-result', ['status' => 'invalid'], 409);
             }
-            return response()->json(['status' => 'invalid', 'message' => 'Persetujuan organisasi versi aktif belum lengkap.'], 409);
+            return response()->json(['status' => 'invalid', 'message' => 'Dokumen belum dapat diverifikasi.'], 409);
+        }
+        if ($document->revoked_at !== null) {
+            $payload = ['status' => 'revoked', 'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION];
+            return $request->query('view') === 'html'
+                ? response()->view('public.verification-result', $payload, 200)
+                : response()->json($payload, 200);
+        }
+        if (! app(PermitService::class)->verificationRequirementsMet($booking)
+            || ($booking->isGuestExternalRental()
+                && ! app(GuestPermitAccess::class)->documentFor($booking))) {
+            if ($request->query('view') === 'html') {
+                return response()->view('public.verification-result', ['status' => 'invalid'], 409);
+            }
+            return response()->json(['status' => 'invalid', 'message' => 'Persetujuan atau pembayaran belum lengkap.'], 409);
         }
 
         $payload = [
-            'status' => 'valid',
+            'status' => $kind === PermitDocumentIdentity::SIMULATION ? 'simulation' : 'valid',
+            'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION,
+            'message' => $kind === PermitDocumentIdentity::SIMULATION
+                ? 'Catatan pengujian terverifikasi. Bukan Surat Izin resmi.'
+                : 'Dokumen operasional terverifikasi.',
             'document_number' => $document->document_number,
             'document_type' => $document->document_type,
-            'is_revoked' => !is_null($document->revoked_at),
+            'is_revoked' => false,
             'valid_from' => $document->generated_at->toIso8601String(),
             'revoked_at' => $document->revoked_at?->toIso8601String(),
             'activity_info' => [
@@ -86,7 +113,17 @@ class DocumentVerificationController extends Controller
             abort(404, 'File Surat Izin tidak ditemukan.');
         }
 
+        $kind = app(PermitDocumentIdentity::class)->classify($document->booking);
+        abort_if($kind === PermitDocumentIdentity::INVALID, 404);
+        abort_unless(app(PermitDocumentIdentity::class)->matchesStoredFile(
+            $kind, $document->document_number, Storage::disk('local')->get($document->file_path),
+        ), 404);
+        if ($document->booking->isGuestExternalRental()) {
+            abort_unless(app(GuestPermitAccess::class)->documentFor($document->booking), 404);
+        }
+
         return response()->download(Storage::disk('local')->path($document->file_path),
-            'Surat-Izin-'.$document->booking->booking_code.'.pdf');
+            ($kind === PermitDocumentIdentity::SIMULATION ? 'Dokumen-Uji-SIFORA-' : 'Surat-Izin-')
+                .$document->booking->booking_code.'.pdf');
     }
 }

@@ -243,11 +243,16 @@ class OrganizationApprovalWorkflowTest extends TestCase
         config()->set('sifora.organization_wadir_ii_facility_codes', []);
         $this->assertTrue($this->workflow->isCanonical($booking->fresh()));
         foreach ($booking->approvals()->where('step_order', '<=', 5)->get() as $approval) {
+            if ($approval->role_name === OrganizationApprovalService::WADIR_III) {
+                $this->actingAs($wadir)->postJson(route('approval.process', $approval), ['status' => 'approved'])->assertForbidden();
+            }
             $this->actingAs($actors[$approval->role_name])->postJson(route('approval.process', $approval), ['status' => 'approved'])->assertOk();
         }
         $this->assertSame('under_review', $booking->fresh()->status);
         $this->assertNull(app(PermitService::class)->issueIfReady($booking));
         $last = $booking->approvals()->where('step_order', 6)->firstOrFail();
+        $this->actingAs($actors[OrganizationApprovalService::WADIR_III])
+            ->postJson(route('approval.process', $last), ['status' => 'approved'])->assertForbidden();
         $this->actingAs($wadir)->postJson(route('approval.process', $last), ['status' => 'approved'])->assertOk();
         $this->assertTrue($this->workflow->isComplete($booking->fresh()));
         $this->assertSame('approved', $booking->fresh()->status);
@@ -255,6 +260,28 @@ class OrganizationApprovalWorkflowTest extends TestCase
         $this->assertDatabaseCount('payments', 0);
         $this->assertDatabaseCount('rental_invoices', 0);
         $this->assertNotNull(app(PermitService::class)->issueIfReady($booking));
+    }
+
+    public function test_wadir_appointments_expire_or_revoke_without_cross_stage_authority(): void
+    {
+        config()->set('sifora.organization_wadir_ii_facility_codes', [$this->facility->code]);
+        $booking = $this->booking();
+        $wadiv = $this->user('leadership');
+        $wadir = $this->user('leadership');
+        $thirdPosition = $this->position($wadiv, 'wadir_iii');
+        $secondPosition = $this->position($wadir, 'wadir_ii');
+        $third = $booking->approvals()->where('role_name', OrganizationApprovalService::WADIR_III)->firstOrFail();
+        $second = $booking->approvals()->where('role_name', OrganizationApprovalService::WADIR_II)->firstOrFail();
+
+        $this->assertSame('wadir_iii', $this->workflow->actingPosition($third, $wadiv));
+        $this->assertSame('wadir_ii', $this->workflow->actingPosition($second, $wadir));
+        $this->assertNull($this->workflow->actingPosition($second, $wadiv));
+        $this->assertNull($this->workflow->actingPosition($third, $wadir));
+
+        $thirdPosition->update(['ends_on' => now()->subDay()]);
+        $this->assertNull($this->workflow->actingPosition($third, $wadiv));
+        $secondPosition->update(['revoked_at' => now(), 'revoked_by' => $this->admin->id]);
+        $this->assertNull($this->workflow->actingPosition($second, $wadir));
     }
 
     public function test_priced_facility_is_free_for_organization_after_all_approvals(): void

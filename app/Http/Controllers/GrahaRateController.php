@@ -75,7 +75,8 @@ class GrahaRateController extends Controller
                 'approved_at' => now(),
                 'note' => $decisionNote,
             ]);
-            if ($data['decision'] === 'approved' && $rate->effective_date->isPast()) {
+            if ($data['decision'] === 'approved' && $rate->effective_date->isPast()
+                && ! app(StagingDemoMode::class)->isSimulationRate($rate)) {
                 $facility->update(['rental_price' => $rate->daily_amount, 'requires_payment' => true]);
             }
             ActivityLog::create([

@@ -9,6 +9,7 @@ use App\Models\FacilityDailyRate;
 use App\Models\OrganizationPosition;
 use App\Models\User;
 use App\Services\Booking\OfficialDocumentDataFactory;
+use App\Services\Booking\MidtransSnapService;
 use App\Support\StagingDemoMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -261,6 +262,69 @@ class StagingPaymentDemoTest extends TestCase
         $pdfLabel = str_replace('—', "\x97", StagingDemoMode::LABEL); // WinAnsi em dash used by the PDF font.
         $this->assertStringContainsString($pdfLabel, Storage::disk('local')->get($invoice->pdf_path));
         $this->assertStringContainsString('app.sandbox.midtrans.com', (string) $invoice->payment->fresh()->redirect_url);
+        $this->assertSame('pending', $invoice->payment->fresh()->status);
+        $this->assertSame('issued', $invoice->fresh()->status);
+        Http::assertSent(function ($request) use ($booking, $invoice) {
+            $finish = $request['callbacks']['finish'] ?? null;
+
+            return $request->url() === 'https://app.sandbox.midtrans.com/snap/v1/transactions'
+                && $request->hasHeader('Authorization', 'Basic '.base64_encode('SB-Mid-server-testing-only:'))
+                && $request->hasHeader('X-Override-Notification', 'https://stage.example.test/midtrans/webhook')
+                && ! $request->hasHeader('X-Append-Notification')
+                && $request['transaction_details']['order_id'] === $invoice->payment->order_id
+                && $finish === 'https://stage.example.test/finish'
+                && ! str_contains($finish, $booking->id)
+                && ! str_contains($finish, 'penguji@example.test');
+        });
+
+        // A broken staging destination must stop a retry before another Snap request.
+        $invoice->payment->update(['redirect_url' => null]);
+        config(['services.midtrans.staging_override_url' => 'http://stage.example.test/midtrans/webhook']);
+        try {
+            app(MidtransSnapService::class)->initiate($invoice->payment->fresh());
+            $this->fail('Checkout menerima webhook override HTTP.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('allowlist', $exception->getMessage());
+        }
+        Http::assertSentCount(1);
+
+        config([
+            'services.midtrans.signature_secret_key' => 'new-format-signature-secret',
+            'services.midtrans.staging_override_enabled' => false,
+        ]);
+        try {
+            app(MidtransSnapService::class)->initiate($invoice->payment->fresh());
+            $this->fail('Checkout demo menerima konfigurasi tanpa override wajib.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('belum diizinkan', $exception->getMessage());
+        }
+        Http::assertSentCount(1);
+        $this->assertSame('pending', $invoice->payment->fresh()->status);
+
+        config([
+            'services.midtrans.staging_override_enabled' => true,
+            'services.midtrans.staging_override_url' => 'https://stage.example.test/midtrans/webhook',
+            'services.midtrans.finish_url' => 'http://stage.example.test/finish',
+        ]);
+        try {
+            app(MidtransSnapService::class)->initiate($invoice->payment->fresh());
+            $this->fail('Checkout menerima finish URL HTTP.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('allowlist', $exception->getMessage());
+        }
+        Http::assertSentCount(1);
+
+        config([
+            'services.midtrans.finish_url' => 'https://stage.example.test/finish',
+            'services.midtrans.signature_secret_key' => null,
+        ]);
+        try {
+            app(MidtransSnapService::class)->initiate($invoice->payment->fresh());
+            $this->fail('Checkout menerima staging tanpa Signature Secret Key.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Signature Secret Key', $exception->getMessage());
+        }
+        Http::assertSentCount(1);
     }
 
     public function test_demo_submission_rejects_rate_that_is_not_yet_effective(): void
@@ -329,6 +393,13 @@ class StagingPaymentDemoTest extends TestCase
             'services.midtrans.production' => false,
             'services.midtrans.server_key' => 'SB-Mid-server-testing-only',
             'services.midtrans.signature_secret_key' => 'SB-Mid-server-signature-testing-only',
+            'services.midtrans.staging_override_enabled' => true,
+            'services.midtrans.staging_override_url' => 'https://stage.example.test/midtrans/webhook',
+            'services.midtrans.staging_override_host' => 'stage.example.test',
+            'services.midtrans.staging_override_path' => '/midtrans/webhook',
+            'services.midtrans.finish_url' => 'https://stage.example.test/finish',
+            'services.midtrans.staging_finish_host' => 'stage.example.test',
+            'services.midtrans.staging_finish_path' => '/finish',
         ]);
     }
 
@@ -343,6 +414,7 @@ class StagingPaymentDemoTest extends TestCase
             'status' => Facility::STATUS_ACTIVE, 'allow_external' => true,
             'requires_payment' => true, 'rental_price' => 5000000,
             'opening_time' => '07:00', 'closing_time' => '22:00',
+            'maintenance_duration_minutes' => 60,
         ]);
         FacilityDailyRate::create([
             'facility_id' => $graha->id, 'daily_amount' => 5000000,

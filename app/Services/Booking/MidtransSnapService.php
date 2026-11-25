@@ -3,7 +3,9 @@
 namespace App\Services\Booking;
 
 use App\Models\Payment;
+use App\Services\Maintenance\MaintenanceSchedulingService;
 use App\Support\MidtransEnvironment;
+use App\Support\MidtransStagingUrls;
 use App\Support\StagingDemoMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -18,16 +20,21 @@ class MidtransSnapService
             throw new \RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
         }
         MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
+        if (app()->environment('staging')) {
+            MidtransEnvironment::signatureSecretKey();
+        }
 
         return DB::transaction(function () use ($payment, $serverKey): Payment {
             $payment = Payment::whereKey($payment->id)->lockForUpdate()->firstOrFail();
-            if ($payment->redirect_url || $payment->status !== 'pending') {
-                return $payment;
+            if ($payment->status !== 'pending') {
+                throw new \RuntimeException('Pembayaran ini sudah tidak menunggu checkout.');
             }
             $booking = $payment->booking->loadMissing('guestApplicant');
             if (app(StagingDemoMode::class)->isDemoBooking($booking)) {
                 app(StagingDemoMode::class)->assertSafe();
             }
+            $stagingDemo = app()->environment('staging') && app(StagingDemoMode::class)->isDemoBooking($booking);
+            $overrideUrl = $stagingDemo ? MidtransStagingUrls::notificationOverride() : null;
             if (! $booking->isGuestExternalRental()
                 || ! $booking->facility?->isGraha()
                 || ! $booking->facility?->allow_external) {
@@ -41,10 +48,22 @@ class MidtransSnapService
                 || (int) $invoice->total !== (int) $payment->amount) {
                 throw new \RuntimeException('Invoice belum sah atau telah kedaluwarsa.');
             }
-
+            if (! app(StagingDemoMode::class)->isDemoBooking($booking)
+                && app(StagingDemoMode::class)->isSimulationRate($invoice->rate)) {
+                throw new \RuntimeException('Tarif invoice tidak dapat digunakan untuk transaksi operasional.');
+            }
+            app(MaintenanceSchedulingService::class)->assertFacilityConfigured($booking->facility);
             $base = config('services.midtrans.production')
                 ? 'https://app.midtrans.com' : 'https://app.sandbox.midtrans.com';
-            $request = Http::timeout(15)->withBasicAuth($serverKey, '')->acceptJson();
+            if ($payment->redirect_url) {
+                $this->assertRedirectUrl($payment->redirect_url, $base);
+                return $payment;
+            }
+
+            $request = Http::timeout(15)->withoutRedirecting()->withBasicAuth($serverKey, '')->acceptJson();
+            if ($overrideUrl !== null) {
+                $request = $request->withHeaders(['X-Override-Notification' => $overrideUrl]);
+            }
             if ($bundle = config('services.midtrans.ca_bundle')) {
                 $path = preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $bundle) ? $bundle : base_path($bundle);
                 if (is_file($path) && is_readable($path)) {
@@ -67,13 +86,11 @@ class MidtransSnapService
                 ],
                 'expiry' => ['unit' => 'minute', 'duration' => max(1, (int) floor(now()->diffInMinutes($booking->payment_due_at)))],
             ]);
-            $response->throw();
-            $url = (string) $response->json('redirect_url');
-            $host = parse_url($url, PHP_URL_HOST);
-            if (! in_array($host, ['app.midtrans.com', 'app.sandbox.midtrans.com'], true)
-                || parse_url($url, PHP_URL_SCHEME) !== 'https') {
-                throw new \RuntimeException('URL pembayaran Midtrans tidak valid.');
+            if (! $response->successful()) {
+                throw new \RuntimeException('Midtrans menolak permintaan checkout.', $response->status());
             }
+            $url = (string) $response->json('redirect_url');
+            $this->assertRedirectUrl($url, $base);
             $payment->update([
                 'snap_token' => $response->json('token'),
                 'redirect_url' => $url,
@@ -81,6 +98,13 @@ class MidtransSnapService
 
             return $payment;
         });
+    }
+
+    private function assertRedirectUrl(string $url, string $base): void
+    {
+        if (! str_starts_with($url, $base.'/') || preg_match('/[[:cntrl:]\\\\]/', $url)) {
+            throw new \RuntimeException('URL pembayaran Midtrans tidak valid.');
+        }
     }
 
     public function syncPaymentStatus(Payment $payment): bool
@@ -102,6 +126,12 @@ class MidtransSnapService
 
     private function finishUrl(Payment $payment): string
     {
+        if (app()->environment('staging') && app(StagingDemoMode::class)->isDemoBooking($payment->booking)) {
+            // A generic public finish page contains no booking capability or personal data.
+            // Only the signed webhook or authenticated Get Status can settle payment.
+            return MidtransStagingUrls::finish();
+        }
+
         $invoice = $payment->invoice;
         if (! $invoice) {
             throw new \RuntimeException('Invoice pembayaran Midtrans tidak ditemukan.');

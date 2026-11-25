@@ -17,7 +17,7 @@ class PaymentWebhookController extends Controller
         } catch (\Throwable $exception) {
             report($exception);
 
-            return response()->json(['message' => 'Internal server error processing webhook: '.$exception->getMessage()], 500);
+            return response()->json(['message' => 'Internal server error processing webhook'], 500);
         }
     }
 }

@@ -49,6 +49,7 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'bau'])->name('admin.dashboard');
         Route::get('/akun', [AccountController::class, 'index'])->name('admin.accounts.index');
         Route::post('/akun', [AccountController::class, 'store'])->name('admin.accounts.store');
+        Route::get('/akun/{user}/riwayat', [AccountController::class, 'history'])->name('admin.accounts.history');
         Route::patch('/akun/{user}', [AccountController::class, 'update'])->name('admin.accounts.update');
         Route::get('/organisasi', [OrganizationController::class, 'index'])->name('admin.organizations.index');
         Route::post('/organisasi', [OrganizationController::class, 'store'])->name('admin.organizations.store');

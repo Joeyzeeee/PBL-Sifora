@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Booking;
 use App\Models\Facility;
+use App\Models\FacilityCategory;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\User;
@@ -94,6 +95,7 @@ class StudentDashboardTest extends AuthTestCase
 
         $facility = Facility::create([
             'id' => (string) Str::uuid(),
+            'facility_category_id' => FacilityCategory::firstOrCreate(['name' => 'Kategori Uji Dashboard Mahasiswa'])->id,
             'code' => 'AUDIT-01',
             'name' => 'Auditorium Utama',
             'capacity' => 500,

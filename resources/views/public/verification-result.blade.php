@@ -8,7 +8,20 @@
         <span>Kembali ke Beranda</span>
     </a>
 
-    @if($status === 'valid' && ! $is_revoked)
+    @if($status === 'simulation')
+        <div class="rounded-2xl bg-white border-2 border-rose-400 shadow-sm p-6 sm:p-8 space-y-6">
+            <div class="rounded-xl bg-rose-700 text-white px-5 py-4">
+                <h1 class="text-xl font-bold">Dokumen Simulasi Terverifikasi</h1>
+                <p class="mt-2 font-semibold">SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI</p>
+            </div>
+            <p class="text-sm text-rose-900">Dokumen ini merupakan hasil pengujian SIFORA dan bukan Surat Izin resmi. Token QR hanya memvalidasi keberadaan dan integritas catatan pengujian. Kegiatan atau peminjaman belum memperoleh izin operasional kampus dari dokumen ini.</p>
+            <dl class="divide-y divide-slate-100 text-xs">
+                <div class="py-2.5 grid grid-cols-3 gap-2"><dt class="font-semibold text-slate-500">Nomor uji</dt><dd class="col-span-2 font-mono font-bold">{{ $document_number }}</dd></div>
+                <div class="py-2.5 grid grid-cols-3 gap-2"><dt class="font-semibold text-slate-500">Jenis catatan</dt><dd class="col-span-2">{{ $document_type }}</dd></div>
+                <div class="py-2.5 grid grid-cols-3 gap-2"><dt class="font-semibold text-slate-500">Fasilitas uji</dt><dd class="col-span-2">{{ $activity_info['facility_name'] }}</dd></div>
+            </dl>
+        </div>
+    @elseif($status === 'valid')
         <div class="rounded-2xl bg-white border border-emerald-200 shadow-sm p-6 sm:p-8 space-y-6">
             <div class="flex items-center gap-4">
                 <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
@@ -58,10 +71,10 @@
                 <span>Bagian Administrasi Umum</span>
             </div>
         </div>
-    @elseif($status === 'valid' && $is_revoked)
+    @elseif($status === 'revoked')
         <div class="rounded-2xl bg-white border border-rose-200 shadow-sm p-6 sm:p-8 space-y-4">
-            <h1 class="text-lg font-bold text-rose-700">Surat Izin Telah Dicabut</h1>
-            <p class="text-sm text-slate-600">Dokumen ini terdaftar di SIFORA, tetapi sudah tidak berlaku. Hubungi Bagian Administrasi Umum untuk informasi lebih lanjut.</p>
+            <h1 class="text-lg font-bold text-rose-700">{{ $is_simulation ? 'Catatan Simulasi Tidak Berlaku' : 'Surat Izin Telah Dicabut' }}</h1>
+            <p class="text-sm text-slate-600">Catatan ini sudah tidak berlaku. Hubungi Bagian Administrasi Umum untuk informasi lebih lanjut.</p>
         </div>
     @else
         <div class="rounded-2xl bg-white border border-rose-200 shadow-sm p-6 sm:p-8 space-y-4">
@@ -70,7 +83,7 @@
                 <h1 class="text-lg font-bold">Dokumen Tidak Valid atau Belum Lengkap</h1>
             </div>
             <p class="text-xs text-slate-600 leading-relaxed">
-                Kode verifikasi yang Anda masukkan tidak cocok dengan dokumen resmi yang terdaftar, atau pengajuan belum memenuhi seluruh persetujuan wajib yang disyaratkan.
+                Kode verifikasi tidak cocok dengan catatan yang berlaku, atau pengajuan belum memenuhi seluruh persetujuan dan pembayaran yang disyaratkan.
             </p>
             <div class="pt-2">
                 <a href="{{ route('verifikasi') }}" class="inline-block px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200">

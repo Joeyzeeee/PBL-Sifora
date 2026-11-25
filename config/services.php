@@ -39,7 +39,16 @@ return [
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'signature_secret_key' => env('MIDTRANS_SIGNATURE_SECRET_KEY'),
         'production' => env('MIDTRANS_PRODUCTION', env('MIDTRANS_IS_PRODUCTION', false)),
+        'production_merchant_verified' => env('MIDTRANS_PRODUCTION_MERCHANT_VERIFIED', false),
         'ca_bundle' => env('MIDTRANS_CA_BUNDLE'),
         'finish_url' => env('MIDTRANS_FINISH_URL'),
+        // Legacy merchant only: opt in explicitly when its signature secret is the Server Key.
+        'legacy_server_key_signature' => filter_var(env('MIDTRANS_LEGACY_SERVER_KEY_SIGNATURE', false), FILTER_VALIDATE_BOOL),
+        'staging_override_enabled' => filter_var(env('MIDTRANS_STAGING_OVERRIDE_ENABLED', false), FILTER_VALIDATE_BOOL),
+        'staging_override_url' => env('MIDTRANS_STAGING_OVERRIDE_URL'),
+        'staging_override_host' => env('MIDTRANS_STAGING_OVERRIDE_HOST'),
+        'staging_override_path' => env('MIDTRANS_STAGING_OVERRIDE_PATH'),
+        'staging_finish_host' => env('MIDTRANS_STAGING_FINISH_HOST'),
+        'staging_finish_path' => env('MIDTRANS_STAGING_FINISH_PATH'),
     ],
 ];

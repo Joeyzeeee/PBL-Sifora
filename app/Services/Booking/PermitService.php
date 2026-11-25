@@ -8,6 +8,7 @@ use App\Models\GeneratedDocument;
 use App\Support\DocumentNumber;
 use App\Support\PublicDocumentUrl;
 use App\Support\SimplePdf;
+use App\Support\StagingDemoMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -17,20 +18,6 @@ class PermitService
     /** Peminjaman mahasiswa gratis; penyewaan eksternal memerlukan pembayaran terverifikasi. */
     public function issueIfReady(Booking $booking): ?GeneratedDocument
     {
-        if (app()->environment('production') && $booking->applicant_type === 'organization') {
-            $required = [
-                config('sifora.documents.officially_approved'),
-                config('sifora.documents.public_base_url'),
-                config('sifora.documents.signatory_name'),
-                config('sifora.documents.signatory_nip'),
-                config('sifora.documents.organization_application_recipient'),
-                PublicDocumentUrl::verification('configuration-check'),
-            ];
-            if (in_array(false, $required, true) || in_array(null, $required, true)
-                || in_array('', $required, true)) {
-                throw new \RuntimeException('Penerbitan Surat Izin belum diaktifkan: konfigurasi dokumen resmi kampus belum lengkap.');
-            }
-        }
         $path = null;
         try {
             return DB::transaction(function () use ($booking, &$path): ?GeneratedDocument {
@@ -52,8 +39,42 @@ class PermitService
                     return null;
                 }
 
+                if (! $this->officialConfigurationReady($booking)) {
+                    throw new \RuntimeException('Penerbitan Surat Izin belum diaktifkan: konfigurasi dokumen resmi kampus belum lengkap.');
+                }
+
+                $identity = app(PermitDocumentIdentity::class);
+                $kind = $identity->classify($booking);
+                if ($kind === PermitDocumentIdentity::INVALID
+                    || ($kind === PermitDocumentIdentity::SIMULATION && app()->environment('production'))) {
+                    throw new \RuntimeException('Identitas dokumen pengujian tidak konsisten atau tidak diizinkan.');
+                }
+
                 $existing = GeneratedDocument::where('booking_id', $booking->id)->first();
-                if ($existing) {
+                $expectedPath = "private/booking_documents/{$booking->id}/surat-izin.pdf";
+                if ($existing && $existing->file_path !== $expectedPath) {
+                    throw new \RuntimeException('Lokasi Surat Izin historis memerlukan pemeriksaan administratif.');
+                }
+                if ($existing && $kind === PermitDocumentIdentity::OPERATIONAL
+                    && (str_starts_with($existing->document_number, PermitDocumentIdentity::TEST_NUMBER_PREFIX)
+                        || $existing->document_type === 'Dokumen Uji SIFORA - Simulasi')) {
+                    throw new \RuntimeException('Catatan dokumen operasional bercampur dengan identitas simulasi.');
+                }
+                if ($existing && $kind === PermitDocumentIdentity::OPERATIONAL
+                    && Storage::disk('local')->exists($expectedPath)
+                    && str_contains(Storage::disk('local')->get($expectedPath), PermitDocumentIdentity::PDF_MARKER)) {
+                    throw new \RuntimeException('File simulasi tidak boleh dipulihkan sebagai Surat Izin operasional.');
+                }
+                if ($existing && Storage::disk('local')->exists($expectedPath)
+                    && $existing->document_type === ($kind === PermitDocumentIdentity::SIMULATION
+                        ? 'Dokumen Uji SIFORA - Simulasi' : 'Surat Izin Peminjaman Sarana')
+                    && $identity->matchesStoredFile(
+                        $kind,
+                        $existing->document_number,
+                        Storage::disk('local')->get($expectedPath),
+                    )) {
+                    $this->ensureDownloadRecord($booking, $existing, $expectedPath);
+
                     return $existing;
                 }
 
@@ -61,39 +82,47 @@ class PermitService
                 $approvedVersion = $booking->applicant_type === 'organization'
                     ? $booking->approvals->where('document_version', $booking->document_version)->sortBy('step_order')
                     : $booking->approvals;
-                $number = DocumentNumber::forBooking(config('sifora.documents.permit_number_format'), $booking);
+                $number = $kind === PermitDocumentIdentity::SIMULATION
+                    ? $identity->numberFor($booking)
+                    : ($existing?->document_number
+                        ?? DocumentNumber::forBooking(config('sifora.documents.permit_number_format'), $booking));
                 $verificationToken = Str::random(32);
                 $lastApprover = $approvedVersion->last()?->approver;
-                $issuedAt = now(config('app.timezone', 'Asia/Jakarta'));
+                $issuedAt = $existing?->generated_at ?? now(config('app.timezone', 'Asia/Jakarta'));
                 $pdf = SimplePdf::renderPermit(app(OfficialDocumentDataFactory::class)->permit(
                     $booking,
                     $number,
                     $issuedAt,
                     PublicDocumentUrl::verification($verificationToken),
+                    $kind,
                 ));
 
-                $path = "private/booking_documents/{$booking->id}/surat-izin.pdf";
+                $path = $expectedPath;
                 if (! Storage::disk('local')->put($path, $pdf)) {
                     throw new \RuntimeException('PDF Surat Izin gagal disimpan.');
                 }
 
-                $document = GeneratedDocument::create([
-                    'booking_id' => $booking->id,
-                    'document_number' => $number,
-                    'document_type' => 'Surat Izin Peminjaman Sarana',
-                    'file_path' => $path,
-                    'verification_token_hash' => hash('sha256', $verificationToken),
-                    'generated_by' => $lastApprover?->id,
-                    'generated_at' => $issuedAt,
-                ]);
-
-                BookingDocument::create([
-                    'booking_id' => $booking->id,
-                    'document_type' => 'surat_izin',
-                    'original_name' => 'Surat-Izin-'.$booking->booking_code.'.pdf',
-                    'file_path' => $path,
-                    'uploaded_by' => $lastApprover?->id,
-                ]);
+                if ($existing) {
+                    $existing->update([
+                        'document_number' => $number,
+                        'document_type' => $kind === PermitDocumentIdentity::SIMULATION
+                            ? 'Dokumen Uji SIFORA - Simulasi' : 'Surat Izin Peminjaman Sarana',
+                        'verification_token_hash' => hash('sha256', $verificationToken),
+                    ]);
+                    $document = $existing;
+                } else {
+                    $document = GeneratedDocument::create([
+                        'booking_id' => $booking->id,
+                        'document_number' => $number,
+                        'document_type' => $kind === PermitDocumentIdentity::SIMULATION
+                            ? 'Dokumen Uji SIFORA - Simulasi' : 'Surat Izin Peminjaman Sarana',
+                        'file_path' => $path,
+                        'verification_token_hash' => hash('sha256', $verificationToken),
+                        'generated_by' => $lastApprover?->id,
+                        'generated_at' => $issuedAt,
+                    ]);
+                }
+                $this->ensureDownloadRecord($booking, $document, $path);
 
                 return $document;
             });
@@ -102,6 +131,67 @@ class PermitService
                 Storage::disk('local')->delete($path);
             }
             throw $exception;
+        }
+    }
+
+    public function officialConfigurationReady(Booking $booking): bool
+    {
+        if (app()->environment('production')
+            && ((($booking->pricing_snapshot ?? [])['staging_demo'] ?? false) !== false
+                || (($booking->pricing_snapshot ?? [])['environment_label'] ?? null) !== null)) {
+            return false;
+        }
+        if (! app()->environment('production')) {
+            return true;
+        }
+
+        $required = [
+            config('sifora.documents.public_base_url'),
+            config('sifora.documents.signatory_title'),
+            config('sifora.documents.signatory_name'),
+            config('sifora.documents.signatory_nip'),
+            PublicDocumentUrl::verification('configuration-check'),
+        ];
+        if ($booking->applicant_type === 'organization') {
+            $required[] = config('sifora.documents.organization_application_recipient');
+        }
+
+        return config('sifora.documents.officially_approved') === true
+            && collect($required)->every(fn ($value) => is_string($value) && trim($value) !== '');
+    }
+
+    /** Read-only counterpart of the issuance gate for public token verification. */
+    public function verificationRequirementsMet(Booking $booking): bool
+    {
+        return $booking->status === 'approved'
+            && $booking->approvals()->exists()
+            && ($booking->applicant_type === 'organization'
+                ? app(OrganizationApprovalService::class)->isComplete($booking)
+                : ! $booking->approvals()->where('status', '!=', 'approved')->exists())
+            && $this->paymentRuleSatisfied($booking)
+            && $this->officialConfigurationReady($booking);
+    }
+
+    private function ensureDownloadRecord(Booking $booking, GeneratedDocument $generated, string $path): void
+    {
+        $document = BookingDocument::where('booking_id', $booking->id)
+            ->where('document_type', 'surat_izin')->first();
+        if ($document && $document->file_path !== $path) {
+            throw new \RuntimeException('Catatan Surat Izin historis memerlukan pemeriksaan administratif.');
+        }
+        if (! $document) {
+            BookingDocument::create([
+                'booking_id' => $booking->id,
+                'document_type' => 'surat_izin',
+                'original_name' => $generated->document_type === 'Dokumen Uji SIFORA - Simulasi'
+                    ? 'Dokumen-Uji-SIFORA-'.$booking->booking_code.'.pdf'
+                    : 'Surat-Izin-'.$booking->booking_code.'.pdf',
+                'file_path' => $path,
+                'uploaded_by' => $generated->generated_by,
+            ]);
+        } elseif ($generated->document_type === 'Dokumen Uji SIFORA - Simulasi'
+            && ! str_starts_with($document->original_name, 'Dokumen-Uji-SIFORA-')) {
+            $document->update(['original_name' => 'Dokumen-Uji-SIFORA-'.$booking->booking_code.'.pdf']);
         }
     }
 
@@ -119,6 +209,9 @@ class PermitService
                 ->with('payment')->first();
 
             return $invoice !== null && (float) $invoice->total > 0
+                && $invoice->rate !== null
+                && (app(StagingDemoMode::class)->isDemoBooking($booking)
+                    === app(StagingDemoMode::class)->isSimulationRate($invoice->rate))
                 && (int) $invoice->total === (int) $booking->price_amount
                 && (int) $invoice->payment->amount === (int) $invoice->total
                 && $invoice->payment->booking_id === $booking->id;

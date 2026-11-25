@@ -91,13 +91,19 @@ class GeneratedDocumentTest extends TestCase
     {
         $plainToken = Str::random(48);
         $bookingId = $this->createValidBooking();
+        DB::table('bookings')->where('id', $bookingId)->update(['status' => 'approved']);
+        DB::table('booking_approvals')->insert([
+            'id' => (string) Str::uuid(), 'booking_id' => $bookingId,
+            'step_order' => 1, 'role_name' => 'bau', 'step_name' => 'Persetujuan BAU',
+            'status' => 'approved', 'created_at' => now(), 'updated_at' => now(),
+        ]);
         $documentId = Str::uuid()->toString();
         
         DB::table('generated_documents')->insert([
             'id' => $documentId,
             'booking_id' => $bookingId,
             'document_number' => 'DOC-' . strtoupper(Str::random(5)),
-            'document_type' => 'surat_izin',
+            'document_type' => 'Surat Izin Peminjaman Sarana',
             'file_path' => 'documents/test-surat.pdf',
             'generated_at' => now(),
             'verification_token_hash' => hash('sha256', $plainToken),

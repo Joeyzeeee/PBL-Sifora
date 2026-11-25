@@ -9,6 +9,7 @@ use App\Models\BookingApproval;
 use App\Models\BookingDocument;
 use App\Models\BookingStatusHistory;
 use App\Models\Facility;
+use App\Models\FacilityCategory;
 use App\Models\FacilityBlock;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
@@ -45,8 +46,10 @@ class BookingApplicationTest extends BookingTestCase
         parent::setUp();
 
         // Buat Fasilitas Uji
+        $categoryId = FacilityCategory::firstOrCreate(['name' => 'Kategori Uji Peminjaman'])->id;
         $this->auditorium = Facility::create([
             'id' => (string) Str::uuid(),
+            'facility_category_id' => $categoryId,
             'code' => 'AUD-01',
             'name' => 'Auditorium Polinema',
             'capacity' => 500,
@@ -60,6 +63,7 @@ class BookingApplicationTest extends BookingTestCase
 
         $this->internalOnlyLab = Facility::create([
             'id' => (string) Str::uuid(),
+            'facility_category_id' => $categoryId,
             'code' => 'LAB-IT-01',
             'name' => 'Laboratorium Komputasi Awan',
             'capacity' => 40,

@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\BookingApproval;
 use App\Models\ExternalProfile;
 use App\Models\Facility;
+use App\Models\FacilityCategory;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\User;
@@ -28,6 +29,7 @@ class DashboardTest extends AuthTestCase
 
         $facility = Facility::create([
             'id' => (string) Str::uuid(),
+            'facility_category_id' => $this->categoryId(),
             'code' => 'AULA-PERTAMA',
             'name' => 'Aula Pertamina',
             'capacity' => 300,
@@ -98,6 +100,7 @@ class DashboardTest extends AuthTestCase
 
         $facility = Facility::create([
             'id' => (string) Str::uuid(),
+            'facility_category_id' => $this->categoryId(),
             'code' => 'LAB-ROBOTIK-01',
             'name' => 'Lab Robotika Terpadu',
             'capacity' => 40,
@@ -160,6 +163,7 @@ class DashboardTest extends AuthTestCase
 
         Facility::create([
             'id' => (string) Str::uuid(),
+            'facility_category_id' => $this->categoryId(),
             'code' => 'GRAHA-POLINEMA',
             'name' => 'Graha Polinema',
             'capacity' => 4000,
@@ -217,6 +221,7 @@ class DashboardTest extends AuthTestCase
 
         $facility = Facility::create([
             'id' => (string) Str::uuid(),
+            'facility_category_id' => $this->categoryId(),
             'code' => 'AULA-KOMERSIAL',
             'name' => 'Aula Komersial Graha',
             'capacity' => 500,
@@ -245,5 +250,10 @@ class DashboardTest extends AuthTestCase
         $response->assertSee('SEWA-MITRA-01');
         $response->assertSee('Pameran Karir & Industri');
         $response->assertSee('Aula Komersial Graha');
+    }
+
+    private function categoryId(): string
+    {
+        return FacilityCategory::firstOrCreate(['name' => 'Kategori Uji Dashboard'])->id;
     }
 }

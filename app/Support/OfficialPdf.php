@@ -370,6 +370,10 @@ final class OfficialPdf
      */
     public static function permit(array $data): string
     {
+        if (($data['is_simulation'] ?? false) === true) {
+            return self::simulationPermit($data);
+        }
+
         $pdf = new PdfCanvas($data['logo_path'] ?? null);
         $pdf->newPage();
         // Surat Izin diterbitkan oleh institusi/BAU, kop surat menggunakan kop dinas resmi kampus
@@ -430,6 +434,55 @@ final class OfficialPdf
         self::signature($pdf, $data);
         self::verification($pdf, $data, 'Dokumen resmi SIFORA. Keabsahan mengikuti status verifikasi digital kampus.');
         self::footer($pdf, 'Surat Izin Penggunaan Fasilitas');
+
+        return $pdf->render();
+    }
+
+    /** A deliberately separate, single-page record of a staging test. */
+    private static function simulationPermit(array $data): string
+    {
+        $pdf = new PdfCanvas(null);
+        $pdf->newPage();
+        $pdf->fillRect(0, 760, 595, 82, [126, 24, 24]);
+        $pdf->text(297.5, 807, 'DOKUMEN UJI SIFORA - SIMULASI', 17, true, [255, 255, 255], 'center');
+        $pdf->text(297.5, 782, 'SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI', 11, true, [255, 255, 255], 'center');
+        $pdf->text(297.5, 739, 'CATATAN PENGUJIAN SISTEM', 11, true, [126, 24, 24], 'center');
+        $pdf->wrappedText(48, 717, 499,
+            'Dokumen ini hanya merekam alur pengujian SIFORA. Dokumen ini tidak memberikan izin penggunaan fasilitas kampus dan tidak memuat pengesahan pejabat.',
+            9, 13, false, [80, 35, 35]);
+
+        $y = 657;
+        $y = self::metaRow($pdf, $y, 'Nomor uji', (string) $data['document_number']);
+        $y = self::metaRow($pdf, $y, 'Waktu catatan', (string) $data['issued_at']);
+        $y -= 12;
+        $y = self::detailRow($pdf, $y, 'Pemohon uji', (string) $data['applicant_name']);
+        $y = self::detailRow($pdf, $y, 'Kegiatan uji', (string) $data['event_name']);
+        $y = self::detailRow($pdf, $y, 'Fasilitas uji', (string) $data['facility_name']);
+        $y = self::detailRow($pdf, $y, 'Jadwal uji', (string) $data['schedule']);
+        $y = self::detailRow($pdf, $y, 'Kode pengajuan', (string) $data['booking_code']);
+
+        $pdf->fillRect(48, 192, 499, 66, [254, 235, 235]);
+        $pdf->text(297.5, 231, 'BUKAN SURAT IZIN OPERASIONAL', 11, true, [126, 24, 24], 'center');
+        $pdf->wrappedText(64, 213, 467,
+            'Persetujuan dan pembayaran Sandbox dalam pengujian tidak menggantikan pengesahan resmi kampus.',
+            8, 11, false, [80, 35, 35], 'center');
+
+        $url = $data['verification_url'] ?? null;
+        $pdf->fillRect(48, 76, 499, 91, [247, 249, 252]);
+        if (is_string($url) && $url !== '') {
+            $pdf->qr(58, 93, 56, $url);
+            $pdf->text(126, 145, 'VERIFIKASI CATATAN UJI - BUKAN IZIN RESMI', 8, true, [126, 24, 24]);
+            $pdf->wrappedText(126, 132, 410, $url, 6.5, 9, false, [68, 84, 110]);
+            $pdf->wrappedText(126, 102, 410,
+                'QR hanya memeriksa keberadaan dan integritas catatan simulasi di SIFORA.',
+                7, 10, false, [80, 35, 35]);
+        } else {
+            $pdf->text(64, 142, 'VERIFIKASI CATATAN UJI - BUKAN IZIN RESMI', 8, true, [126, 24, 24]);
+            $pdf->wrappedText(64, 124, 465,
+                'QR publik tidak tersedia. Dokumen ini tetap hanya catatan simulasi dan bukan Surat Izin resmi.',
+                8, 11, false, [80, 35, 35]);
+        }
+        $pdf->text(297.5, 39, 'SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI', 9, true, [126, 24, 24], 'center');
 
         return $pdf->render();
     }

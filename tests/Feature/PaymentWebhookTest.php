@@ -99,6 +99,7 @@ class PaymentWebhookTest extends TestCase
             'order_id' => $orderId,
             'status_code' => $statusCode,
             'gross_amount' => $grossAmount,
+            'currency' => 'IDR',
             'signature_key' => $signatureKey,
             'transaction_status' => 'settlement',
             'transaction_id' => 'TRX-MIDTRANS-123',

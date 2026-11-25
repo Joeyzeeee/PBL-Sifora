@@ -41,7 +41,7 @@ final class OfficialDocumentDataFactory
             'payment_status' => $paymentStatus,
             'payment_status_label' => match ($paymentStatus) {
                 'paid' => 'LUNAS TERVERIFIKASI',
-                'paid_late' => 'DIBAYAR SETELAH TENGGAT',
+                'paid_late' => 'PEMBAYARAN PERLU REKONSILIASI',
                 'cancelled', 'expired' => 'DIBATALKAN',
                 default => 'MENUNGGU PEMBAYARAN',
             },
@@ -205,8 +205,11 @@ final class OfficialDocumentDataFactory
     }
 
     /** @return array<string, mixed> */
-    public function permit(Booking $booking, string $number, CarbonInterface $issuedAt, ?string $verificationUrl): array
+    public function permit(Booking $booking, string $number, CarbonInterface $issuedAt, ?string $verificationUrl, string $kind = PermitDocumentIdentity::OPERATIONAL): array
     {
+        if ($kind !== app(PermitDocumentIdentity::class)->classify($booking)) {
+            throw new \RuntimeException('Identitas dokumen tidak sesuai dengan data pengajuan dan tarif.');
+        }
         $booking->loadMissing(['user.externalProfile', 'guestApplicant', 'facility', 'organization', 'sessions']);
         $timezone = config('app.timezone', 'Asia/Jakarta');
         $issuedAt = $issuedAt->copy()->timezone($timezone);
@@ -214,6 +217,7 @@ final class OfficialDocumentDataFactory
         $attachment = $booking->sessions->count() > 1 ? '1 (satu) Berkas Lampiran Jadwal' : '-';
 
         return array_merge($this->identity(), [
+            'is_simulation' => $kind === PermitDocumentIdentity::SIMULATION,
             'environment_label' => $this->environmentLabel($booking),
             'document_number' => $number,
             'issued_at' => $this->indonesianDate($issuedAt, 'd F Y, H.i').' WIB',

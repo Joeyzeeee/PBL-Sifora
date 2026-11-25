@@ -8,10 +8,12 @@ use App\Models\BookingApproval;
 use App\Models\FacilityDailyRate;
 use App\Models\Payment;
 use App\Models\RentalInvoice;
+use App\Services\Maintenance\MaintenanceSchedulingService;
 use App\Support\SimplePdf;
 use App\Support\StagingDemoMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -34,18 +36,27 @@ class GrahaInvoiceService
             || $approval->role_name !== 'leadership' || $approval->status !== 'approved') {
             throw ValidationException::withMessages(['invoice' => 'Pengajuan belum memenuhi syarat penerbitan invoice Graha.']);
         }
+        app(MaintenanceSchedulingService::class)->assertFacilityConfigured($booking->facility);
 
         $today = CarbonImmutable::now(config('app.timezone'))->toDateString();
         $demo = app(StagingDemoMode::class);
         if ($demo->isDemoBooking($booking)) {
             $demo->assertSafe();
         }
+        $demoBooking = $demo->isDemoBooking($booking);
         $rate = FacilityDailyRate::where('facility_id', $booking->facility_id)
-            ->where('status', 'approved')->whereDate('effective_date', '<=', $today)
-            ->when($demo->isDemoBooking($booking), fn ($query) => $query
-                ->where('note', 'like', '%'.StagingDemoMode::LABEL.'%'))
-            ->orderByDesc('effective_date')->orderByDesc('approved_at')->first();
+            ->where('status', 'approved')->whereNotNull('approved_by')->whereNotNull('approved_at')
+            ->whereDate('effective_date', '<=', $today)
+            ->when($demoBooking,
+                fn ($query) => $query->where('note', 'like', '%'.StagingDemoMode::LABEL.'%'),
+                fn ($query) => $query->where(fn ($q) => $q->whereNull('note')
+                    ->orWhere('note', 'not like', '%'.StagingDemoMode::LABEL.'%')))
+            ->orderByDesc('effective_date')->orderByDesc('approved_at')->orderByDesc('id')->first();
         if (! $rate || (float) $rate->daily_amount <= 0) {
+            Log::warning('Invoice Graha ditahan: tarif yang memenuhi syarat tidak tersedia.', [
+                'booking_id' => $booking->id, 'facility_id' => $booking->facility_id,
+                'demo_booking' => $demoBooking,
+            ]);
             throw ValidationException::withMessages(['invoice' => 'Tarif harian resmi Graha belum tersedia. BAU perlu mengajukan tarif untuk disahkan Wadir II.']);
         }
 

@@ -10,8 +10,8 @@ class LandingPageTest extends CatalogTestCase
     {
         $this->get('/')
             ->assertOk()
-            ->assertSee('Lihat fasilitas')
-            ->assertSee('Masuk');
+            ->assertSee('Lihat Fasilitas')
+            ->assertSee('Masuk Internal');
     }
 
     public function test_landing_shows_active_facilities_only(): void
@@ -35,8 +35,8 @@ class LandingPageTest extends CatalogTestCase
     public function test_landing_has_login_and_external_registration_calls_to_action(): void
     {
         $this->get('/')
-            ->assertSee('Masuk (NIM / NIP)')
-            ->assertSee('Daftar sebagai pihak eksternal');
+            ->assertSee('Masuk Internal')
+            ->assertSee('Pinjam sebagai Tamu');
     }
 
     public function test_private_data_is_not_exposed_on_public_pages(): void

@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Maintenance\MaintenanceVerificationService;
 use Database\Seeders\MaintenanceDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -47,6 +48,10 @@ class MaintenanceDemoSeederTest extends TestCase
 
     public function test_demo_seeder_rotates_staff_links_bookings_and_reports_and_is_idempotent(): void
     {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('MaintenanceDemoSeeder sengaja hanya tersedia pada SQLite testing.');
+        }
+
         $usersBefore = User::count();
         $facilitiesBefore = Facility::count();
 
@@ -108,6 +113,10 @@ class MaintenanceDemoSeederTest extends TestCase
 
     public function test_demo_seeder_stops_when_rotation_facilities_are_insufficient(): void
     {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('Fixture rotasi MaintenanceDemoSeeder hanya berlaku pada SQLite testing.');
+        }
+
         Facility::where('code', 'DEMO-FAC-02')->delete();
 
         $this->expectException(\RuntimeException::class);

@@ -9,6 +9,7 @@ class FacilityDetailTest extends CatalogTestCase
     public function test_detail_page_shows_public_facility_information(): void
     {
         $facility = Facility::factory()->external()->paid(2500000)->create([
+            'code' => config('sifora.graha_facility_code'),
             'name' => 'Graha Uji', 'location' => 'Jl. Uji 1', 'terms' => 'Dilarang merokok di dalam gedung.',
         ]);
 
@@ -18,7 +19,7 @@ class FacilityDetailTest extends CatalogTestCase
             ->assertSee('Jl. Uji 1')
             ->assertSee('Dilarang merokok di dalam gedung.')
             ->assertSee('Rp 2.500.000')
-            ->assertSee('Terbuka untuk eksternal');
+            ->assertSee('Peminjaman eksternal tanpa akun');
     }
 
     public function test_inactive_or_unknown_facility_returns_404(): void

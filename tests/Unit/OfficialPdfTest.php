@@ -8,6 +8,36 @@ use Tests\TestCase;
 
 class OfficialPdfTest extends TestCase
 {
+    public function test_simulation_permit_has_distinct_single_page_identity_without_official_claims(): void
+    {
+        $pdf = SimplePdf::renderPermit([
+            'is_simulation' => true,
+            'logo_path' => resource_path('pdf/logo-polinema.png'),
+            'document_number' => 'UJI-SIFORA/EXT-TEST-001',
+            'issued_at' => '23 November 2026, 10.00 WIB',
+            'applicant_name' => 'Pemohon Sintetis',
+            'event_name' => 'Kegiatan Sintetis',
+            'facility_name' => 'Graha Uji',
+            'schedule' => '01 Desember 2026',
+            'booking_code' => 'EXT-TEST-001',
+            'signatory_name' => 'Nama Pejabat Nyata',
+            'signatory_nip' => 'NIP-PRIVATE-XYZ',
+            'verification_url' => 'https://stage.example.test/dokumen/verifikasi/TESTTOKEN123456789012345678901234',
+        ]);
+
+        $this->assertStringContainsString('DOKUMEN UJI SIFORA - SIMULASI', $pdf);
+        $this->assertStringContainsString('SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI', $pdf);
+        $this->assertStringContainsString('VERIFIKASI CATATAN UJI - BUKAN IZIN RESMI', $pdf);
+        $this->assertStringContainsString('QR hanya memeriksa keberadaan dan integritas catatan simulasi', $pdf);
+        $this->assertStringContainsString('/Count 1', $pdf);
+        $this->assertStringNotContainsString('/Im1', $pdf);
+        foreach (['SURAT IZIN PENGGUNAAN FASILITAS KAMPUS', 'Dokumen resmi SIFORA',
+            'VERIFIKASI DOKUMEN DIGITAL RESMI', 'Nama Pejabat Nyata', 'NIP-PRIVATE-XYZ',
+            'diberikan izin penggunaan', 'KEMENTERIAN PENDIDIKAN'] as $claim) {
+            $this->assertStringNotContainsString($claim, $pdf);
+        }
+    }
+
     public function test_invoice_is_a4_uses_logo_snapshot_amounts_and_verified_status(): void
     {
         $pdf = SimplePdf::renderInvoice([
