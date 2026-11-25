@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Booking;
 use App\Models\Facility;
 use App\Models\FacilityCategory;
+use App\Models\GuestApplicant;
 use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\User;
@@ -221,7 +223,53 @@ class P11RefinementRegressionTest extends TestCase
         $this->assertStringNotContainsString('<p class="rounded-lg bg-amber-100 p-3 font-semibold text-amber-950">', $dashHtml);
         $this->assertStringContainsString('Mode Demonstrasi', $dashHtml);
 
-        $this->get(route('guest.booking.create'))
+        $guestBookingHtml = $this->get(route('guest.booking.create'))->assertOk()->getContent();
+        $this->assertStringNotContainsString('Pengajuan pada mode ini hanya untuk demonstrasi Midtrans Sandbox', $guestBookingHtml);
+        $this->assertStringNotContainsString(ProductionDemo::TRANSACTION_LABEL, Str::before($guestBookingHtml, '<footer'));
+        $this->assertStringContainsString('Mode Demonstrasi · Midtrans Sandbox · Tanpa Transaksi Nyata', $guestBookingHtml);
+
+        $category = FacilityCategory::create(['name' => 'Gedung Demo', 'slug' => 'gedung-demo']);
+        $graha = Facility::create([
+            'facility_category_id' => $category->id,
+            'code' => 'GRH-01',
+            'name' => 'Graha Polinema',
+            'capacity' => 2000,
+            'opening_time' => '07:00',
+            'closing_time' => '21:00',
+            'status' => Facility::STATUS_ACTIVE,
+            'allow_external' => true,
+            'requires_payment' => true,
+            'rental_price' => 15000000,
+        ]);
+        $booking = Booking::create([
+            'booking_code' => 'DEMO-EXT-P119-001',
+            'applicant_type' => 'external',
+            'facility_id' => $graha->id,
+            'event_name' => 'Uji Pembayaran Demo',
+            'purpose' => 'Verifikasi banner sebelum pembayaran',
+            'participant_count' => 100,
+            'start_at' => now()->addDays(10)->setTime(8, 0),
+            'end_at' => now()->addDays(10)->setTime(12, 0),
+            'status' => 'awaiting_payment',
+            'submitted_at' => now(),
+            'pricing_snapshot' => ['production_demo' => true],
+        ]);
+        $token = Str::random(48);
+        GuestApplicant::create([
+            'booking_id' => $booking->id,
+            'submission_key' => (string) Str::uuid(),
+            'name' => 'PIC Demo',
+            'email' => 'pic.demo@example.test',
+            'phone' => '081234567890',
+            'identity_type' => 'ktp',
+            'identity_number' => '3573010101010009',
+            'institution_name' => 'PT Demo',
+            'tracking_token_hash' => hash('sha256', $token),
+            'tracking_expires_at' => now()->addDays(7),
+            'email_verified_at' => now(),
+        ]);
+
+        $this->get(route('guest.track', $token))
             ->assertOk()
             ->assertSee(ProductionDemo::TRANSACTION_LABEL);
     }
