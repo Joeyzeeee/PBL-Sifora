@@ -37,6 +37,36 @@
         </div>
     @endif
 
+    @isset($grahaCode)
+        <div class="rounded-2xl border {{ $configuredGraha && $configuredGraha->status === 'available' && $configuredGraha->allow_external ? 'border-emerald-200 bg-emerald-50/70 text-emerald-950' : 'border-amber-200 bg-amber-50/80 text-amber-950' }} px-4 py-3.5 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-2.5 min-w-0">
+                <span class="material-symbols-outlined text-[20px] shrink-0 mt-0.5 {{ $configuredGraha && $configuredGraha->status === 'available' && $configuredGraha->allow_external ? 'text-emerald-600' : 'text-amber-600' }}">domain</span>
+                <div class="min-w-0 space-y-0.5">
+                    <p class="font-bold">
+                        Konfigurasi Gedung Graha Eksternal: <code class="font-mono rounded bg-white/80 px-1.5 py-0.5 text-xs border border-black/10">{{ $grahaCode }}</code>
+                    </p>
+                    @if($configuredGraha && $configuredGraha->status === 'available' && $configuredGraha->allow_external)
+                        <p class="text-xs opacity-90">Terhubung ke <strong>{{ $configuredGraha->name }}</strong>. Pemohon eksternal dapat mengajukan peminjaman Graha.</p>
+                    @elseif($configuredGraha)
+                        <p class="text-xs opacity-90">Fasilitas <strong>{{ $configuredGraha->name }}</strong> cocok dengan kode Graha, tetapi statusnya <strong>{{ $statusLabels[$configuredGraha->status] ?? $configuredGraha->status }}</strong> @if(!$configuredGraha->allow_external) dan peminjam eksternal belum diaktifkan @endif.</p>
+                    @else
+                        <p class="text-xs opacity-90">Belum ada fasilitas berkode <code>{{ $grahaCode }}</code>. Formulir peminjaman eksternal tidak dapat menemukan gedung Graha sampai kode fasilitas disamakan dengan <code>SIFORA_GRAHA_FACILITY_CODE</code>.</p>
+                    @endif
+                    @if(($mismatchedExternalFacilities ?? collect())->isNotEmpty())
+                        <p class="text-xs font-semibold text-amber-900">
+                            Perhatian kode tidak cocok: {{ $mismatchedExternalFacilities->map(fn ($f) => "{$f->name} ({$f->code})")->join(', ') }} mengizinkan eksternal tetapi tidak memakai kode Graha aktif ({{ $grahaCode }}).
+                        </p>
+                    @endif
+                </div>
+            </div>
+            @if($configuredGraha && !$editFacility)
+                <a href="{{ route('admin.fasilitas', ['edit' => $configuredGraha->code]) }}" class="inline-flex h-9 items-center justify-center rounded-xl border border-current/20 bg-white/90 px-3 text-xs font-semibold hover:bg-white shrink-0">
+                    Kelola Graha
+                </a>
+            @endif
+        </div>
+    @endisset
+
     @unless($editFacility)
     <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div class="rounded-xl bg-surface-container-lowest p-4 shadow-sm"><p class="text-xs font-semibold uppercase text-outline">Total Fasilitas</p><p class="mt-2 text-3xl font-bold">{{ $total }}</p></div>
@@ -218,7 +248,7 @@
                                                 @else
                                                     <span class="text-[10px] text-secondary font-bold">Foto Utama</span>
                                                 @endif
-                                                <form method="POST" action="{{ route('admin.fasilitas.images.destroy', [$editFacility, $image]) }}" onsubmit="return confirm('Hapus foto fasilitas ini?')">
+                                                <form method="POST" action="{{ route('admin.fasilitas.images.destroy', [$editFacility, $image]) }}" data-confirm="Hapus foto fasilitas ini?" data-confirm-title="Hapus Foto Fasilitas" data-confirm-variant="danger" data-confirm-ok="Ya, Hapus">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button type="submit" title="Hapus foto" class="text-rose-600 hover:text-rose-800 p-0.5">
@@ -257,7 +287,7 @@
                                                         <span class="font-medium text-on-surface">{{ $block->reason }}</span>
                                                         <span class="block text-[11px] text-on-surface-variant">{{ $block->start_at->format('d M Y H:i') }} – {{ $block->end_at->format('H:i') }}</span>
                                                     </div>
-                                                    <form action="{{ route('admin.fasilitas.blocks.release', [$editFacility, $block]) }}" method="POST">
+                                                    <form action="{{ route('admin.fasilitas.blocks.release', [$editFacility, $block]) }}" method="POST" data-confirm="Lepas blokir jadwal manual ini?" data-confirm-title="Lepas Blokir Jadwal" data-confirm-variant="danger" data-confirm-ok="Ya, Lepas">
                                                         @csrf
                                                         <button type="submit" class="rounded-lg bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100">Lepas</button>
                                                     </form>
@@ -279,7 +309,7 @@
                 <div class="mt-6 border-t border-outline-variant/50 pt-5">
                     <h3 class="font-bold text-red-800">Hapus fasilitas</h3>
                     <p class="mt-1 text-sm text-on-surface-variant">Hanya fasilitas tanpa riwayat pengajuan, tarif resmi, piket, tugas maintenance, blokir, atau alur approval yang dapat dihapus. Jika sudah dipakai, pilih status Nonaktif pada form di atas.</p>
-                    <form action="{{ route('admin.fasilitas.destroy', $editFacility) }}" method="POST" class="mt-3" onsubmit="return confirm('Hapus fasilitas ini? Tindakan ini tidak dapat dibatalkan.')">@csrf @method('DELETE')<button type="submit" class="rounded-xl border border-red-300 px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-50">Hapus fasilitas ini</button></form>
+                    <form action="{{ route('admin.fasilitas.destroy', $editFacility) }}" method="POST" class="mt-3" data-confirm="Hapus fasilitas ini? Tindakan ini tidak dapat dibatalkan." data-confirm-title="Hapus Fasilitas" data-confirm-variant="danger" data-confirm-ok="Ya, Hapus">@csrf @method('DELETE')<button type="submit" class="rounded-xl border border-red-300 px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-50">Hapus fasilitas ini</button></form>
                 </div>
             @endif
         </section>
@@ -306,14 +336,14 @@
                 @foreach($facilities as $facility)
                     <article class="overflow-hidden rounded-xl bg-surface-container-lowest shadow-sm">
                         @if($facility->primaryImageUrl())<img src="{{ $facility->primaryImageUrl() }}" alt="{{ $facility->name }}" class="h-40 w-full object-cover">@else<div class="flex h-40 items-center justify-center bg-surface-container text-outline"><span class="material-symbols-outlined text-5xl">apartment</span></div>@endif
-                        <div class="space-y-2 p-4"><span class="rounded-md px-2 py-1 text-xs font-semibold {{ $statusColors[$facility->status] ?? 'bg-slate-100' }}">{{ $statusLabels[$facility->status] ?? $facility->status }}</span><h3 class="text-lg font-bold">{{ $facility->name }}</h3><p class="text-sm text-on-surface-variant">{{ $facility->code }} · {{ $facility->category?->name ?? 'Tanpa kategori' }}</p><p class="text-sm">{{ $facility->location ?: 'Lokasi belum diisi' }} · {{ number_format($facility->capacity, 0, ',', '.') }} orang</p><p class="text-sm">{{ $facility->priceLabel() }}</p>@include('sifora.partials.facility-actions')</div>
+                        <div class="space-y-2 p-4"><div class="flex flex-wrap items-center gap-1.5"><span class="rounded-md px-2 py-1 text-xs font-semibold {{ $statusColors[$facility->status] ?? 'bg-slate-100' }}">{{ $statusLabels[$facility->status] ?? $facility->status }}</span>@if($facility->isGraha())<span class="rounded-md bg-secondary/10 px-2 py-1 text-xs font-semibold text-secondary">Graha Eksternal</span>@elseif($facility->allow_external)<span class="rounded-md bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Kode Non-Graha</span>@endif</div><h3 class="text-lg font-bold">{{ $facility->name }}</h3><p class="text-sm text-on-surface-variant">{{ $facility->code }} · {{ $facility->category?->name ?? 'Tanpa kategori' }}</p><p class="text-sm">{{ $facility->location ?: 'Lokasi belum diisi' }} · {{ number_format($facility->capacity, 0, ',', '.') }} orang</p><p class="text-sm">{{ $facility->priceLabel() }}</p>@include('sifora.partials.facility-actions')</div>
                     </article>
                 @endforeach
             </div>
         @else
             <div class="overflow-x-auto rounded-xl bg-surface-container-lowest shadow-sm"><table class="w-full min-w-[850px] text-left text-sm"><thead class="bg-surface-container-low text-xs uppercase text-on-surface-variant"><tr><th class="p-4">Fasilitas</th><th class="p-4">Kategori / Lokasi</th><th class="p-4">Kapasitas / Tarif</th><th class="p-4">Status</th><th class="p-4">Blokir Aktif</th><th class="p-4">Aksi</th></tr></thead><tbody class="divide-y divide-outline-variant/40">
                 @foreach($facilities as $facility)
-                    <tr><td class="p-4"><div class="flex items-center gap-3">@if($facility->primaryImageUrl())<img src="{{ $facility->primaryImageUrl() }}" alt="" class="h-12 w-16 rounded-lg object-cover">@else<span class="material-symbols-outlined rounded-lg bg-surface-container p-3 text-outline">apartment</span>@endif<div><strong class="block">{{ $facility->name }}</strong><span class="text-xs text-on-surface-variant">{{ $facility->code }}</span></div></div></td><td class="p-4">{{ $facility->category?->name ?? '—' }}<br><span class="text-xs text-on-surface-variant">{{ $facility->location ?: 'Lokasi belum diisi' }}</span></td><td class="p-4">{{ number_format($facility->capacity, 0, ',', '.') }} orang<br><span class="text-xs text-on-surface-variant">{{ $facility->priceLabel() }}</span></td><td class="p-4"><span class="rounded-md px-2 py-1 text-xs font-semibold {{ $statusColors[$facility->status] ?? 'bg-slate-100' }}">{{ $statusLabels[$facility->status] ?? $facility->status }}</span></td><td class="p-4">{{ $facility->blocks->count() }} slot</td><td class="p-4">@include('sifora.partials.facility-actions')</td></tr>
+                    <tr><td class="p-4"><div class="flex items-center gap-3">@if($facility->primaryImageUrl())<img src="{{ $facility->primaryImageUrl() }}" alt="" class="h-12 w-16 rounded-lg object-cover">@else<span class="material-symbols-outlined rounded-lg bg-surface-container p-3 text-outline">apartment</span>@endif<div><strong class="block">{{ $facility->name }}</strong><span class="text-xs text-on-surface-variant">{{ $facility->code }}</span>@if($facility->isGraha())<span class="ml-1 inline-block rounded bg-secondary/10 px-1.5 py-0.5 text-[10px] font-bold text-secondary">Graha</span>@elseif($facility->allow_external)<span class="ml-1 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">Kode Tidak Cocok</span>@endif</div></div></td><td class="p-4">{{ $facility->category?->name ?? '—' }}<br><span class="text-xs text-on-surface-variant">{{ $facility->location ?: 'Lokasi belum diisi' }}</span></td><td class="p-4">{{ number_format($facility->capacity, 0, ',', '.') }} orang<br><span class="text-xs text-on-surface-variant">{{ $facility->priceLabel() }}</span></td><td class="p-4"><span class="rounded-md px-2 py-1 text-xs font-semibold {{ $statusColors[$facility->status] ?? 'bg-slate-100' }}">{{ $statusLabels[$facility->status] ?? $facility->status }}</span></td><td class="p-4">{{ $facility->blocks->count() }} slot</td><td class="p-4">@include('sifora.partials.facility-actions')</td></tr>
                 @endforeach
             </tbody></table></div>
         @endif

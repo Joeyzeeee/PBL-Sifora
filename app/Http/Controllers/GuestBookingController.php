@@ -44,21 +44,29 @@ class GuestBookingController extends Controller
      */
     protected function resolveGrahaFacility(): ?Facility
     {
-        $grahaCode = (string) (config('sifora.graha_facility_code') ?: 'GRH-01');
-
-        return Facility::query()->where('code', $grahaCode)->first();
+        return Facility::query()->where('code', Facility::grahaCode())->first();
     }
 
     public function create(Request $request): View
     {
         $request->session()->put('guest_submission_key', (string) Str::uuid());
+        $grahaCode = Facility::grahaCode();
         $graha = $this->resolveGrahaFacility();
         $facilities = ($graha && $graha->status === Facility::STATUS_ACTIVE && $graha->allow_external)
             ? collect([$graha])
             : collect();
 
+        $grahaIssueReason = match (true) {
+            ! $graha => 'not_configured',
+            $graha->status === Facility::STATUS_MAINTENANCE => 'maintenance',
+            $graha->status !== Facility::STATUS_ACTIVE || ! $graha->allow_external => 'unavailable',
+            default => null,
+        };
+
         return view('public.guest-booking', [
             'graha' => $graha,
+            'grahaCode' => $grahaCode,
+            'grahaIssueReason' => $grahaIssueReason,
             'facilities' => $facilities,
             'submissionKey' => $request->session()->get('guest_submission_key'),
             'stagingDemo' => app(StagingDemoMode::class)->enabled(),
@@ -68,6 +76,12 @@ class GuestBookingController extends Controller
     public function availability(Request $request): JsonResponse
     {
         $graha = $this->resolveGrahaFacility();
+        if (! $request->filled('facility_id') && ! $graha) {
+            return response()->json([
+                'status' => 'invalid',
+                'message' => 'Gedung Graha belum terkonfigurasi di katalog (kode target: '.Facility::grahaCode().'). Silakan hubungi admin BAU.',
+            ], 422);
+        }
         if (! $request->filled('facility_id') && $graha) {
             $request->merge(['facility_id' => $graha->id]);
         }
@@ -79,6 +93,19 @@ class GuestBookingController extends Controller
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
         ]);
+        $selectedFacility = Facility::query()->find($data['facility_id']);
+        if ($selectedFacility && $selectedFacility->isGraha() && $selectedFacility->status === Facility::STATUS_MAINTENANCE) {
+            return response()->json([
+                'status' => FacilityAvailability::REASON_INACTIVE,
+                'message' => 'Gedung Graha sedang dalam pemeliharaan (maintenance) dan sementara tidak tersedia.',
+            ], 422);
+        }
+        if ($selectedFacility && $selectedFacility->isGraha() && ($selectedFacility->status !== Facility::STATUS_ACTIVE || ! $selectedFacility->allow_external)) {
+            return response()->json([
+                'status' => FacilityAvailability::REASON_INACTIVE,
+                'message' => 'Gedung Graha saat ini belum dibuka untuk pengajuan eksternal.',
+            ], 422);
+        }
         $facility = Facility::query()->active()->where('allow_external', true)->findOrFail($data['facility_id']);
         if (! $facility->isGraha()) {
             return response()->json(['status' => 'invalid', 'message' => 'Peminjaman eksternal hanya diperbolehkan untuk gedung Graha.'], 422);
@@ -147,6 +174,11 @@ class GuestBookingController extends Controller
     public function store(Request $request, GuestBookingService $service): RedirectResponse
     {
         $graha = $this->resolveGrahaFacility();
+        if (! $request->filled('facility_id') && ! $graha) {
+            throw ValidationException::withMessages([
+                'facility_id' => 'Gedung Graha belum terkonfigurasi di katalog (kode target: '.Facility::grahaCode().'). Silakan hubungi admin BAU.',
+            ]);
+        }
         if (! $request->filled('facility_id') && $graha) {
             $request->merge(['facility_id' => $graha->id]);
         }

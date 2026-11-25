@@ -8,7 +8,11 @@
             </div>
         </div>
         <p>Sistem terpadu informasi dan peminjaman fasilitas sarana &amp; prasarana Politeknik Negeri Malang.</p>
-        <span class="sf-footer-demo-pill">Layanan Peminjaman Fasilitas Kampus</span>
+        @if(\App\Support\ProductionDemo::enabled())
+            <x-demo-indicator variant="footer" />
+        @else
+            <span class="sf-footer-demo-pill">Layanan Peminjaman Fasilitas Kampus</span>
+        @endif
     </div>
 
     <div class="sf-footer-nav-col">

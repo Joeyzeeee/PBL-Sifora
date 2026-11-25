@@ -62,7 +62,7 @@
                         <p class="text-xs text-amber-800">Menunggu pemeriksaan BAU dan penetapan mandat/pejabat. Tidak ada persetujuan otomatis.</p>
                     </div>
                     @if(in_array($booking->status, ['submitted', 'under_review'], true) && ! $booking->approved_at)
-                        <form method="post" action="{{ route('organization.approvals.reconcile', $booking) }}" onsubmit="return confirm('Mulai ulang seluruh tahap persetujuan? Keputusan lama tetap tercatat.')">
+                        <form method="post" action="{{ route('organization.approvals.reconcile', $booking) }}" data-confirm="Mulai ulang seluruh tahap persetujuan? Keputusan lama tetap tercatat." data-confirm-title="Mulai Ulang Persetujuan" data-confirm-variant="warning" data-confirm-ok="Ya, Mulai Ulang">
                             @csrf
                             <button class="rounded-xl border border-secondary px-4 py-2.5 font-semibold text-secondary">Periksa dan mulai ulang</button>
                         </form>

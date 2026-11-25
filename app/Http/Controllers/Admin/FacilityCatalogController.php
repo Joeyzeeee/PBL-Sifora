@@ -32,6 +32,17 @@ class FacilityCatalogController extends Controller
             'view' => ['nullable', Rule::in(['table', 'grid'])],
         ]);
 
+        $grahaCode = Facility::grahaCode();
+        $configuredGraha = Facility::query()->where('code', $grahaCode)->first();
+        $mismatchedExternalFacilities = Facility::query()
+            ->where('allow_external', true)
+            ->where('code', '!=', $grahaCode)
+            ->where(fn ($query) => $query
+                ->whereRaw('LOWER(code) LIKE ?', ['grh%'])
+                ->orWhereRaw('LOWER(name) LIKE ?', ['%graha%']))
+            ->orderBy('code')
+            ->get(['id', 'code', 'name', 'status']);
+
         $categories = FacilityCategory::query()->orderBy('name')->get();
         if ($request->filled('edit')) {
             $editFacility = Facility::with([
@@ -41,7 +52,14 @@ class FacilityCatalogController extends Controller
                 'blocks' => fn ($query) => $query->where('block_type', 'manual')->where('is_active', true)->whereNull('released_at'),
             ])->where('code', $request->query('edit'))->firstOrFail();
 
-            return view('sifora.admin-fasilitas', compact('categories', 'editFacility', 'filters'));
+            return view('sifora.admin-fasilitas', compact(
+                'categories',
+                'editFacility',
+                'filters',
+                'grahaCode',
+                'configuredGraha',
+                'mismatchedExternalFacilities',
+            ));
         }
 
         $query = Facility::query()->with(['category', 'images', 'blocks' => fn ($query) => $query
@@ -70,7 +88,17 @@ class FacilityCatalogController extends Controller
         $total = (int) $counts->sum();
         $editFacility = null;
 
-        return view('sifora.admin-fasilitas', compact('facilities', 'categories', 'counts', 'total', 'editFacility', 'filters'));
+        return view('sifora.admin-fasilitas', compact(
+            'facilities',
+            'categories',
+            'counts',
+            'total',
+            'editFacility',
+            'filters',
+            'grahaCode',
+            'configuredGraha',
+            'mismatchedExternalFacilities',
+        ));
     }
 
     public function store(Request $request): RedirectResponse

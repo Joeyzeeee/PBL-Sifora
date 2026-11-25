@@ -2,8 +2,9 @@
 
 return [
     'demo_mode' => filter_var(env('SIFORA_DEMO_MODE', false), FILTER_VALIDATE_BOOL),
+    'allow_external_registration' => filter_var(env('SIFORA_ALLOW_EXTERNAL_REGISTRATION', false), FILTER_VALIDATE_BOOL),
     // Kode fasilitas Graha yang boleh dipakai oleh formulir tamu eksternal.
-    'graha_facility_code' => env('SIFORA_GRAHA_FACILITY_CODE', 'GRH-01'),
+    'graha_facility_code' => trim((string) env('SIFORA_GRAHA_FACILITY_CODE', 'GRH-01')) ?: 'GRH-01',
     'invoice_due_hours' => 24,
     'invoice_link_days' => 7,
     'staging_demo' => [

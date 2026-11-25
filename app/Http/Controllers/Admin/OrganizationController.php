@@ -7,6 +7,7 @@ use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\ActivityLog;
 use App\Models\User;
+use App\Support\SystemRoles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -19,8 +20,8 @@ class OrganizationController extends Controller
     {
         return view('admin.organizations.index', [
             'organizations' => Organization::with(['advisor', 'members.user'])->orderBy('name')->get(),
-            'advisors' => User::role('advisor')->where('account_status', 'active')->orderBy('name')->get(),
-            'students' => User::role('student')->where('account_status', 'active')->orderBy('name')->get(),
+            'advisors' => SystemRoles::activeUsersWithRole('advisor'),
+            'students' => SystemRoles::activeUsersWithRole('student'),
         ]);
     }
 

@@ -17,7 +17,10 @@
 <form method="POST" action="{{ $facility ? route('admin.fasilitas.update', $facility) : route('admin.fasilitas.store') }}" enctype="multipart/form-data" class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
     @csrf
     @if($facility) @method('PATCH') @endif
-    <label class="text-sm font-semibold">Kode fasilitas<input name="code" value="{{ old('code', $facility?->code) }}" maxlength="40" pattern="[A-Za-z0-9._-]+" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>
+    <label class="text-sm font-semibold">Kode fasilitas
+        <input name="code" value="{{ old('code', $facility?->code) }}" maxlength="40" pattern="[A-Za-z0-9._-]+" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal">
+        <span class="mt-1 block text-xs font-normal text-on-surface-variant">Kode Graha eksternal sistem saat ini: <code>{{ \App\Models\Facility::grahaCode() }}</code>.</span>
+    </label>
     <label class="text-sm font-semibold">Nama fasilitas<input name="name" value="{{ old('name', $facility?->name) }}" maxlength="255" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>
     <label class="text-sm font-semibold">Kategori<select name="facility_category_id" required class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal"><option value="">Pilih kategori</option>@foreach($categories as $category)<option value="{{ $category->id }}" @selected(old('facility_category_id', $facility?->facility_category_id) === $category->id)>{{ $category->name }}</option>@endforeach</select></label>
     <label class="text-sm font-semibold">Lokasi<input name="location" value="{{ old('location', $facility?->location) }}" maxlength="255" class="mt-1 h-11 w-full rounded-xl border border-outline-variant px-3 font-normal"></label>

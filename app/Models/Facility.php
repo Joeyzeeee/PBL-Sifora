@@ -15,6 +15,8 @@ class Facility extends Model
 
     /** Nilai facilities.status untuk fasilitas yang boleh ditawarkan ke publik. */
     public const STATUS_ACTIVE = 'available';
+    public const STATUS_MAINTENANCE = 'maintenance';
+    public const STATUS_INACTIVE = 'inactive';
 
     /** Batas kapasitas minimum yang ditawarkan di filter (katalog & landing). */
     public const CAPACITY_OPTIONS = [50, 100, 250, 500, 1000, 2000];
@@ -132,11 +134,15 @@ class Facility extends Model
         return 'Rp '.number_format((float) $this->rental_price, 0, ',', '.');
     }
 
+    /** Kode fasilitas Graha yang dikonfigurasi sebagai objek sewa eksternal. */
+    public static function grahaCode(): string
+    {
+        return (string) (config('sifora.graha_facility_code') ?: 'GRH-01');
+    }
+
     /** Menentukan apakah fasilitas ini adalah gedung Graha. */
     public function isGraha(): bool
     {
-        $grahaCode = (string) (config('sifora.graha_facility_code') ?: 'GRH-01');
-
-        return (string) $this->code === $grahaCode;
+        return (string) $this->code === self::grahaCode();
     }
 }

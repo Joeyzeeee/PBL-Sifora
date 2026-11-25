@@ -296,8 +296,29 @@ class AuthTest extends AuthTestCase
         }
     }
 
-    public function test_external_registration_creates_user_profile_and_spatie_role(): void
+    public function test_public_external_registration_is_disabled_by_default(): void
     {
+        $this->get('/register')->assertNotFound();
+
+        $this->post('/register', [
+            'name' => 'Mitra Sukses Bersama',
+            'email' => 'kontak@mitrasukses.com',
+            'password' => 'Kemitraan2026',
+            'password_confirmation' => 'Kemitraan2026',
+            'phone' => '081299998888',
+            'identity_type' => 'ktp',
+            'identity_number' => '3579011122334455',
+            'institution_name' => 'PT Mitra Sukses Bersama',
+            'address' => 'Jl. Soekarno Hatta No. 9, Malang',
+        ])->assertNotFound();
+
+        $this->assertNull(User::where('email', 'kontak@mitrasukses.com')->first());
+    }
+
+    public function test_external_registration_works_only_when_explicitly_enabled(): void
+    {
+        config(['sifora.allow_external_registration' => true]);
+
         $response = $this->post('/register', [
             'name' => 'Mitra Sukses Bersama',
             'email' => 'kontak@mitrasukses.com',

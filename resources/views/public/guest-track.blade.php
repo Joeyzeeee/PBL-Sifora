@@ -17,7 +17,7 @@
     <div class="sf-guest-card"><dl class="sf-guest-review"><div><dt>Status</dt><dd>{{ match($booking->status) { 'submitted'=>'Menunggu Review BAU', 'under_review'=>'Diverifikasi BAU · Menunggu Wadir II', 'awaiting_payment'=>'Disetujui Wadir II · Menunggu Pembayaran', 'payment_expired','expired'=>'Dibatalkan: pembayaran melewati tenggat', 'approved'=>'Disetujui', 'rejected'=>'Ditolak', 'revision_required'=>'Perlu Revisi', default=>'Diproses' } }}</dd></div><div><dt>Fasilitas</dt><dd>{{ $booking->facility?->name }}</dd></div><div><dt>Jadwal</dt><dd>{{ $booking->start_at?->format('d M Y H:i') }} – {{ $booking->end_at?->format('H:i') }} WIB</dd></div><div><dt>Diajukan</dt><dd>{{ $booking->submitted_at?->format('d M Y H:i') }} WIB</dd></div></dl>
         @if($booking->status === 'revision_required')<div class="sf-guest-alert" role="alert"><strong>BAU meminta revisi.</strong><p>{{ $booking->statusHistories->firstWhere('new_status', 'revision_required')?->note }}</p>@if($token)<a class="sf-button sf-button-primary" href="{{ route('guest.revision.edit', $token) }}">Perbaiki Pengajuan</a>@endif</div>@endif
         @if($guest->email_verified_at)
-            @include('public.partials.invoice-card')
+            @include('public.partials.invoice-card', ['hideDemoBanner' => true])
         @else
             <div class="sf-guest-alert" role="status">Verifikasi email PIC melalui tautan yang dikirim agar tagihan dan pembayaran dapat diakses. Jika email belum diterima, minta tautan baru melalui halaman Lacak.</div>
         @endif
