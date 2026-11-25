@@ -4,12 +4,16 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "test:e2e:playwright": "node scripts/e2e/playwright-sifora.mjs",
+        "test:e2e:selenium": "node scripts/e2e/selenium-sifora.mjs"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",
         "concurrently": "^10.0.3",
         "laravel-vite-plugin": "^3.1",
+        "playwright": "^1.65.1",
+        "selenium-webdriver": "^4.51.0",
         "tailwindcss": "^4.0.0",
         "vite": "^8.0.0"
     },

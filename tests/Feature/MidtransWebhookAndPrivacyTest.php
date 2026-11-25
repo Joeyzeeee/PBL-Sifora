@@ -4,11 +4,26 @@ namespace Tests\Feature;
 
 use App\Models\Booking;
 use App\Models\Facility;
+use App\Models\FacilityBlock;
 use App\Models\FacilityDailyRate;
 use App\Models\OrganizationPosition;
+use App\Models\Payment;
+use App\Models\PaymentWebhookEvent;
+use App\Models\MaintenanceTask;
 use App\Models\User;
+use App\Jobs\SendGuestInvoiceEmail;
+use App\Notifications\GuestPaymentConfirmed;
+use App\Services\Booking\GuestPermitAccess;
+use App\Services\Booking\BookingWorkflowService;
+use App\Services\Booking\MidtransSnapService;
+use App\Services\Maintenance\MaintenanceSchedulingService;
 use App\Services\Booking\GuestBookingService;
+use App\Services\Booking\GuestPaymentNoticeService;
 use App\Services\Booking\MidtransReconciliationService;
+use App\Services\Booking\PermitService;
+use App\Services\Booking\PermitDocumentIdentity;
+use App\Services\Booking\OfficialDocumentDataFactory;
+use App\Support\StagingDemoMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
@@ -115,6 +130,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
         ], (string) Str::uuid());
 
         $booking = $submission['booking'];
+        $booking->guestApplicant->update(['email_verified_at' => now()]);
 
         $bau = $booking->approvals()->where('role_name', 'bau')->reorder()->orderByDesc('step_order')->firstOrFail();
         $wad = $booking->approvals()->where('role_name', 'leadership')->reorder()->orderByDesc('step_order')->firstOrFail();
@@ -133,6 +149,314 @@ class MidtransWebhookAndPrivacyTest extends TestCase
         ];
     }
 
+    private function signedStatus(Payment $payment, string $status, string $fraud = 'accept', string $transactionId = 'MIDTRANS-STAGE5'): array
+    {
+        $amount = number_format((float) $payment->amount, 2, '.', '');
+        $statusCode = $status === 'pending' ? '201' : '200';
+
+        return [
+            'order_id' => $payment->order_id,
+            'status_code' => $statusCode,
+            'gross_amount' => $amount,
+            'currency' => 'IDR',
+            'signature_key' => hash('sha512', $payment->order_id.$statusCode.$amount.'test_server_key'),
+            'transaction_status' => $status,
+            'transaction_id' => $transactionId,
+            'payment_type' => $status === 'capture' ? 'credit_card' : 'bank_transfer',
+            'fraud_status' => $fraud,
+        ];
+    }
+
+    public function test_verified_simulation_settlement_issues_only_test_pdf_and_qr_remains_simulation_after_recovery(): void
+    {
+        config(['sifora.documents.public_base_url' => 'https://sifora.example.test']);
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $this->enableSandboxDemoForDocumentTest();
+        $this->facility->update(['handover_minutes' => 30]);
+        $booking = $data['booking'];
+        $booking->update(['pricing_snapshot' => array_merge($booking->pricing_snapshot ?? [], [
+            'staging_demo' => true, 'environment_label' => StagingDemoMode::LABEL,
+        ])]);
+        $data['invoice']->rate->update(['note' => StagingDemoMode::LABEL]);
+
+        $this->postJson('/midtrans/webhook', $this->signedDemoStatus($data['payment'], 'pending'))->assertOk();
+        $this->assertSame(0, $booking->documents()->where('document_type', 'surat_izin')->count());
+        $this->postJson('/midtrans/webhook', $this->signedDemoStatus($data['payment'], 'settlement'))->assertOk();
+
+        $task = MaintenanceTask::where('booking_id', $booking->id)->sole();
+        $this->assertSame(30, $task->handover_minutes);
+        $this->assertSame(60, $task->duration_minutes);
+        $this->assertSame(2, FacilityBlock::where('maintenance_task_id', $task->id)->count());
+
+        $generated = \App\Models\GeneratedDocument::where('booking_id', $booking->id)->sole();
+        $this->assertSame(app(PermitDocumentIdentity::class)->numberFor($booking), $generated->document_number);
+        $this->assertSame('Dokumen Uji SIFORA - Simulasi', $generated->document_type);
+        $pdf = Storage::disk('local')->get($generated->file_path);
+        $this->assertStringContainsString(PermitDocumentIdentity::PDF_MARKER, $pdf);
+        $this->assertStringContainsString('SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI', $pdf);
+        $this->assertStringNotContainsString('Dokumen resmi SIFORA', $pdf);
+        $this->assertStringNotContainsString('SURAT IZIN PENGGUNAAN FASILITAS KAMPUS', $pdf);
+        preg_match('~/dokumen/verifikasi/([A-Za-z0-9]{32})~', $pdf, $matches);
+        $this->assertNotEmpty($matches[1] ?? null);
+        $token = $matches[1];
+        $this->getJson(route('document.verify', ['token' => $token, 'simulation' => 'false']))
+            ->assertOk()->assertJsonPath('status', 'simulation')->assertJsonPath('is_simulation', true)
+            ->assertDontSee('external@example.test');
+        $this->get(route('document.verify', ['token' => $token, 'view' => 'html', 'simulation' => 'false']))
+            ->assertOk()->assertSee('Dokumen Simulasi Terverifikasi')
+            ->assertSee('TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI')
+            ->assertDontSee('Dokumen Sah &amp; Terverifikasi', false);
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->assertSame(PermitDocumentIdentity::SIMULATION,
+            app(PermitDocumentIdentity::class)->classify($booking->fresh()));
+        $this->getJson(route('document.verify', $token))->assertStatus(409)
+            ->assertJsonPath('status', 'invalid');
+        $this->app->detectEnvironment(fn () => 'staging');
+        $this->get(route('guest.track', $data['token']))->assertOk()->assertSee('Unduh Dokumen Uji PDF');
+
+        $oldHash = $generated->verification_token_hash;
+        Storage::disk('local')->delete($generated->file_path);
+        $this->assertNull(app(GuestPermitAccess::class)->documentFor($booking->fresh(['facility'])));
+        $this->get(route('guest.track', $data['token']))->assertOk();
+        $recovered = $generated->fresh();
+        $this->assertSame($generated->id, $recovered->id);
+        $this->assertSame($generated->document_number, $recovered->document_number);
+        $this->assertNotSame($oldHash, $recovered->verification_token_hash);
+        $this->assertSame(1, $booking->documents()->where('document_type', 'surat_izin')->count());
+        $this->getJson(route('document.verify', $token))->assertNotFound();
+        $newPdf = Storage::disk('local')->get($recovered->file_path);
+        $this->assertStringContainsString(PermitDocumentIdentity::PDF_MARKER, $newPdf);
+        preg_match('~/dokumen/verifikasi/([A-Za-z0-9]{32})~', $newPdf, $newMatches);
+        $this->getJson(route('document.verify', $newMatches[1]))
+            ->assertOk()->assertJsonPath('status', 'simulation');
+
+        // An older simulation record with an official-looking number and PDF is
+        // quarantined until the existing recovery path rewrites it as a test file.
+        $recovered->update([
+            'document_number' => 'SIP/SIFORA/2026/'.$booking->booking_code,
+            'document_type' => 'Surat Izin Peminjaman Sarana',
+        ]);
+        Storage::disk('local')->put($recovered->file_path, '%PDF-1.4 older unsafe test file');
+        $this->getJson(route('document.verify', $newMatches[1]))->assertStatus(409)
+            ->assertJsonPath('status', 'invalid');
+        $this->get(route('guest.track', $data['token']))->assertOk();
+        $modern = $recovered->fresh();
+        $this->assertSame($recovered->id, $modern->id);
+        $this->assertSame(app(PermitDocumentIdentity::class)->numberFor($booking), $modern->document_number);
+        $this->assertSame('Dokumen Uji SIFORA - Simulasi', $modern->document_type);
+        $this->assertStringContainsString(PermitDocumentIdentity::PDF_MARKER,
+            Storage::disk('local')->get($modern->file_path));
+        preg_match('~/dokumen/verifikasi/([A-Za-z0-9]{32})~',
+            Storage::disk('local')->get($modern->file_path), $modernMatches);
+        $modern->update(['revoked_at' => now()]);
+        $this->getJson(route('document.verify', $modernMatches[1]))->assertOk()
+            ->assertJsonPath('status', 'revoked');
+    }
+
+    public function test_inconsistent_demo_marker_and_rate_never_issue_operational_permit(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $this->enableSandboxDemoForDocumentTest();
+        $booking = $data['booking'];
+        $booking->update(['pricing_snapshot' => array_merge($booking->pricing_snapshot ?? [], [
+            'staging_demo' => true, 'environment_label' => StagingDemoMode::LABEL,
+        ])]);
+        $this->assertSame(PermitDocumentIdentity::INVALID,
+            app(PermitDocumentIdentity::class)->classify($booking->fresh()));
+        $this->postJson('/midtrans/webhook', $this->signedDemoStatus($data['payment'], 'settlement'))->assertOk();
+        $this->assertSame('paid', $data['payment']->fresh()->status);
+        $this->assertSame(0, \App\Models\GeneratedDocument::where('booking_id', $booking->id)->count());
+        $this->assertSame(0, $booking->documents()->where('document_type', 'surat_izin')->count());
+
+        $booking->update(['pricing_snapshot' => array_merge($booking->pricing_snapshot ?? [], [
+            'staging_demo' => false, 'environment_label' => null,
+        ])]);
+        $data['invoice']->rate->update(['note' => StagingDemoMode::LABEL]);
+        $this->assertSame(PermitDocumentIdentity::INVALID,
+            app(PermitDocumentIdentity::class)->classify($booking->fresh()));
+        $this->assertNull(app(PermitService::class)->issueIfReady($booking->fresh(['facility'])));
+        $this->assertSame(0, \App\Models\GeneratedDocument::where('booking_id', $booking->id)->count());
+    }
+
+    private function enableSandboxDemoForDocumentTest(): void
+    {
+        $this->app->detectEnvironment(fn () => 'staging');
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
+        config([
+            'sifora.staging_demo.enabled' => true,
+            'services.midtrans.production' => false,
+            'services.midtrans.server_key' => 'SB-Mid-server-testing-only',
+            'services.midtrans.signature_secret_key' => 'SB-Mid-server-signature-testing-only',
+        ]);
+    }
+
+    private function signedDemoStatus(Payment $payment, string $status): array
+    {
+        $payload = $this->signedStatus($payment, $status);
+        $payload['signature_key'] = hash('sha512', $payload['order_id'].$payload['status_code']
+            .$payload['gross_amount'].'SB-Mid-server-signature-testing-only');
+
+        return $payload;
+    }
+
+    public function test_capture_requires_accepted_fraud_and_preserves_approval_decisions(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        $booking = $data['booking'];
+        $decisions = $booking->approvals()->orderBy('step_order')->pluck('approver_id', 'id')->all();
+
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'capture', 'challenge'))
+            ->assertStatus(409);
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('issued', $data['invoice']->fresh()->status);
+        $this->assertDatabaseMissing('booking_documents', ['booking_id' => $booking->id, 'document_type' => 'surat_izin']);
+
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'capture'))->assertOk();
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $data['invoice']->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertSame($decisions, $booking->approvals()->orderBy('step_order')->pluck('approver_id', 'id')->all());
+        $this->assertDatabaseHas('booking_status_histories', ['booking_id' => $booking->id, 'new_status' => 'approved']);
+    }
+
+    public function test_signed_settlement_validates_currency_and_transaction_even_on_replay(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        $valid = $this->signedStatus($payment, 'settlement');
+
+        $this->postJson('/midtrans/webhook', array_replace($valid, ['currency' => 'USD']))->assertStatus(422);
+        $missingCurrency = $valid;
+        unset($missingCurrency['currency']);
+        $this->postJson('/midtrans/webhook', $missingCurrency)->assertStatus(422);
+        $this->assertSame('pending', $payment->fresh()->status);
+
+        $this->postJson('/midtrans/webhook', $valid)->assertOk();
+        $this->postJson('/midtrans/webhook', $valid)->assertOk();
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'pending'))->assertOk();
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'settlement', 'accept', 'OTHER-TRANSACTION'))
+            ->assertStatus(409);
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame(1, $data['booking']->documents()->where('document_type', 'surat_izin')->count());
+        $this->assertSame(1, $data['booking']->statusHistories()->where('new_status', 'approved')->count());
+    }
+
+    public function test_missing_permit_file_recovers_with_same_number_path_and_single_document(): void
+    {
+        config(['sifora.documents.public_base_url' => 'https://sifora.example.test']);
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $this->postJson('/midtrans/webhook', $this->signedStatus($data['payment'], 'settlement'))->assertOk();
+        $booking = $data['booking']->fresh();
+        $generated = \App\Models\GeneratedDocument::where('booking_id', $booking->id)->sole();
+        $document = $booking->documents()->where('document_type', 'surat_izin')->sole();
+        $oldHash = $generated->verification_token_hash;
+        Storage::disk('local')->delete($generated->file_path);
+        $this->assertNull(app(GuestPermitAccess::class)->documentFor($booking));
+
+        $this->get(route('guest.track', $data['token']))->assertOk()->assertSee('Unduh Surat Izin PDF');
+        $recovered = \App\Models\GeneratedDocument::where('booking_id', $booking->id)->sole();
+        $this->assertSame($generated->id, $recovered->id);
+        $this->assertSame($generated->document_number, $recovered->document_number);
+        $this->assertSame($generated->file_path, $recovered->file_path);
+        $this->assertNotSame($oldHash, $recovered->verification_token_hash);
+        $this->assertSame(1, $booking->documents()->where('document_type', 'surat_izin')->count());
+        $pdf = Storage::disk('local')->get($document->file_path);
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertStringContainsString('Pemohon External', $pdf);
+        $this->assertStringContainsString('Wisuda Eksternal', $pdf);
+        $this->assertStringContainsString($booking->booking_code, $pdf);
+        $this->assertMatchesRegularExpression('~https://sifora\.example\.test/dokumen/verifikasi/[A-Za-z0-9]{32}~', $pdf);
+        preg_match('~/dokumen/verifikasi/([A-Za-z0-9]{32})~', $pdf, $matches);
+        $this->getJson(route('document.verify', $matches[1]))->assertOk()->assertJsonPath('status', 'valid')
+            ->assertDontSee('external@example.test');
+        $this->get(route('guest.document.download', ['token' => $data['token'], 'document' => $document]))->assertOk();
+        $this->assertSame('paid', $data['payment']->fresh()->status);
+        $this->assertSame('paid', $data['invoice']->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+    }
+
+    public function test_production_guest_permit_requires_official_document_configuration(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'services.midtrans.production' => true,
+            'services.midtrans.server_key' => 'Mid-server-fixture',
+            'services.midtrans.production_merchant_verified' => true,
+            'services.midtrans.signature_secret_key' => 'fixture-signature',
+            'sifora.documents.officially_approved' => false,
+        ]);
+        $payload = $this->signedStatus($data['payment'], 'settlement');
+        $payload['signature_key'] = hash('sha512', $payload['order_id'].$payload['status_code'].$payload['gross_amount'].'fixture-signature');
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        $booking = $data['booking']->fresh();
+        $this->assertSame('approved', $booking->status);
+        $this->assertSame('paid', $data['payment']->fresh()->status);
+        $this->assertDatabaseCount('generated_documents', 0);
+        Storage::disk('local')->assertMissing("private/booking_documents/{$booking->id}/surat-izin.pdf");
+        $this->assertNull(app(GuestPermitAccess::class)->documentFor($booking));
+        $this->expectException(\RuntimeException::class);
+        app(PermitService::class)->issueIfReady($booking);
+    }
+
+    public function test_production_payment_configuration_fails_closed_before_network_or_writes(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        $this->app->detectEnvironment(fn () => 'production');
+        config(['services.midtrans.legacy_server_key_signature' => false]);
+        $requests = Http::recorded()->count();
+        foreach ([
+            [false, true, 'SB-Mid-server-fixture', 'fixture-signature'],
+            [true, false, 'Mid-server-fixture', 'fixture-signature'],
+            [true, true, 'SB-Mid-server-fixture', 'fixture-signature'],
+            [true, true, '', 'fixture-signature'],
+            [true, true, 'Mid-server-fixture', ''],
+            [true, true, 'Mid-server-fixture', 'SB-Mid-server-fixture'],
+        ] as [$mode, $verified, $key, $secret]) {
+            config(['services.midtrans.production' => $mode, 'services.midtrans.server_key' => $key,
+                'services.midtrans.production_merchant_verified' => $verified,
+                'services.midtrans.signature_secret_key' => $secret]);
+            try {
+                app(MidtransSnapService::class)->initiate($payment);
+                self::fail('Checkout accepted invalid fixture credentials');
+            } catch (\RuntimeException $e) {
+                $this->assertStringNotContainsString('fixture', $e->getMessage());
+            }
+            try {
+                $result = app(MidtransReconciliationService::class)->reconcile($payment);
+                $this->assertSame(503, $result['status']);
+            } catch (\RuntimeException $e) {
+                $this->assertStringNotContainsString('fixture', $e->getMessage());
+            }
+            $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'settlement'))->assertStatus(503);
+            $this->assertSame($requests, Http::recorded()->count());
+            $this->assertSame('pending', $payment->fresh()->status);
+            $this->assertSame('issued', $data['invoice']->fresh()->status);
+        }
+        config(['services.midtrans.production' => true, 'services.midtrans.server_key' => 'Mid-server-fixture',
+            'services.midtrans.signature_secret_key' => 'fixture-signature']);
+        $payment->update(['redirect_url' => 'https://app.sandbox.midtrans.com/snap/fixture']);
+        try {
+            app(MidtransSnapService::class)->initiate($payment);
+            self::fail('Production reused cached Sandbox checkout');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('URL pembayaran Midtrans tidak valid.', $e->getMessage());
+        }
+        $this->assertSame($requests, Http::recorded()->count());
+        Http::fake(['api.midtrans.com/*' => Http::response(['token' => 'private-fixture'], 401)]);
+        try {
+            app(MidtransReconciliationService::class)->reconcile($payment);
+            self::fail('Unauthorized Status API response accepted');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(401, $e->getCode());
+            $this->assertStringNotContainsString('private-fixture', $e->getMessage());
+        }
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.midtrans.com/v2/'.$payment->order_id.'/status');
+        $this->assertSame('pending', $payment->fresh()->status);
+    }
+
     public function test_webhook_settlement_marks_paid_approves_booking_and_issues_permit_pdf(): void
     {
         $data = $this->createApprovedGuestBookingWithInvoice();
@@ -149,6 +473,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'order_id' => $orderId,
             'status_code' => $statusCode,
             'gross_amount' => $grossAmount,
+            'currency' => 'IDR',
             'signature_key' => $signature,
             'transaction_status' => 'settlement',
             'transaction_id' => 'MIDTRANS-TRX-101',
@@ -184,6 +509,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'order_id' => $orderId,
             'status_code' => $statusCode,
             'gross_amount' => $grossAmount,
+            'currency' => 'IDR',
             'signature_key' => $signature,
             'transaction_status' => 'pending',
             'transaction_id' => 'MIDTRANS-TRX-102',
@@ -207,6 +533,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'order_id' => $payment->order_id,
             'status_code' => '200',
             'gross_amount' => number_format((float) $payment->amount, 2, '.', ''),
+            'currency' => 'IDR',
             'signature_key' => str_repeat('a', 128),
             'transaction_status' => 'settlement',
             'transaction_id' => 'MIDTRANS-TRX-103',
@@ -216,6 +543,109 @@ class MidtransWebhookAndPrivacyTest extends TestCase
         $response = $this->postJson('/midtrans/webhook', $payload);
         $response->assertStatus(403);
         $this->assertSame('pending', $payment->fresh()->status);
+    }
+
+    public function test_webhook_with_separate_signature_secret_still_requires_server_key(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        config([
+            'services.midtrans.server_key' => null,
+            'services.midtrans.signature_secret_key' => 'separate-test-secret',
+        ]);
+        $amount = number_format((float) $payment->amount, 2, '.', '');
+        $this->postJson('/midtrans/webhook', [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'currency' => 'IDR',
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'separate-test-secret'),
+            'transaction_status' => 'settlement',
+        ])->assertStatus(503);
+
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('issued', $data['invoice']->fresh()->status);
+        $this->assertSame('awaiting_payment', $data['booking']->fresh()->status);
+        $this->assertNull($data['booking']->documents()->where('document_type', 'surat_izin')->first());
+    }
+
+    public function test_separate_signature_secret_rejects_server_key_signature_and_replay_is_idempotent(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        config([
+            'services.midtrans.signature_secret_key' => 'separate-new-format-secret',
+            'services.midtrans.legacy_server_key_signature' => false,
+        ]);
+        $payload = $this->signedStatus($payment, 'settlement');
+
+        $this->postJson('/midtrans/webhook', $payload)->assertStatus(403);
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('issued', $data['invoice']->fresh()->status);
+
+        $payload['signature_key'] = hash('sha512', $payload['order_id'].$payload['status_code']
+            .$payload['gross_amount'].'separate-new-format-secret');
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+        $this->postJson('/midtrans/webhook', $payload)->assertOk();
+
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $data['invoice']->fresh()->status);
+        $this->assertSame(1, $data['booking']->documents()->where('document_type', 'surat_izin')->count());
+        $this->assertDatabaseCount('payment_webhook_events', 1);
+    }
+
+    public function test_status_api_uses_server_key_but_validates_its_response_with_signature_secret(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        config([
+            'services.midtrans.signature_secret_key' => 'separate-new-format-secret',
+            'services.midtrans.legacy_server_key_signature' => false,
+        ]);
+        $payload = $this->signedStatus($payment, 'settlement');
+        $payload['signature_key'] = hash('sha512', $payload['order_id'].$payload['status_code']
+            .$payload['gross_amount'].'separate-new-format-secret');
+        Http::fake(['api.sandbox.midtrans.com/*' => Http::response($payload)]);
+
+        $result = app(MidtransReconciliationService::class)->reconcile($payment);
+
+        $this->assertSame(200, $result['status']);
+        $this->assertSame('paid', $payment->fresh()->status);
+        Http::assertSent(fn ($request) => $request->url() === 'https://api.sandbox.midtrans.com/v2/'
+            .rawurlencode($payment->order_id).'/status'
+            && $request->hasHeader('Authorization', 'Basic '.base64_encode('test_server_key:')));
+    }
+
+    public function test_webhook_rejects_payment_with_detached_invoice(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        $data['invoice']->update(['payment_id' => null]);
+        $amount = number_format((float) $payment->amount, 2, '.', '');
+        $this->postJson('/midtrans/webhook', [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'currency' => 'IDR',
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'test_server_key'),
+            'transaction_status' => 'settlement',
+        ])->assertStatus(409);
+
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('issued', $data['invoice']->fresh()->status);
+        $this->assertSame('awaiting_payment', $data['booking']->fresh()->status);
+        $this->assertNull($data['booking']->documents()->where('document_type', 'surat_izin')->first());
+    }
+
+    public function test_webhook_unexpected_failure_does_not_expose_internal_exception(): void
+    {
+        $processor = \Mockery::mock(\App\Services\Booking\MidtransPaymentProcessor::class);
+        $processor->shouldReceive('process')->once()->andThrow(new \RuntimeException('private server path and secret'));
+        $this->app->instance(\App\Services\Booking\MidtransPaymentProcessor::class, $processor);
+
+        $this->postJson('/midtrans/webhook', ['order_id' => 'CHECK'])
+            ->assertStatus(500)
+            ->assertDontSee('private server path and secret');
     }
 
     public function test_webhook_idempotency_returns_200_without_duplicate_permit(): void
@@ -233,6 +663,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'order_id' => $orderId,
             'status_code' => $statusCode,
             'gross_amount' => $grossAmount,
+            'currency' => 'IDR',
             'signature_key' => $signature,
             'transaction_status' => 'settlement',
             'transaction_id' => 'MIDTRANS-TRX-104',
@@ -442,6 +873,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'order_id' => $orderId,
             'status_code' => $statusCode,
             'gross_amount' => $grossAmount,
+            'currency' => 'IDR',
             'signature_key' => $signature,
             'transaction_status' => 'settlement',
             'transaction_id' => 'MIDTRANS-MISMATCH-101',
@@ -477,6 +909,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'order_id' => $orderId,
             'status_code' => $statusCode,
             'gross_amount' => $grossAmount,
+            'currency' => 'IDR',
             'signature_key' => $signature,
             'transaction_status' => 'settlement',
             'transaction_id' => 'MIDTRANS-NOT-EXT-101',
@@ -500,6 +933,7 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             'order_id' => $payment->order_id,
             'status_code' => '200',
             'gross_amount' => number_format((float) $payment->amount, 2, '.', ''),
+            'currency' => 'IDR',
             'transaction_status' => 'settlement',
             'transaction_id' => 'MIDTRANS-WRONG-FACILITY',
             'payment_type' => 'bank_transfer',
@@ -521,5 +955,433 @@ class MidtransWebhookAndPrivacyTest extends TestCase
             ['invoice' => $invoice->id]
         );
         $this->get($invoiceUrl)->assertNotFound();
+    }
+
+    public function test_verified_capture_with_missing_maintenance_duration_is_recorded_for_manual_reconciliation(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $invoice = $data['invoice'];
+        $payment = $data['payment'];
+        $beforeHistories = $booking->statusHistories()->count();
+        $this->facility->update(['maintenance_duration_minutes' => null]);
+        $capture = $this->signedStatus($payment, 'capture');
+
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('expired', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
+        $this->assertSame(0, $booking->documents()->where('document_type', 'surat_izin')->count());
+        $this->assertSame($beforeHistories, $booking->statusHistories()->count());
+        $this->assertSame('PEMBAYARAN PERLU REKONSILIASI',
+            app(OfficialDocumentDataFactory::class)->invoice($invoice->fresh())['payment_status_label']);
+        $this->get(route('guest.track', $data['token']))->assertOk()
+            ->assertSee('Pembayaran telah terverifikasi tetapi pengajuan memerlukan rekonsiliasi BAU.')
+            ->assertDontSee('Pembayaran diterima setelah batas waktu.');
+
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'pending'))->assertOk();
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('expired', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
+    }
+
+    public function test_demo_capture_with_missing_maintenance_duration_never_issues_simulation_pdf(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $invoice = $data['invoice'];
+        $payment = $data['payment'];
+        $this->enableSandboxDemoForDocumentTest();
+        $booking->update(['pricing_snapshot' => array_merge($booking->pricing_snapshot ?? [], [
+            'staging_demo' => true, 'environment_label' => StagingDemoMode::LABEL,
+        ])]);
+        $invoice->rate->update(['note' => StagingDemoMode::LABEL]);
+        $this->facility->update(['maintenance_duration_minutes' => null]);
+
+        $this->postJson('/midtrans/webhook', $this->signedDemoStatus($payment, 'capture'))->assertOk();
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('expired', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->assertSame(0, \App\Models\GeneratedDocument::where('booking_id', $booking->id)->count());
+    }
+
+    public function test_verified_capture_with_valid_duration_creates_one_maintenance_task_and_is_idempotent(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $this->facility->update(['handover_minutes' => 30]);
+        $booking = $data['booking'];
+        $invoice = $data['invoice'];
+        $payment = $data['payment'];
+        $beforeHistories = $booking->statusHistories()->count();
+        $capture = $this->signedStatus($payment, 'capture');
+
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $invoice->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->count());
+        $task = MaintenanceTask::where('booking_id', $booking->id)->firstOrFail();
+        $this->assertSame(60, $task->duration_minutes);
+        $this->assertSame(30, $task->handover_minutes);
+        $this->assertSame(2, FacilityBlock::where('maintenance_task_id', $task->id)->count());
+        $this->assertSame(1, $booking->invoices()->count());
+        $this->assertSame(1, $booking->payments()->count());
+        $this->assertSame($beforeHistories + 1, $booking->statusHistories()->count());
+    }
+
+    public function test_capture_after_payment_deadline_requires_manual_reconciliation_with_valid_facility_config(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $invoice = $data['invoice'];
+        $payment = $data['payment'];
+        $this->facility->update(['handover_minutes' => 30, 'maintenance_duration_minutes' => 60]);
+        $pastDue = now()->subDay();
+        $booking->update(['payment_due_at' => $pastDue]);
+        $invoice->update(['due_at' => $pastDue]);
+        $payment->update(['expires_at' => $pastDue]);
+        $capture = $this->signedStatus($payment, 'capture');
+        $capture['transaction_time'] = now()->format('Y-m-d H:i:s');
+        $requestsBeforeCapture = Http::recorded()->count();
+
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('expired', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
+        $this->assertSame(0, \App\Models\GeneratedDocument::where('booking_id', $booking->id)->count());
+        $this->assertSame(1, $booking->invoices()->count());
+        $this->assertSame(1, $booking->payments()->count());
+        $this->assertCount($requestsBeforeCapture, Http::recorded());
+    }
+
+    public function test_status_api_can_process_same_order_after_a_failed_webhook_attempt(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $payment = $data['payment'];
+        $capture = $this->signedStatus($payment, 'capture');
+        $this->partialMock(BookingWorkflowService::class, function ($mock): void {
+            $mock->shouldReceive('changeStatus')->once()->andThrow(new \RuntimeException('synthetic transient failure'));
+        });
+
+        $this->postJson('/midtrans/webhook', $capture)->assertStatus(500);
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame(0, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->app->forgetInstance(BookingWorkflowService::class);
+        Http::fake(['api.sandbox.midtrans.com/v2/*' => Http::response($capture, 200)]);
+
+        $result = app(MidtransReconciliationService::class)->reconcile($payment->fresh());
+        $this->assertSame(200, $result['status']);
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->count());
+    }
+
+    public function test_existing_snap_redirect_is_blocked_when_maintenance_configuration_becomes_invalid(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $payment = $data['payment'];
+        $this->facility->update(['maintenance_duration_minutes' => null]);
+
+        try {
+            app(MidtransSnapService::class)->initiate($payment);
+            $this->fail('Checkout with missing maintenance duration should be blocked.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('maintenance_duration_minutes', $exception->errors());
+        }
+        $this->assertSame('pending', $payment->fresh()->status);
+    }
+
+    public function test_recoverable_maintenance_validation_keeps_verified_payment_event_without_approving_booking(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $invoice = $data['invoice'];
+        $payment = $data['payment'];
+        $beforeHistories = $booking->statusHistories()->count();
+        $this->partialMock(MaintenanceSchedulingService::class, function ($mock): void {
+            $mock->shouldReceive('hasValidDuration')->once()->andReturn(true);
+            $mock->shouldReceive('scheduleForBooking')->once()->andThrow(
+                \Illuminate\Validation\ValidationException::withMessages([
+                    'maintenance_duration_minutes' => ['Synthetic maintenance validation failure.'],
+                ])
+            );
+        });
+
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'capture'))->assertOk();
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('expired', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame($beforeHistories, $booking->statusHistories()->count());
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
+        $this->assertSame(0, $booking->documents()->where('document_type', 'surat_izin')->count());
+    }
+
+    public function test_new_facility_block_before_capture_prevents_booking_approval_but_records_verified_payment(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $booking = $data['booking'];
+        $invoice = $data['invoice'];
+        $payment = $data['payment'];
+        FacilityBlock::create([
+            'facility_id' => $this->facility->id,
+            'start_at' => $booking->start_at,
+            'end_at' => $booking->end_at,
+            'reason' => 'Blokir fasilitas uji setelah invoice terbit',
+            'block_type' => 'manual',
+            'is_active' => true,
+        ]);
+
+        $this->postJson('/midtrans/webhook', $this->signedStatus($payment, 'capture'))->assertOk();
+        $this->assertSame('paid_late', $payment->fresh()->status);
+        $this->assertSame('expired', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $booking->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+        $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
+        $this->assertSame(0, $booking->documents()->where('document_type', 'surat_izin')->count());
+    }
+
+    public function test_background_replays_after_final_demo_payment_are_idempotent_and_failed_invoice_job_is_obsolete(): void
+    {
+        $data = $this->createApprovedGuestBookingWithInvoice();
+        $this->enableSandboxDemoForDocumentTest();
+        $booking = $data['booking'];
+        $invoice = $data['invoice'];
+        $payment = $data['payment'];
+        $booking->update(['pricing_snapshot' => array_merge($booking->pricing_snapshot ?? [], [
+            'staging_demo' => true, 'environment_label' => StagingDemoMode::LABEL,
+        ])]);
+        $invoice->rate->update(['note' => StagingDemoMode::LABEL]);
+        $this->facility->update(['handover_minutes' => 30, 'maintenance_duration_minutes' => 60]);
+        $capture = $this->signedDemoStatus($payment, 'capture');
+
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+        $historyCount = $booking->statusHistories()->count();
+        $document = \App\Models\GeneratedDocument::where('booking_id', $booking->id)->sole();
+        $task = MaintenanceTask::where('booking_id', $booking->id)->sole();
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
+
+        Http::preventStrayRequests();
+        Http::fake(['api.sandbox.midtrans.com/v2/*' => Http::response($capture, 200)]);
+        $requestsBeforeStatus = Http::recorded()->count();
+        $statusResult = app(MidtransReconciliationService::class)->reconcile($payment->fresh());
+        $this->assertSame(200, $statusResult['status']);
+        $this->assertSame('Payment event already processed (idempotent)', $statusResult['message']);
+        $this->assertCount($requestsBeforeStatus + 1, Http::recorded());
+
+        $this->postJson('/midtrans/webhook', $this->signedDemoStatus($payment, 'pending'))->assertOk();
+        $this->postJson('/midtrans/webhook', $capture)->assertOk();
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $invoice->fresh()->status);
+        $this->assertSame('approved', $booking->fresh()->status);
+        $this->assertSame($historyCount, $booking->statusHistories()->count());
+        $this->assertSame(2, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+
+        $this->assertSame($document->id, app(PermitService::class)->issueIfReady($booking->fresh())->id);
+        $this->assertSame($document->id, app(PermitService::class)->issueIfReady($booking->fresh())->id);
+        app(MaintenanceSchedulingService::class)->scheduleForBooking($booking->fresh());
+        app(MaintenanceSchedulingService::class)->scheduleForBooking($booking->fresh());
+        $this->assertSame(1, \App\Models\GeneratedDocument::where('booking_id', $booking->id)->count());
+        $this->assertSame(1, $booking->documents()->where('document_type', 'surat_izin')->count());
+        $this->assertSame(1, MaintenanceTask::where('booking_id', $booking->id)->count());
+        $this->assertSame(2, FacilityBlock::where('maintenance_task_id', $task->id)->count());
+        $pdf = Storage::disk('local')->get($document->file_path);
+        $this->assertStringContainsString(PermitDocumentIdentity::PDF_MARKER, $pdf);
+        $this->assertStringContainsString('SIMULASI - TIDAK BERLAKU SEBAGAI SURAT IZIN RESMI', $pdf);
+        $this->assertStringNotContainsString('SURAT IZIN PENGGUNAAN FASILITAS KAMPUS', $pdf);
+
+        $invoice->update(['email_status' => 'failed', 'email_error' => 'historical synthetic failure']);
+        Mail::fake();
+        (new SendGuestInvoiceEmail($invoice->id))->handle();
+        (new SendGuestInvoiceEmail($invoice->id))->handle();
+        Mail::assertNothingSent();
+        $this->assertSame('failed', $invoice->fresh()->email_status);
+        $this->assertSame(['sent' => 0, 'waiting' => 0, 'failed' => 0],
+            app(GuestPaymentNoticeService::class)->retryPending());
+        Notification::assertSentOnDemandTimes(GuestPaymentConfirmed::class, 1);
+
+        $requestsBeforeScheduler = Http::recorded()->count();
+        $this->artisan('midtrans:reconcile --limit=50')->assertExitCode(0);
+        $this->assertCount($requestsBeforeScheduler, Http::recorded());
+        $this->assertSame(1, $booking->payments()->count());
+        $this->assertSame(1, $booking->invoices()->count());
+        $this->assertSame($historyCount, $booking->statusHistories()->count());
+    }
+
+    public function test_production_separate_signature_secret_covers_invalid_mismatch_duplicate_late_refund_and_chargeback(): void
+    {
+        $prodServerKey = 'Mid-server-production-fixture';
+        $prodSignatureSecret = 'prod-separate-signature-secret-2026';
+
+        $configureProduction = function () use ($prodServerKey, $prodSignatureSecret): void {
+            $this->app->detectEnvironment(fn () => 'production');
+            config([
+                'services.midtrans.production' => true,
+                'services.midtrans.production_merchant_verified' => true,
+                'services.midtrans.server_key' => $prodServerKey,
+                'services.midtrans.signature_secret_key' => $prodSignatureSecret,
+                'services.midtrans.legacy_server_key_signature' => false,
+                'sifora.documents.officially_approved' => false,
+            ]);
+        };
+
+        $sign = static fn (string $orderId, string $statusCode, string $grossAmount, string $secret): string =>
+            hash('sha512', $orderId.$statusCode.$grossAmount.$secret);
+
+        // 1-4: Valid signature, invalid / Server Key signature rejected, amount mismatch, duplicate replay
+        $normal = $this->createApprovedGuestBookingWithInvoice();
+        $configureProduction();
+        $payment = $normal['payment'];
+        $amount = number_format((float) $payment->amount, 2, '.', '');
+        $settlementPayload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'MIDTRANS-PROD-TRX-1',
+            'payment_type' => 'bank_transfer',
+            'fraud_status' => 'accept',
+            'settlement_time' => now()->format('Y-m-d H:i:s'),
+        ];
+
+        // Server Key must NOT verify webhooks when Signature Secret Key is configured.
+        $this->postJson('/midtrans/webhook', array_merge($settlementPayload, [
+            'signature_key' => $sign($payment->order_id, '200', $amount, $prodServerKey),
+        ]))->assertStatus(403);
+        $this->postJson('/midtrans/webhook', array_merge($settlementPayload, [
+            'signature_key' => str_repeat('b', 128),
+        ]))->assertStatus(403);
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame(0, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+
+        // Mismatched gross_amount even with valid Signature Secret Key for the forged amount -> 422.
+        $this->postJson('/midtrans/webhook', array_merge($settlementPayload, [
+            'gross_amount' => '1.00',
+            'signature_key' => $sign($payment->order_id, '200', '1.00', $prodSignatureSecret),
+        ]))->assertStatus(422);
+        $this->assertSame('pending', $payment->fresh()->status);
+
+        // Valid Signature Secret Key settlement + duplicate replay -> 200 idempotent, 1 event.
+        $validSettlement = array_merge($settlementPayload, [
+            'signature_key' => $sign($payment->order_id, '200', $amount, $prodSignatureSecret),
+        ]);
+        $this->postJson('/midtrans/webhook', $validSettlement)->assertOk();
+        $this->postJson('/midtrans/webhook', $validSettlement)
+            ->assertOk()
+            ->assertJsonPath('message', 'Payment event already processed (idempotent)');
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame('paid', $normal['invoice']->fresh()->status);
+        $this->assertSame('approved', $normal['booking']->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->count());
+
+        // 5: Refund (rejected if invalid/Server Key signature; recorded idempotently when valid without silent un-pay)
+        $refundPayload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'currency' => 'IDR',
+            'transaction_status' => 'refund',
+            'transaction_id' => 'MIDTRANS-PROD-TRX-1',
+            'payment_type' => 'bank_transfer',
+            'fraud_status' => 'accept',
+        ];
+        $this->postJson('/midtrans/webhook', array_merge($refundPayload, [
+            'signature_key' => $sign($payment->order_id, '200', $amount, $prodServerKey),
+        ]))->assertStatus(403);
+
+        $validRefund = array_merge($refundPayload, [
+            'signature_key' => $sign($payment->order_id, '200', $amount, $prodSignatureSecret),
+        ]);
+        $this->postJson('/midtrans/webhook', $validRefund)->assertOk();
+        $this->postJson('/midtrans/webhook', $validRefund)
+            ->assertOk()
+            ->assertJsonPath('message', 'Payment event already processed (idempotent)');
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->where('transaction_status', 'refund')->count());
+
+        // 6: Chargeback (rejected if invalid/Server Key signature; recorded idempotently when valid)
+        $chargebackPayload = [
+            'order_id' => $payment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $amount,
+            'currency' => 'IDR',
+            'transaction_status' => 'chargeback',
+            'transaction_id' => 'MIDTRANS-PROD-TRX-1',
+            'payment_type' => 'credit_card',
+            'fraud_status' => 'accept',
+        ];
+        $this->postJson('/midtrans/webhook', array_merge($chargebackPayload, [
+            'signature_key' => $sign($payment->order_id, '200', $amount, $prodServerKey),
+        ]))->assertStatus(403);
+
+        $validChargeback = array_merge($chargebackPayload, [
+            'signature_key' => $sign($payment->order_id, '200', $amount, $prodSignatureSecret),
+        ]);
+        $this->postJson('/midtrans/webhook', $validChargeback)->assertOk();
+        $this->postJson('/midtrans/webhook', $validChargeback)
+            ->assertOk()
+            ->assertJsonPath('message', 'Payment event already processed (idempotent)');
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $payment->id)->where('transaction_status', 'chargeback')->count());
+    }
+
+    public function test_production_late_settlement_with_separate_signature_secret_requires_manual_reconciliation(): void
+    {
+        $prodServerKey = 'Mid-server-production-fixture';
+        $prodSignatureSecret = 'prod-separate-signature-secret-2026';
+
+        $late = $this->createApprovedGuestBookingWithInvoice();
+        $latePayment = $late['payment'];
+        $pastDue = now()->subHours(2);
+        $late['booking']->update(['payment_due_at' => $pastDue]);
+        $late['invoice']->update(['due_at' => $pastDue]);
+        $latePayment->update(['expires_at' => $pastDue]);
+
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'services.midtrans.production' => true,
+            'services.midtrans.production_merchant_verified' => true,
+            'services.midtrans.server_key' => $prodServerKey,
+            'services.midtrans.signature_secret_key' => $prodSignatureSecret,
+            'services.midtrans.legacy_server_key_signature' => false,
+            'sifora.documents.officially_approved' => false,
+        ]);
+
+        $lateAmount = number_format((float) $latePayment->amount, 2, '.', '');
+        $latePayload = [
+            'order_id' => $latePayment->order_id,
+            'status_code' => '200',
+            'gross_amount' => $lateAmount,
+            'currency' => 'IDR',
+            'transaction_status' => 'settlement',
+            'transaction_id' => 'MIDTRANS-PROD-LATE-1',
+            'payment_type' => 'bank_transfer',
+            'fraud_status' => 'accept',
+            'settlement_time' => now()->format('Y-m-d H:i:s'),
+            'signature_key' => hash('sha512', $latePayment->order_id.'200'.$lateAmount.$prodSignatureSecret),
+        ];
+
+        $this->postJson('/midtrans/webhook', $latePayload)
+            ->assertOk()
+            ->assertJsonPath('message', 'Payment requires manual reconciliation');
+        $this->assertSame('paid_late', $latePayment->fresh()->status);
+        $this->assertSame('expired', $late['invoice']->fresh()->status);
+        $this->assertSame('awaiting_payment', $late['booking']->fresh()->status);
+        $this->assertSame(1, PaymentWebhookEvent::where('payment_id', $latePayment->id)->where('transaction_status', 'settlement')->count());
     }
 }

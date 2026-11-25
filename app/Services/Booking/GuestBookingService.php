@@ -17,6 +17,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 
 class GuestBookingService
@@ -121,6 +122,13 @@ class GuestBookingService
                     'email_verification_expires_at' => now()->addDays(2),
                     'submission_key' => $submissionKey,
                 ]);
+
+                if (($data['supporting_document'] ?? null) instanceof UploadedFile) {
+                    $document = app(BookingDocumentService::class)->storeDocument(
+                        $booking, $data['supporting_document'], 'supporting_document', null
+                    );
+                    $savedPaths[] = $document->file_path;
+                }
 
                 $pdfPath = "private/booking_documents/{$booking->id}/permohonan-{$code}.pdf";
                 $savedPaths[] = $pdfPath;

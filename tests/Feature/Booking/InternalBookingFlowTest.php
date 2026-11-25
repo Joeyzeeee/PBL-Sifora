@@ -17,6 +17,7 @@ use Database\Seeders\InternalTestingRoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -24,6 +25,7 @@ use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
+use Spatie\Permission\Models\Role;
 
 #[Group('internal')]
 class InternalBookingFlowTest extends TestCase
@@ -34,11 +36,24 @@ class InternalBookingFlowTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(InternalTestingRoleSeeder::class);
+        $this->prepareRoles();
         Http::fake();
         Mail::fake();
         Notification::fake();
         Storage::fake('local');
+    }
+
+    private function prepareRoles(): void
+    {
+        if (DB::getDriverName() === 'sqlite') {
+            $this->seed(InternalTestingRoleSeeder::class);
+
+            return;
+        }
+
+        foreach (['student', 'advisor', 'bau', 'leadership'] as $role) {
+            Role::findOrCreate($role, 'web');
+        }
     }
 
     private function account(string $role): User
@@ -66,7 +81,7 @@ class InternalBookingFlowTest extends TestCase
     #[DataProvider('internalRoles')]
     public function test_internal_account_can_log_in_and_only_open_its_own_dashboard(string $role, string $dashboard): void
     {
-        $this->seed(InternalTestingRoleSeeder::class);
+        $this->prepareRoles();
         $this->assertDatabaseCount('roles', 4);
         $this->assertDatabaseCount('users', 0);
         $this->assertDatabaseCount('permissions', 0);
@@ -126,7 +141,10 @@ class InternalBookingFlowTest extends TestCase
         $this->get(route('facility.approvals.index'))->assertOk()
             ->assertSee($booking->booking_code)->assertSee(route('approval.review', $wadirStep));
         $this->get(route('approval.review', $wadirStep))->assertOk();
-        $this->postJson(route('approval.process', $wadirStep), ['status' => 'approved'])->assertOk();
+        $this->app->detectEnvironment(fn () => 'production');
+        config(['sifora.documents.officially_approved' => false]);
+        $this->withSession(['_token' => 'csrf-fixture'])->postJson(route('approval.process', $wadirStep),
+            ['status' => 'approved', '_token' => 'csrf-fixture'])->assertOk();
 
         $this->assertSame('approved', $booking->fresh()->status);
         $this->assertSame('0.00', $booking->fresh()->price_amount);
@@ -139,6 +157,7 @@ class InternalBookingFlowTest extends TestCase
             'booking_id' => $booking->id, 'new_status' => 'approved', 'changed_by' => $wadirII->id,
         ]);
         $this->assertDatabaseHas('maintenance_tasks', ['booking_id' => $booking->id]);
+        $this->authorizeAndIssuePermit($booking);
         $permit = $booking->documents()->where('document_type', 'surat_izin')->sole();
         $this->actingAs($student)->get(route('booking.documents.download', $permit))->assertOk();
         $this->actingAs($this->account('student'))->get(route('booking.documents.download', $permit))->assertForbidden();
@@ -225,7 +244,12 @@ class InternalBookingFlowTest extends TestCase
             }
 
             $this->assertNull(app(PermitService::class)->issueIfReady($booking));
-            $this->actingAs($officer)->postJson(route('approval.process', $steps[$index]), ['status' => 'approved'])->assertOk();
+            if ($officer->is($wadirII)) {
+                $this->app->detectEnvironment(fn () => 'production');
+                config(['sifora.documents.officially_approved' => false]);
+            }
+            $this->actingAs($officer)->withSession(['_token' => 'csrf-fixture'])
+                ->postJson(route('approval.process', $steps[$index]), ['status' => 'approved', '_token' => 'csrf-fixture'])->assertOk();
             $this->assertDatabaseHas('activity_logs', [
                 'user_id' => $officer->id, 'action' => 'organization.approval.approved', 'subject_id' => $booking->id,
             ]);
@@ -235,10 +259,29 @@ class InternalBookingFlowTest extends TestCase
         $this->assertSame('0.00', $booking->fresh()->price_amount);
         $this->assertDatabaseCount('rental_invoices', 0);
         $this->assertDatabaseCount('payments', 0);
+        $this->authorizeAndIssuePermit($booking);
         $permit = $booking->documents()->where('document_type', 'surat_izin')->sole();
         $this->actingAs($student)->get(route('booking.documents.download', $permit))->assertOk();
         $this->actingAs($otherAdvisor)->get(route('booking.documents.download', $permit))->assertForbidden();
         Http::assertNothingSent();
+    }
+
+    private function authorizeAndIssuePermit(Booking $booking): void
+    {
+        $this->assertDatabaseCount('generated_documents', 0);
+        $this->assertDatabaseMissing('booking_documents', ['booking_id' => $booking->id, 'document_type' => 'surat_izin']);
+        Storage::disk('local')->assertMissing("private/booking_documents/{$booking->id}/surat-izin.pdf");
+        config([
+            'sifora.documents.officially_approved' => true,
+            'sifora.documents.public_base_url' => 'https://sifora.example.test',
+            'sifora.documents.signatory_name' => 'Test Signatory',
+            'sifora.documents.signatory_nip' => 'TEST-001',
+        ]);
+        $issuer = app(PermitService::class);
+        $document = $issuer->issueIfReady($booking);
+        $this->assertNotNull($document);
+        $this->assertSame($document->id, $issuer->issueIfReady($booking)->id);
+        $this->assertDatabaseCount('generated_documents', 1);
     }
 
     private function filledForm(string $component, Facility $facility): \Livewire\Features\SupportTesting\Testable

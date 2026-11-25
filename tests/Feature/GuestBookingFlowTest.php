@@ -89,7 +89,7 @@ class GuestBookingFlowTest extends TestCase
         $this->get(route('guest.booking.create'))->assertOk()
             ->assertSee('Langkah 1 dari 4')
             ->assertSee('Periksa dan kirim')
-            ->assertDontSee('type="file"', false);
+            ->assertSee('name="supporting_document"', false);
         $key = session('guest_submission_key');
         $date = now()->addDays($daysAhead)->format('Y-m-d');
         $response = $this->post(route('guest.booking.store'), [
@@ -218,7 +218,7 @@ class GuestBookingFlowTest extends TestCase
         $amount = '125000.00';
         $payload = [
             'order_id' => $payment->order_id, 'status_code' => '200',
-            'gross_amount' => $amount, 'transaction_status' => 'settlement',
+            'gross_amount' => $amount, 'currency' => 'IDR', 'transaction_status' => 'settlement',
             'transaction_id' => 'guest-transaction-1',
         ];
         $payload['signature_key'] = hash('sha512', $payment->order_id.'200'.$amount.'test_server_key');
@@ -260,7 +260,7 @@ class GuestBookingFlowTest extends TestCase
         $this->get($emailTrackUrl)->assertRedirect(route('guest.track.index'));
         $this->travelBack();
         $this->get(route('guest.track.index', ['kode' => $first->booking_code]))
-            ->assertOk()->assertSee('Surat Izin sudah terbit')->assertSee('Minta tautan dokumen')
+            ->assertOk()->assertSee('Disetujui')->assertDontSee('Minta tautan dokumen')
             ->assertDontSee('Unduh Surat Izin PDF');
         $this->get($firstTrackingUrl)->assertOk()->assertSee('Unduh Surat Izin PDF');
         $trackingToken = basename(parse_url($firstTrackingUrl, PHP_URL_PATH));
@@ -290,7 +290,7 @@ class GuestBookingFlowTest extends TestCase
         $payment = $booking->payments()->firstOrFail();
         $payload = [
             'order_id' => $payment->order_id, 'status_code' => '200',
-            'gross_amount' => '125000.00', 'transaction_status' => 'settlement',
+            'gross_amount' => '125000.00', 'currency' => 'IDR', 'transaction_status' => 'settlement',
             'transaction_id' => 'retry-test-settlement',
             'signature_key' => hash('sha512', $payment->order_id.'200'.'125000.00'.'test_server_key'),
         ];
@@ -371,6 +371,7 @@ class GuestBookingFlowTest extends TestCase
             'order_id' => $payment->order_id,
             'status_code' => '200',
             'gross_amount' => $amount,
+            'currency' => 'IDR',
             'transaction_status' => 'settlement',
             'transaction_id' => 'get-status-transaction',
             'payment_type' => 'bank_transfer',
@@ -426,6 +427,7 @@ class GuestBookingFlowTest extends TestCase
             'order_id' => $payment->order_id,
             'status_code' => '200',
             'gross_amount' => $amount,
+            'currency' => 'IDR',
             'transaction_status' => 'settlement',
             'transaction_id' => 'on-time-before-expiry-job',
             'payment_type' => 'bank_transfer',
@@ -470,6 +472,7 @@ class GuestBookingFlowTest extends TestCase
             'order_id' => $payment->order_id,
             'status_code' => '200',
             'gross_amount' => $amount,
+            'currency' => 'IDR',
             'transaction_status' => 'settlement',
             'transaction_id' => 'cancelled-booking-transaction',
             'fraud_status' => 'accept',
@@ -572,7 +575,7 @@ class GuestBookingFlowTest extends TestCase
         $amount = '125000.00';
         $payload = [
             'order_id' => $payment->order_id, 'status_code' => '200',
-            'gross_amount' => $amount, 'transaction_status' => 'settlement',
+            'gross_amount' => $amount, 'currency' => 'IDR', 'transaction_status' => 'settlement',
             'transaction_id' => 'late-guest-transaction',
             'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'test_server_key'),
         ];

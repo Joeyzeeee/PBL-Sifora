@@ -15,6 +15,7 @@ use App\Support\StagingDemoMode;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 
 class GuestBookingRevisionService
@@ -24,10 +25,11 @@ class GuestBookingRevisionService
     {
         $windows = GuestBookingWindows::fromInput($data);
         $pdfPath = null;
+        $supportingPath = null;
         $verificationToken = null;
         $trackingToken = null;
         try {
-            DB::transaction(function () use ($guest, $data, $windows, &$pdfPath, &$verificationToken, &$trackingToken): void {
+            DB::transaction(function () use ($guest, $data, $windows, &$pdfPath, &$supportingPath, &$verificationToken, &$trackingToken): void {
                 $booking = Booking::whereKey($guest->booking_id)->lockForUpdate()->firstOrFail();
                 if ($booking->status !== 'revision_required') {
                     throw ValidationException::withMessages(['revision' => 'Pengajuan ini tidak sedang menunggu revisi.']);
@@ -90,6 +92,12 @@ class GuestBookingRevisionService
                         'estimated_days' => count($windows),
                     ]),
                 ]);
+                if (($data['supporting_document'] ?? null) instanceof UploadedFile) {
+                    $document = app(BookingDocumentService::class)->storeDocument(
+                        $booking, $data['supporting_document'], 'supporting_document', null
+                    );
+                    $supportingPath = $document->file_path;
+                }
                 $pdfPath = 'private/booking_documents/'.$booking->id.'/permohonan-revisi-'.Str::uuid().'.pdf';
                 app(BookingDocumentService::class)->storeApplicationForm($booking->fresh(), null, $pdfPath);
 
@@ -122,6 +130,9 @@ class GuestBookingRevisionService
         } catch (\Throwable $exception) {
             if ($pdfPath) {
                 Storage::disk('local')->delete($pdfPath);
+            }
+            if ($supportingPath) {
+                Storage::disk('local')->delete($supportingPath);
             }
             throw $exception;
         }

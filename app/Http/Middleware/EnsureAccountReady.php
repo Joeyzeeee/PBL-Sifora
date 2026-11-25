@@ -26,7 +26,7 @@ class EnsureAccountReady
         }
 
         if ($user->hasRole('external') && ! $user->hasVerifiedEmail()) {
-            if (! $request->routeIs('verification.*', 'logout')) {
+            if (! $request->routeIs('verification.*', 'password.change', 'password.update', 'logout')) {
                 return redirect()->route('verification.notice');
             }
         }

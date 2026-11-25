@@ -23,6 +23,22 @@ class MaintenanceSchedulingService
         private readonly MaintenanceAssignmentService $assignmentService,
     ) {}
 
+    public function hasValidDuration(Facility $facility): bool
+    {
+        $minutes = $facility->maintenance_duration_minutes;
+
+        return $minutes !== null && $minutes >= 15 && $minutes <= 1440;
+    }
+
+    public function assertFacilityConfigured(Facility $facility): void
+    {
+        if (! $this->hasValidDuration($facility)) {
+            throw ValidationException::withMessages([
+                'maintenance_duration_minutes' => ["Durasi maintenance {$facility->name} belum valid. Admin BAU harus mengisi 15 sampai 1440 menit sebelum peminjaman dikonfirmasi."],
+            ]);
+        }
+    }
+
     /**
      * Buat jadwal maintenance otomatis untuk booking terkonfirmasi secara idempoten.
      *
@@ -78,11 +94,7 @@ class MaintenanceSchedulingService
                     continue;
                 }
 
-                if ($facility->maintenance_duration_minutes === null || $facility->maintenance_duration_minutes < 15) {
-                    throw ValidationException::withMessages([
-                        'maintenance_duration_minutes' => ["Durasi maintenance {$facility->name} belum diatur. Admin BAU harus mengisi durasi pada Daftar Fasilitas sebelum peminjaman dikonfirmasi."],
-                    ]);
-                }
+                $this->assertFacilityConfigured($facility);
 
                 $handoverMinutes = $facility->handover_minutes ?? 0;
                 $durationMinutes = $facility->maintenance_duration_minutes;

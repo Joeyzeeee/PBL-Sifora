@@ -48,27 +48,8 @@
                         <h2 id="tracking-result-title">{{ $booking->booking_code }}</h2>
                         <dl class="sf-guest-review">
                             <div><dt>Status</dt><dd>{{ match($booking->status) { 'submitted' => 'Menunggu Review BAU', 'under_review' => 'Diverifikasi BAU · Menunggu Wadir II', 'awaiting_payment' => 'Disetujui Wadir II · Menunggu Pembayaran', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', 'payment_expired', 'expired' => 'Dibatalkan: pembayaran melewati tenggat', 'cancelled' => 'Dibatalkan', default => 'Dalam Proses' } }}</dd></div>
-                            <div><dt>Fasilitas</dt><dd>{{ $booking->facility?->name ?? 'Fasilitas kampus' }}</dd></div>
-                            <div><dt>Jadwal</dt><dd>{{ $booking->start_at?->format('d M Y H:i') }}–{{ $booking->end_at?->format('H:i') }} WIB</dd></div>
-                            <div><dt>Diajukan</dt><dd>{{ $booking->submitted_at?->format('d M Y H:i') }} WIB</dd></div>
                         </dl>
-                        <p>
-                            @if($booking->status === 'awaiting_payment')
-                                @if($booking->payment_due_at?->isPast())Batas pembayaran telah lewat. Hubungi BAU untuk meninjau pengajuan ini.
-                                @elseif($booking->invoices->contains('status', 'issued'))Invoice sudah terbit. Gunakan tautan pribadi dari email PIC untuk melihat PDF dan membayar.
-                                @else Invoice belum terbit. Hubungi BAU untuk meninjau penerbitan tagihan.
-                                @endif
-                                Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
-                            @elseif($booking->status === 'approved' && $permitAvailable)
-                                Surat Izin sudah terbit. Unduh PDF melalui tautan lacak pribadi dari email PIC.
-                            @else
-                                Untuk melihat dokumen pribadi, gunakan tautan dari email PIC.
-                            @endif
-                            Jika tautan hilang atau belum diterima, gunakan formulir permintaan tautan baru.
-                        </p>
-                        @if($booking->status === 'approved' && $permitAvailable)
-                            <a class="sf-button sf-button-primary sf-track-document-action" href="#tautan-pribadi">Minta tautan dokumen</a>
-                        @endif
+                        <p>Untuk melihat dokumen pribadi, invoice, dan rincian pengajuan, gunakan tautan dari email PIC yang terdaftar. Jika tautan hilang, gunakan formulir permintaan tautan baru.</p>
                     </section>
                 @else
                     <div class="sf-guest-alert" role="alert">{{ $invalid ? 'Format kode belum sesuai. Periksa kembali kode pengajuan.' : 'Kode pengajuan tidak ditemukan. Periksa kembali kode dari email atau halaman berhasil.' }}</div>

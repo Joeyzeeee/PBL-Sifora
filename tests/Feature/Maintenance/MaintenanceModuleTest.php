@@ -27,6 +27,7 @@ use Database\Seeders\MaintenanceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -183,6 +184,9 @@ class MaintenanceModuleTest extends TestCase
             $this->fail('Konfirmasi tanpa durasi harus ditolak.');
         } catch (ValidationException $e) {
             $this->assertArrayHasKey('maintenance_duration_minutes', $e->errors());
+            $traceClasses = array_column($e->getTrace(), 'class');
+            $this->assertContains(MaintenanceSchedulingService::class, $traceClasses);
+            $this->assertContains(BookingWorkflowService::class, $traceClasses);
         }
         $this->assertSame('submitted', $booking->fresh()->status);
         $this->assertSame(0, MaintenanceTask::where('booking_id', $booking->id)->count());
@@ -813,7 +817,7 @@ class MaintenanceModuleTest extends TestCase
         ])->assertSessionHasErrors('verification');
     }
 
-    public function test_legacy_admin_maintenance_route_bau_dashboard_summary_and_seeder(): void
+    public function test_legacy_admin_maintenance_route_bau_dashboard_summary(): void
     {
         $startAt = CarbonImmutable::now('Asia/Jakarta')->startOfHour()->addHours(2);
         $task = MaintenanceTask::create([
@@ -843,6 +847,13 @@ class MaintenanceModuleTest extends TestCase
             ->assertSee(route('admin.maintenance.calendar'))
             ->assertViewHas('kpi', fn (array $kpi) => array_key_exists('overdue_maintenance_count', $kpi)
                 && array_key_exists('needs_action', $kpi));
+    }
+
+    public function test_maintenance_seeder_is_idempotent_on_sqlite(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('MaintenanceSeeder sengaja hanya tersedia pada SQLite testing.');
+        }
 
         $this->seed(MaintenanceSeeder::class);
         $this->seed(MaintenanceSeeder::class);
@@ -853,6 +864,10 @@ class MaintenanceModuleTest extends TestCase
 
     public function test_unmigrated_schema_renders_helpful_setup_page_and_migrations_are_reentrant(): void
     {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('Simulasi skema maintenance tidak termigrasi memakai drop tabel SQLite.');
+        }
+
         $migration1 = require base_path('database/migrations/2026_11_11_000001_extend_facilities_and_blocks_for_maintenance.php');
         $migration1->up();
         $this->assertTrue(Schema::hasIndex('facility_blocks', 'facility_blocks_active_window_idx'));

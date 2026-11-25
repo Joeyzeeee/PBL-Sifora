@@ -22,18 +22,23 @@ class MidtransReconciliationService
             return ['status' => 503, 'message' => 'Payment gateway not configured'];
         }
         MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
+        if (app()->environment('staging')) {
+            MidtransEnvironment::signatureSecretKey();
+        }
 
         $base = config('services.midtrans.production')
             ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
         $response = $this->request($serverKey)
             ->get($base.'/v2/'.rawurlencode($payment->order_id).'/status');
-        $response->throw();
+        if (! $response->successful()) {
+            throw new \RuntimeException('Midtrans menolak permintaan status.', $response->status());
+        }
         $payload = $response->json();
         if (! is_array($payload)) {
             return ['status' => 502, 'message' => 'Invalid response from payment gateway'];
         }
 
-        $result = $this->processor->process($payload, trustedDirectCall: true);
+        $result = $this->processor->process($payload);
         $result['transaction_status'] = is_string($payload['transaction_status'] ?? null)
             ? $payload['transaction_status'] : null;
         return $result;
@@ -41,7 +46,7 @@ class MidtransReconciliationService
 
     private function request(string $serverKey): PendingRequest
     {
-        $request = Http::timeout(15)->withBasicAuth($serverKey, '')->acceptJson();
+        $request = Http::timeout(15)->withoutRedirecting()->withBasicAuth($serverKey, '')->acceptJson();
         if ($bundle = config('services.midtrans.ca_bundle')) {
             $path = preg_match('~^(?:[A-Za-z]:[\\\\/]|/)~', $bundle) ? $bundle : base_path($bundle);
             if (! is_file($path) || ! is_readable($path)) {

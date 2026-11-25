@@ -43,7 +43,7 @@
             </div>
         @endif
 
-        <form id="guest-booking-form" method="POST" action="{{ $revisionBooking ? route('guest.revision.update', $revisionToken) : route('guest.booking.store') }}" class="sf-guest-card" data-availability-url="{{ route('guest.booking.availability') }}">
+        <form id="guest-booking-form" method="POST" enctype="multipart/form-data" action="{{ $revisionBooking ? route('guest.revision.update', $revisionToken) : route('guest.booking.store') }}" class="sf-guest-card" data-availability-url="{{ route('guest.booking.availability') }}">
             @csrf
             <input type="hidden" name="submission_key" value="{{ $submissionKey }}">
             @if($errors->any())
@@ -236,7 +236,11 @@
             <!-- Langkah 4: Konfirmasi -->
             <section data-step="4" class="sf-guest-step" hidden>
                 <h2>Periksa dan kirim</h2>
-                <p>Pastikan data berikut benar. Saat Anda menekan Kirim Pengajuan, sistem membuat PDF Form Permohonan secara otomatis; Anda tidak perlu mengunggah PDF.</p>
+                <p>Pastikan data berikut benar. Sistem membuat PDF Form Permohonan otomatis. Jika ada surat pendukung, unggah di bawah ini.</p>
+                <label class="sf-guest-wide">Dokumen pendukung (opsional, PDF/JPG/PNG, maksimal 5 MB)
+                    <input type="file" name="supporting_document" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                </label>
+                @error('supporting_document')<span class="text-xs text-rose-600 font-semibold block mt-1">{{ $message }}</span>@enderror
                 <dl id="guest-review" class="sf-guest-review"></dl>
                 <label class="sf-guest-agreement">
                     <input type="checkbox" name="terms_accepted" value="1" required> Saya menyatakan data yang saya isi benar dan menyetujui ketentuan penggunaan fasilitas Graha.

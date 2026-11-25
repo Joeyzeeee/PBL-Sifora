@@ -13,7 +13,9 @@ use App\Models\RentalInvoice;
 use App\Models\User;
 use App\Notifications\GuestTrackingLinkRenewed;
 use App\Services\Booking\GuestBookingService;
+use App\Services\Booking\MidtransSnapService;
 use App\Support\MidtransEnvironment;
+use App\Support\StagingDemoMode;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
@@ -84,6 +86,109 @@ class GrahaInvoiceFlowTest extends TestCase
             'status' => 'approved', 'proposed_by' => $this->bau->id,
             'approved_by' => $this->leader->id, 'approved_at' => now(),
         ]);
+    }
+
+    private function rejectInvoiceForRate(FacilityDailyRate $rate): void
+    {
+        $result = $this->submit('Tarif Tidak Layak '.$rate->id);
+        $booking = $result['booking'];
+        $bau = $booking->approvals()->where('role_name', 'bau')->firstOrFail();
+        $wad = $booking->approvals()->where('role_name', 'leadership')->firstOrFail();
+        $this->actingAs($this->bau)->postJson('/approvals/'.$bau->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->actingAs($this->leader)->postJson('/approvals/'.$wad->id.'/process', ['status' => 'approved'])
+            ->assertStatus(422);
+        $this->assertSame('pending', $wad->fresh()->status);
+        $this->assertSame('under_review', $booking->fresh()->status);
+        $this->assertSame(0, $booking->invoices()->count());
+        $this->assertSame(0, $booking->payments()->count());
+    }
+
+    public function test_operational_invoice_excludes_approved_simulation_rate_even_if_it_is_newer(): void
+    {
+        $official = $this->rate(125000, now()->subDays(2)->toDateString());
+        $simulation = $this->rate(5000000, now()->subDay()->toDateString());
+        $simulation->update(['note' => StagingDemoMode::LABEL]);
+
+        $result = $this->submit('Tarif Resmi Dipilih');
+        $invoice = $this->approve($result['booking']);
+        $this->assertSame($official->id, $invoice->facility_daily_rate_id);
+        $this->assertSame('125000.00', $invoice->daily_rate);
+        $this->assertSame('125000.00', $invoice->total);
+        $this->assertSame(1, $result['booking']->invoices()->count());
+    }
+
+    public function test_same_effective_date_uses_latest_approval_deterministically(): void
+    {
+        $date = now()->subDay()->toDateString();
+        $older = $this->rate(125000, $date);
+        $older->update(['approved_at' => now()->subHour()]);
+        $newer = $this->rate(150000, $date);
+
+        $result = $this->submit('Tarif Terbaru Sah');
+        $invoice = $this->approve($result['booking']);
+        $this->assertSame($newer->id, $invoice->facility_daily_rate_id);
+        $this->assertSame('150000.00', $invoice->daily_rate);
+        $this->assertSame(150000, (int) $invoice->payment->amount);
+    }
+
+    public function test_simulation_rate_alone_cannot_generate_operational_invoice(): void
+    {
+        $simulation = $this->rate(5000000);
+        $simulation->update(['note' => StagingDemoMode::LABEL]);
+        $this->rejectInvoiceForRate($simulation);
+    }
+
+    public function test_draft_rejected_future_and_unapproved_rates_cannot_generate_invoice(): void
+    {
+        $draft = $this->rate(125000);
+        $draft->update(['status' => 'pending']);
+        $this->rejectInvoiceForRate($draft);
+
+        $draft->update(['status' => 'rejected']);
+        $this->rejectInvoiceForRate($draft);
+
+        $draft->update(['status' => 'approved', 'effective_date' => now()->addMonth()]);
+        $this->rejectInvoiceForRate($draft);
+
+        $draft->update(['effective_date' => now()->subDay(), 'approved_by' => null, 'approved_at' => null]);
+        $this->rejectInvoiceForRate($draft);
+    }
+
+    public function test_rate_for_another_facility_is_not_used_as_fallback(): void
+    {
+        $otherFacility = $this->facility->replicate();
+        $otherFacility->code = 'OTHER-RATE-TEST';
+        $otherFacility->save();
+        $other = $this->rate(125000);
+        $other->update(['facility_id' => $otherFacility->id]);
+        $this->rejectInvoiceForRate($other);
+    }
+
+    public function test_pending_legacy_invoice_with_simulation_rate_cannot_checkout_or_settle(): void
+    {
+        $rate = $this->rate(125000);
+        $result = $this->submit('Invoice Historis Simulasi');
+        $invoice = $this->approve($result['booking']);
+        $result['booking']->guestApplicant->update(['email_verified_at' => now()]);
+        $rate->update(['note' => StagingDemoMode::LABEL]);
+
+        $this->post(route('guest.payment.prepare', $result['token']))->assertStatus(409);
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
+        $this->post($payUrl)->assertStatus(409);
+
+        $payment = $invoice->payment;
+        $amount = number_format((float) $payment->amount, 2, '.', '');
+        $this->postJson('/midtrans/webhook', [
+            'order_id' => $payment->order_id, 'status_code' => '200', 'gross_amount' => $amount, 'currency' => 'IDR',
+            'signature_key' => hash('sha512', $payment->order_id.'200'.$amount.'test_server_key'),
+            'transaction_status' => 'settlement', 'transaction_id' => 'SIM-RATE-LEGACY',
+        ])->assertStatus(409);
+
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('issued', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $result['booking']->fresh()->status);
+        $this->assertSame('125000.00', $invoice->fresh()->daily_rate);
+        $this->assertSame(0, $result['booking']->documents()->where('document_type', 'surat_izin')->count());
     }
 
     /** @return array{booking: Booking, token: string, verificationToken: string} */
@@ -209,18 +314,105 @@ class GrahaInvoiceFlowTest extends TestCase
         MidtransEnvironment::assertServerKeyMatchesEnvironment('Mid-server-example');
     }
 
+    public function test_staging_and_production_reject_placeholder_server_keys(): void
+    {
+        app()->detectEnvironment(fn () => 'staging');
+        try {
+            foreach ([false, true] as $production) {
+                config(['services.midtrans.production' => $production]);
+                try {
+                    MidtransEnvironment::assertServerKeyMatchesEnvironment('test_server_key');
+                    $this->fail('Placeholder Server Key diterima di lingkungan nonlokal.');
+                } catch (\RuntimeException $exception) {
+                    $this->assertStringContainsString('Placeholder Midtrans Server Key', $exception->getMessage());
+                }
+            }
+        } finally {
+            app()->detectEnvironment(fn () => 'testing');
+            config(['services.midtrans.production' => false]);
+        }
+    }
+
     public function test_valid_signed_payment_redirects_to_sandbox_and_expired_invoice_is_blocked(): void
     {
         $this->rate(125000);
         $result = $this->submit();
         $invoice = $this->approve($result['booking']);
+        $result['booking']->guestApplicant->update(['email_verified_at' => now()]);
         $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
         $this->post($payUrl)->assertRedirect('https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-test');
         $this->assertSame('issued', $invoice->fresh()->status);
         $this->assertSame('pending', $invoice->payment->fresh()->status);
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/snap/v1/transactions')
+            && ! $request->hasHeader('X-Override-Notification')
+            && ! $request->hasHeader('X-Append-Notification'));
 
         $invoice->update(['due_at' => now()->subSecond()]);
         $this->post($payUrl)->assertStatus(409);
+    }
+
+    public function test_production_checkout_never_sends_staging_notification_override(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit();
+        $invoice = $this->approve($result['booking']);
+        $payment = $invoice->payment;
+        $payment->update(['redirect_url' => null]);
+
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'app.url' => 'https://sifora.example.test',
+            'services.midtrans.production' => true,
+            'services.midtrans.server_key' => 'Mid-server-production-testing-only',
+            'services.midtrans.production_merchant_verified' => true,
+            'services.midtrans.signature_secret_key' => 'production-signature-testing-only',
+            'services.midtrans.staging_override_enabled' => true,
+            'services.midtrans.staging_override_url' => 'https://stage.example.test/midtrans/webhook',
+        ]);
+        URL::forceRootUrl('https://sifora.example.test');
+        Http::fake(['app.midtrans.com/*' => Http::sequence()
+            ->push(['redirect_url' => 'https://app.sandbox.midtrans.com/snap/rejected'])
+            ->push(['token' => 'snap-production-fake',
+                'redirect_url' => 'https://app.midtrans.com/snap/v2/vtweb/snap-production-fake'])]);
+        try {
+            app(MidtransSnapService::class)->initiate($payment->fresh());
+            self::fail('Production accepted a Sandbox URL from Snap');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('URL pembayaran Midtrans tidak valid.', $e->getMessage());
+        }
+        $this->assertNull($payment->fresh()->redirect_url);
+
+        app(MidtransSnapService::class)->initiate($payment->fresh());
+
+        Http::assertSent(fn ($request) => $request->url() === 'https://app.midtrans.com/snap/v1/transactions'
+            && $request->hasHeader('Authorization', 'Basic '.base64_encode('Mid-server-production-testing-only:'))
+            && ! $request->hasHeader('X-Override-Notification')
+            && ! $request->hasHeader('X-Append-Notification'));
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertSame('issued', $invoice->fresh()->status);
+    }
+
+    public function test_unverified_email_cannot_open_invoice_or_start_payment_even_with_private_links(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit('Perlu Verifikasi Email');
+        $invoice = $this->approve($result['booking']);
+        $showUrl = URL::temporarySignedRoute('guest.invoice.show', now()->addMinutes(10), ['invoice' => $invoice->id]);
+        $downloadUrl = URL::temporarySignedRoute('guest.invoice.download', now()->addMinutes(10), ['invoice' => $invoice->id]);
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
+
+        $this->get(route('guest.track', $result['token']))->assertOk()
+            ->assertSee('Verifikasi email PIC')->assertDontSee($invoice->invoice_number)
+            ->assertDontSee('Bayar Sekarang');
+        $this->get($showUrl)->assertForbidden();
+        $this->get($downloadUrl)->assertForbidden();
+        $this->post($payUrl)->assertForbidden();
+        $this->post(route('guest.payment.prepare', $result['token']))->assertForbidden();
+        $this->assertSame('pending', $invoice->payment->fresh()->status);
+
+        $this->get(route('guest.email.verify', $result['verificationToken']))->assertRedirect();
+        $this->get(route('guest.track', $result['token']))->assertOk()->assertSee($invoice->invoice_number);
+        $this->get($showUrl)->assertOk();
     }
 
     public function test_snap_return_keeps_private_context_without_trusting_browser_status(): void
@@ -229,6 +421,7 @@ class GrahaInvoiceFlowTest extends TestCase
         $result = $this->submit('Seminar Return Midtrans');
         $booking = $result['booking'];
         $invoice = $this->approve($booking);
+        $booking->guestApplicant->update(['email_verified_at' => now()]);
         $payment = $invoice->payment;
         $finishUrl = null;
 
@@ -276,6 +469,7 @@ class GrahaInvoiceFlowTest extends TestCase
             'order_id' => $payment->order_id,
             'status_code' => '200',
             'gross_amount' => '125000.00',
+            'currency' => 'IDR',
             'transaction_status' => 'settlement',
             'transaction_id' => 'return-flow-settlement',
             'fraud_status' => 'accept',
@@ -300,6 +494,7 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->rate(125000);
         $first = $this->submit('Invoice Pertama');
         $firstInvoice = $this->approve($first['booking']);
+        $first['booking']->guestApplicant->update(['email_verified_at' => now()]);
         $second = $this->submit('Invoice Kedua', 1, 10);
         $secondInvoice = $this->approve($second['booking']);
         $finishUrl = null;
@@ -333,13 +528,14 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->rate(125000);
         $result = $this->submit();
         $invoice = $this->approve($result['booking']);
+        $result['booking']->guestApplicant->update(['email_verified_at' => now()]);
         $invoice->payment->update(['redirect_url' => null, 'snap_token' => null]);
         Http::swap((new Factory)->preventStrayRequests());
         Http::fake(['app.sandbox.midtrans.com/*' => Http::response(['error' => 'Unauthorized'], 401)]);
 
         $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
         $this->post($payUrl)->assertRedirect()->assertSessionHasErrors([
-            'payment' => 'Midtrans menolak autentikasi pembayaran. Tagihan Anda belum dibayar; hubungi BAU untuk memeriksa Server Key Sandbox.',
+            'payment' => 'Midtrans menolak autentikasi pembayaran. Hubungi BAU.',
         ]);
 
         $this->assertSame('issued', $invoice->fresh()->status);
@@ -352,6 +548,7 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->rate(125000);
         $result = $this->submit('Tidak Boleh Simulasi di Staging');
         $invoice = $this->approve($result['booking']);
+        $result['booking']->guestApplicant->update(['email_verified_at' => now()]);
         $originalEnvironment = app()->environment();
         $this->withoutMiddleware(PreventRequestForgery::class);
         app()->detectEnvironment(fn () => 'staging');
@@ -369,6 +566,46 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->assertSame('issued', $invoice->fresh()->status);
         $this->assertSame('pending', $invoice->payment->fresh()->status);
         $this->assertSame('awaiting_payment', $result['booking']->fresh()->status);
+    }
+
+    public function test_missing_key_cannot_settle_through_either_guest_payment_endpoint_or_cli(): void
+    {
+        $this->rate(125000);
+        $result = $this->submit('Pembayaran Tanpa Kredensial');
+        $invoice = $this->approve($result['booking']);
+        $result['booking']->guestApplicant->update(['email_verified_at' => now()]);
+        config(['services.midtrans.server_key' => null]);
+
+        $this->post(route('guest.payment.prepare', $result['token']))
+            ->assertRedirect()->assertSessionHasErrors('payment');
+        $payUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $invoice->id]);
+        $this->post($payUrl)->assertRedirect()->assertSessionHasErrors('payment');
+        $this->artisan('booking:simulate-payment', ['code' => $result['booking']->booking_code])
+            ->assertFailed();
+
+        $this->assertSame('pending', $invoice->payment->fresh()->status);
+        $this->assertSame('issued', $invoice->fresh()->status);
+        $this->assertSame('awaiting_payment', $result['booking']->fresh()->status);
+        $this->assertDatabaseMissing('booking_documents', [
+            'booking_id' => $result['booking']->id, 'document_type' => 'surat_izin',
+        ]);
+    }
+
+    public function test_guest_cannot_use_another_invoice_or_tracking_token_to_start_payment(): void
+    {
+        $this->rate(125000);
+        $first = $this->submit('Tagihan Pemohon Pertama');
+        $firstInvoice = $this->approve($first['booking']);
+        $second = $this->submit('Tagihan Pemohon Kedua', 1, 10);
+        $secondInvoice = $this->approve($second['booking']);
+
+        $this->post(route('guest.invoice.pay', $secondInvoice->id))->assertForbidden();
+        $firstSignedUrl = URL::temporarySignedRoute('guest.invoice.pay', now()->addMinutes(10), ['invoice' => $firstInvoice->id]);
+        $this->post(str_replace($firstInvoice->id, $secondInvoice->id, $firstSignedUrl))->assertForbidden();
+        $this->post(route('guest.payment.prepare', str_repeat('x', 48)))->assertNotFound();
+
+        $this->assertSame('pending', $firstInvoice->payment->fresh()->status);
+        $this->assertSame('pending', $secondInvoice->payment->fresh()->status);
     }
 
     public function test_wadir_approval_issues_one_invoice_and_verified_email_with_private_tracking(): void
@@ -441,6 +678,26 @@ class GrahaInvoiceFlowTest extends TestCase
         $this->assertSame('under_review', $booking->fresh()->status);
         $this->assertSame(0, $booking->invoices()->count());
         $this->assertSame(0, $booking->payments()->count());
+    }
+
+    public function test_missing_maintenance_duration_blocks_invoice_before_any_checkout(): void
+    {
+        $this->rate(125000);
+        $this->facility->update(['maintenance_duration_minutes' => null]);
+        $result = $this->submit('Durasi Maintenance Belum Siap');
+        $booking = $result['booking'];
+        $bau = $booking->approvals()->where('role_name', 'bau')->firstOrFail();
+        $wad = $booking->approvals()->where('role_name', 'leadership')->firstOrFail();
+
+        $this->actingAs($this->bau)->postJson('/approvals/'.$bau->id.'/process', ['status' => 'approved'])->assertOk();
+        $this->actingAs($this->leader)->postJson('/approvals/'.$wad->id.'/process', ['status' => 'approved'])
+            ->assertStatus(422)->assertJsonValidationErrors('maintenance_duration_minutes');
+
+        $this->assertSame('pending', $wad->fresh()->status);
+        $this->assertSame('under_review', $booking->fresh()->status);
+        $this->assertSame(0, $booking->invoices()->count());
+        $this->assertSame(0, $booking->payments()->count());
+        Http::assertNothingSent();
     }
 
     public function test_invoice_snapshot_survives_rate_change_and_void_blocks_payment(): void

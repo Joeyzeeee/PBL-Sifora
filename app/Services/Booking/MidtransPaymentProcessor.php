@@ -5,6 +5,7 @@ namespace App\Services\Booking;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\PaymentWebhookEvent;
+use App\Services\Maintenance\MaintenanceSchedulingService;
 use App\Support\FacilityAvailability;
 use App\Support\MidtransEnvironment;
 use App\Support\StagingDemoMode;
@@ -12,11 +13,12 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class MidtransPaymentProcessor
 {
     /** @return array{status: int, message: string} */
-    public function process(array $payload, bool $trustedDirectCall = false): array
+    public function process(array $payload): array
     {
         $orderId = $payload['order_id'] ?? null;
         $statusCode = $payload['status_code'] ?? null;
@@ -32,26 +34,21 @@ class MidtransPaymentProcessor
             return $this->result(400, 'Invalid payload format');
         }
 
-        $signatureSecret = config('services.midtrans.signature_secret_key')
-            ?: config('services.midtrans.server_key');
-        if (! $signatureSecret) {
+        $serverKey = (string) config('services.midtrans.server_key');
+        if (trim($serverKey) === '') {
             return $this->result(503, 'Payment gateway not configured');
         }
         try {
-            MidtransEnvironment::assertServerKeyMatchesEnvironment($signatureSecret);
+            MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
+            $signatureSecret = MidtransEnvironment::signatureSecretKey();
         } catch (\RuntimeException $exception) {
             Log::error($exception->getMessage());
 
-            return $this->result(503, 'Payment gateway environment mismatch');
+            return $this->result(503, 'Payment gateway not configured');
         }
 
         $calculatedSignature = hash('sha512', $orderId.$statusCode.$grossAmount.$signatureSecret);
-        $serverKeySignature = hash('sha512', $orderId.$statusCode.$grossAmount.(string) config('services.midtrans.server_key'));
-
-        $signatureMatches = hash_equals($calculatedSignature, $signatureKey)
-            || ($trustedDirectCall && hash_equals($serverKeySignature, $signatureKey));
-
-        if (! $signatureMatches) {
+        if (! hash_equals($calculatedSignature, $signatureKey)) {
             Log::warning('Midtrans notification signature tidak valid.', ['order_id' => $orderId]);
 
             return $this->result(403, 'Invalid signature');
@@ -68,19 +65,23 @@ class MidtransPaymentProcessor
         $successfulPayment = in_array($transactionStatus, ['settlement', 'capture'], true)
             && $statusCode === '200'
             && ($fraudStatus === null || $fraudStatus === 'accept');
+        $currency = $payload['currency'] ?? null;
+        if (($currency !== null && $currency !== 'IDR')
+            || ($successfulPayment && $currency !== 'IDR')) {
+            return $this->result(422, 'Payment currency mismatch');
+        }
         $eventHash = hash('sha256', $orderId.$transactionStatus.$statusCode
             .($payload['transaction_id'] ?? '').($payload['fraud_status'] ?? ''));
 
         return DB::transaction(function () use (
-            $payload, $orderId, $transactionStatus, $eventHash, $grossAmount, $successfulPayment
+            $payload, $orderId, $transactionStatus, $eventHash, $grossAmount, $successfulPayment, $currency
         ): array {
-            if (PaymentWebhookEvent::where('event_hash', $eventHash)->lockForUpdate()->exists()) {
-                return $this->result(200, 'Payment event already processed (idempotent)');
-            }
-
             $payment = Payment::where('order_id', $orderId)->lockForUpdate()->first();
             if (! $payment) {
                 return $this->result(404, 'Payment record not found');
+            }
+            if ($payment->gateway !== 'midtrans') {
+                return $this->result(409, 'Payment gateway mismatch');
             }
             if ($this->normalizedAmount((string) $grossAmount) === null
                 || $this->normalizedAmount((string) $grossAmount) !== $this->normalizedAmount((string) $payment->amount)) {
@@ -100,30 +101,50 @@ class MidtransPaymentProcessor
                 || ! $booking->facility?->allow_external) {
                 return $this->result(409, 'Payment route is only available for external Graha rental');
             }
+            $invoice = $payment->invoice;
+            if (! $invoice || $invoice->booking_id !== $booking->id
+                || $invoice->payment_id !== $payment->id) {
+                return $this->result(409, 'Payment invoice mismatch');
+            }
+            if (($currency !== null && $currency !== $invoice->currency)
+                || ($successfulPayment && $invoice->currency !== 'IDR')) {
+                return $this->result(422, 'Payment currency mismatch');
+            }
+            if ($payment->transaction_id && is_string($payload['transaction_id'] ?? null)
+                && ! hash_equals($payment->transaction_id, $payload['transaction_id'])) {
+                return $this->result(409, 'Payment transaction mismatch');
+            }
+            if (! app(StagingDemoMode::class)->isDemoBooking($booking)
+                && (! $invoice->rate || app(StagingDemoMode::class)->isSimulationRate($invoice->rate))) {
+                Log::warning('Settlement invoice operasional dengan tarif simulasi ditahan untuk rekonsiliasi.', [
+                    'order_id' => $orderId, 'booking_id' => $booking->id, 'invoice_id' => $invoice->id,
+                ]);
+                return $this->result(409, 'Payment invoice requires manual reconciliation');
+            }
+            if (PaymentWebhookEvent::where('event_hash', $eventHash)->lockForUpdate()->exists()) {
+                return $this->result(200, 'Payment event already processed (idempotent)');
+            }
             if (in_array($payment->status, ['paid', 'paid_late'], true)
                 && in_array($transactionStatus, ['settlement', 'capture', 'cancel', 'deny', 'expire'], true)) {
                 return $this->result(200, 'Payment already settled');
             }
-
-            $invoice = $payment->invoice;
             $approvalsComplete = $this->approvalsComplete($booking);
             $settledAt = $successfulPayment ? $this->settledAt($payload) : null;
             $dueAt = $booking->payment_due_at ?: $invoice?->due_at;
             $settledByDeadline = $successfulPayment
                 && (! $dueAt || $dueAt->isFuture() || ($settledAt && $settledAt->lessThanOrEqualTo($dueAt)));
-            $requiresRecoveryCheck = $successfulPayment
-                && ($booking->status === 'payment_expired' || ($dueAt && $dueAt->isPast()));
-            $hasConflict = $requiresRecoveryCheck && $this->hasExclusiveConflict($booking);
+            $hasConflict = $successfulPayment && $this->hasExclusiveConflict($booking);
             $priceConsistent = $booking->price_amount === null
                 || (float) $booking->price_amount <= 0
                 || (int) round((float) $booking->price_amount) === (int) $invoice?->total;
+            $maintenanceReady = app(MaintenanceSchedulingService::class)->hasValidDuration($booking->facility);
             $normalSettlement = $successfulPayment
                 && in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true)
                 && $payment->status === 'pending'
                 && $invoice?->status === 'issued'
                 && (int) $invoice->total === (int) $payment->amount
                 && $priceConsistent
-                && $approvalsComplete && $settledByDeadline && ! $hasConflict;
+                && $approvalsComplete && $settledByDeadline && ! $hasConflict && $maintenanceReady;
             $automaticExpiryRecovery = $successfulPayment
                 && $booking->status === 'payment_expired'
                 && $payment->status === 'expired'
@@ -133,7 +154,7 @@ class MidtransPaymentProcessor
                 && $approvalsComplete && $settledAt
                 && $dueAt
                 && $settledAt->lessThanOrEqualTo($dueAt)
-                && ! $hasConflict;
+                && ! $hasConflict && $maintenanceReady;
 
             if ($successfulPayment && ! $normalSettlement && ! $automaticExpiryRecovery) {
                 $this->recordEvent($payment, $payload, $eventHash);
@@ -152,6 +173,7 @@ class MidtransPaymentProcessor
                     'booking_id' => $booking->id,
                     'booking_status' => $booking->status,
                     'conflict' => $hasConflict,
+                    'maintenance_ready' => $maintenanceReady,
                 ]);
 
                 return $this->result(200, 'Payment requires manual reconciliation');
@@ -173,14 +195,28 @@ class MidtransPaymentProcessor
                     'paid_at' => $paidAt,
                 ]);
                 $invoice->update(['status' => 'paid', 'paid_at' => $paidAt]);
-                app(BookingWorkflowService::class)->changeStatus(
-                    $booking,
-                    'approved',
-                    null,
-                    $automaticExpiryRecovery
-                        ? 'Pembayaran sebelum tenggat diverifikasi melalui rekonsiliasi Midtrans; expiry otomatis dipulihkan.'
-                        : 'Pembayaran terverifikasi oleh Midtrans.',
-                );
+                try {
+                    app(BookingWorkflowService::class)->changeStatus(
+                        $booking,
+                        'approved',
+                        null,
+                        $automaticExpiryRecovery
+                            ? 'Pembayaran sebelum tenggat diverifikasi melalui rekonsiliasi Midtrans; expiry otomatis dipulihkan.'
+                            : 'Pembayaran terverifikasi oleh Midtrans.',
+                    );
+                } catch (ValidationException $exception) {
+                    // changeStatus uses a nested transaction/savepoint. Its booking and
+                    // maintenance writes roll back, while the verified payment event stays.
+                    $payment->update(['status' => 'paid_late']);
+                    $invoice->update(['status' => 'expired', 'paid_at' => null]);
+                    Log::warning('Pembayaran terverifikasi ditahan untuk penanganan operasional.', [
+                        'payment_id' => $payment->id,
+                        'booking_id' => $booking->id,
+                        'validation_fields' => array_keys($exception->errors()),
+                    ]);
+
+                    return $this->result(200, 'Payment requires manual reconciliation');
+                }
                 $bookingUpdates = [
                     'approved_at' => now(),
                     'cancelled_at' => null,
@@ -223,8 +259,12 @@ class MidtransPaymentProcessor
 
     private function approvalsComplete(Booking $booking): bool
     {
-        return $booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()
-            && $booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists();
+        $bau = $booking->approvals()->where('role_name', 'bau')->reorder()->orderByDesc('step_order')->first();
+        $leadership = $booking->approvals()->where('role_name', 'leadership')->reorder()->orderByDesc('step_order')->first();
+
+        return $bau?->status === 'approved'
+            && $leadership?->status === 'approved'
+            && $leadership->step_order > $bau->step_order;
     }
 
     private function hasExclusiveConflict(Booking $booking): bool

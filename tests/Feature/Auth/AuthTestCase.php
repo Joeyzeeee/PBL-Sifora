@@ -3,13 +3,26 @@
 namespace Tests\Feature\Auth;
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 abstract class AuthTestCase extends TestCase
 {
+    use RefreshDatabase { refreshDatabase as refreshPostgresDatabase; }
+
+    public function refreshDatabase(): void
+    {
+        // PostgreSQL persists across test processes; keep the existing isolated
+        // SQLite schema setup while rolling back Auth/Booking fixtures on PG.
+        if (DB::getDriverName() === 'pgsql') {
+            $this->refreshPostgresDatabase();
+        }
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

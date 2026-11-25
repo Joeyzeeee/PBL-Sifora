@@ -23,6 +23,7 @@
     @forelse($users as $user)
         <details class="rounded-2xl bg-white border border-slate-200 p-5"><summary class="cursor-pointer flex justify-between gap-3"><span><strong>{{ $user->name }}</strong> <span class="text-sm text-slate-500">{{ $user->login_id ?? $user->email }}</span></span><span class="text-sm">{{ $user->getRoleDisplayName() }} · {{ $user->account_status }}</span></summary>
             @if($user->hasRole('external'))<p class="mt-4 text-sm">Akun mitra eksternal dikelola melalui alur eksternal.</p>@else
+            <a href="{{ route('admin.accounts.history', $user) }}" class="mt-4 inline-block text-sm font-semibold text-secondary underline">Lihat riwayat perubahan akun</a>
             <form method="post" action="{{ route('admin.accounts.update', $user) }}" class="grid md:grid-cols-2 gap-4 mt-5">@csrf @method('PATCH')
                 <label class="text-sm">Nama<input name="name" required value="{{ $user->name }}" class="mt-1 block w-full rounded-xl border p-3"></label>
                 <label class="text-sm">ID login<input name="login_id" required value="{{ $user->login_id }}" class="mt-1 block w-full rounded-xl border p-3"></label>

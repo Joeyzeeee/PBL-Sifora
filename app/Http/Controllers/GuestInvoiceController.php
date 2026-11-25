@@ -14,7 +14,6 @@ use App\Services\Booking\OfficialDocumentDataFactory;
 use App\Services\Booking\PermitService;
 use App\Support\GuestPaymentReturnAccess;
 use App\Support\SimplePdf;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -28,6 +27,7 @@ class GuestInvoiceController extends Controller
     public function show(RentalInvoice $invoice): Response
     {
         $this->guestInvoice($invoice);
+        abort_unless($invoice->booking->guestApplicant?->email_verified_at, 403);
         $this->ensureInvoicePdfExists($invoice);
 
         // Sinkronisasi status pembayaran dengan Midtrans jika masih awaiting_payment
@@ -51,6 +51,7 @@ class GuestInvoiceController extends Controller
     public function download(RentalInvoice $invoice): BinaryFileResponse
     {
         $this->guestInvoice($invoice);
+        abort_unless($invoice->booking->guestApplicant?->email_verified_at, 403);
         $this->ensureInvoicePdfExists($invoice);
         abort_unless(Storage::disk('local')->exists($invoice->pdf_path), 404);
 
@@ -67,6 +68,9 @@ class GuestInvoiceController extends Controller
         GuestPaymentReturnAccess $returnAccess,
     ): RedirectResponse {
         $this->guestInvoice($invoice);
+        abort_unless($invoice->booking->guestApplicant?->email_verified_at, 403);
+        abort_if(! app(\App\Support\StagingDemoMode::class)->isDemoBooking($invoice->booking)
+            && app(\App\Support\StagingDemoMode::class)->isSimulationRate($invoice->rate), 409);
         if ($invoice->status === 'paid' || $invoice->payment?->status === 'paid') {
             abort(409, 'Tagihan sudah lunas. Tidak dapat melakukan pembayaran ulang.');
         }
@@ -74,72 +78,21 @@ class GuestInvoiceController extends Controller
             && $invoice->booking->status === 'awaiting_payment'
             && $invoice->payment?->status === 'pending'
             && (int) $invoice->payment->amount === (int) $invoice->total, 409);
-        abort_unless($invoice->booking->approvals()->where('role_name', 'bau')->where('status', 'approved')->exists()
-            && $invoice->booking->approvals()->where('role_name', 'leadership')->where('status', 'approved')->exists(), 409);
-
-        // Simulasi ini hanya untuk development lokal. Staging/production tidak boleh
-        // mengubah status pembayaran tanpa verifikasi backend Midtrans.
-        if (app()->environment('local') && ! config('services.midtrans.server_key')) {
-            return DB::transaction(function () use ($invoice) {
-                $payment = $invoice->payment;
-                if ($payment) {
-                    $payment->update([
-                        'status' => 'paid',
-                        'transaction_id' => 'SIMULATED-'.time(),
-                        'payment_type' => 'bank_transfer_simulation',
-                        'paid_at' => now(),
-                    ]);
-                }
-
-                $invoice->update([
-                    'status' => 'paid',
-                    'paid_at' => now(),
-                ]);
-
-                $booking = $invoice->booking;
-                app(BookingWorkflowService::class)->changeStatus(
-                    $booking,
-                    'approved',
-                    null,
-                    'Pembayaran diverifikasi secara otomatis (Simulasi Pembayaran Lokal).'
-                );
-                $booking->update(['approved_at' => now()]);
-
-                $fresh = Booking::with(['guestApplicant', 'facility', 'approvals.approver', 'sessions'])->find($booking->id);
-                $permit = app(PermitService::class)->issueIfReady($fresh);
-
-                if ($permit && $payment) {
-                    $notices = app(GuestPaymentNoticeService::class);
-                    $notices->markPending($payment);
-                    DB::afterCommit(function () use ($notices, $fresh): void {
-                        try {
-                            $notices->sendIfReady($fresh);
-                        } catch (\Throwable $exception) {
-                            report($exception);
-                        }
-                    });
-                }
-
-                return back()->with('status', 'Pembayaran sebesar Rp '.number_format((float) $invoice->total, 0, ',', '.').' berhasil diselesaikan (Simulasi Lokal)! Surat Izin telah resmi diterbitkan.');
-            });
-        }
+        abort_unless($invoice->booking->approvals()->where('role_name', 'bau')->reorder()->orderByDesc('step_order')->value('status') === 'approved'
+            && $invoice->booking->approvals()->where('role_name', 'leadership')->reorder()->orderByDesc('step_order')->value('status') === 'approved', 409);
 
         try {
             $payment = $gateway->initiate($invoice->payment);
             $returnAccess->grant($request, $payment);
-        } catch (RequestException $exception) {
+        } catch (\Throwable $exception) {
             report($exception);
-            if ($exception->response->status() === 401) {
-                return back()->withErrors(['payment' => 'Midtrans menolak autentikasi pembayaran. Tagihan Anda belum dibayar; hubungi BAU untuk memeriksa Server Key Sandbox.']);
+            if ($exception->getCode() === 401) {
+                return back()->withErrors(['payment' => 'Midtrans menolak autentikasi pembayaran. Hubungi BAU.']);
             }
 
             return back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia. Coba lagi atau hubungi BAU.']);
-        } catch (\Throwable $exception) {
-            report($exception);
-
-            return back()->withErrors(['payment' => 'Gagal memproses pembayaran Midtrans: '.$exception->getMessage()]);
         }
-        $url = $invoice->payment->fresh()->redirect_url;
+        $url = $payment->redirect_url;
 
         return $url ? redirect()->away($url) : back()->withErrors(['payment' => 'Tautan pembayaran belum tersedia.']);
     }
@@ -150,6 +103,7 @@ class GuestInvoiceController extends Controller
         GuestPaymentReturnAccess $returnAccess,
     ): Response {
         $this->guestInvoice($invoice);
+        abort_unless($invoice->booking->guestApplicant?->email_verified_at, 403);
         $payment = $invoice->payment;
         abort_unless($payment && $payment->booking_id === $invoice->booking_id, 404);
         $returnedOrderId = $request->query('order_id');

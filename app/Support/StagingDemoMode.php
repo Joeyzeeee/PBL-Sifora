@@ -41,10 +41,8 @@ class StagingDemoMode
         }
 
         $serverKey = (string) config('services.midtrans.server_key');
-        $signatureSecret = (string) (config('services.midtrans.signature_secret_key') ?: $serverKey);
-        if (! str_starts_with($serverKey, 'SB-Mid-server-') || ! str_starts_with($signatureSecret, 'SB-Mid-')) {
-            throw new RuntimeException('Mode demo staging memerlukan kredensial Midtrans Sandbox.');
-        }
+        MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
+        MidtransEnvironment::signatureSecretKey();
     }
 
     public function grant(Request $request): void
