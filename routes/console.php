@@ -29,7 +29,24 @@ Artisan::command('sarana:maintenance', function () {
                 'organization_lead' => User::whereIn('id', OrganizationMember::where('organization_id', $booking->organization_id)->where('is_active', true)->whereIn('position', ['ketua', 'Ketua', 'penanggung jawab', 'Penanggung Jawab', 'PJ'])->pluck('user_id'))->get(),
                 default => User::role($a->role_name)->get()
             };
-            foreach ($users as $user) if ($user->email) $user->notify(new ApprovalReminder($booking->booking_code, $a->step_name));
+            foreach ($users as $user) {
+                if (! $user->email || ($user->account_status ?? 'active') !== 'active') {
+                    continue;
+                }
+                if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($user->email)) {
+                    \App\Support\EmailDeliveryGuard::logBlocked('ApprovalReminder', $user->email, 'Penerima tidak masuk daftar allowlist.');
+                    continue;
+                }
+                try {
+                    $user->notify(new ApprovalReminder(
+                        $booking->booking_code,
+                        $a->step_name,
+                        \App\Support\ProductionDemo::marked($booking),
+                    ));
+                } catch (\Throwable $exception) {
+                    report($exception);
+                }
+            }
         });
     });
     $this->info("Tenggat pembayaran dan pengingat diperiksa. {$expired} pengajuan dibatalkan karena melewati tenggat.");

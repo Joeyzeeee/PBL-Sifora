@@ -296,8 +296,20 @@ class ApprovalController extends Controller
                     try {
                         $fresh = Booking::with('guestApplicant')->find($bookingId);
                         if ($fresh?->guestApplicant?->email && $fresh->guestApplicant->email_verified_at) {
-                            Notification::route('mail', $fresh->guestApplicant->email)
-                                ->notify(new GuestBookingStatusUpdated($fresh->booking_code, $fresh->status));
+                            if (\App\Support\EmailDeliveryGuard::isRecipientAllowed($fresh->guestApplicant->email)) {
+                                Notification::route('mail', $fresh->guestApplicant->email)
+                                    ->notify(new GuestBookingStatusUpdated(
+                                        $fresh->booking_code,
+                                        $fresh->status,
+                                        \App\Support\ProductionDemo::marked($fresh),
+                                    ));
+                            } else {
+                                \App\Support\EmailDeliveryGuard::logBlocked(
+                                    'GuestBookingStatusUpdated',
+                                    $fresh->guestApplicant->email,
+                                    'Penerima tidak masuk daftar allowlist.'
+                                );
+                            }
                         }
                     } catch (\Throwable $exception) {
                         report($exception);
