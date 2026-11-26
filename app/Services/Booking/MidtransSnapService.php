@@ -16,7 +16,7 @@ class MidtransSnapService
     public function initiate(Payment $payment): Payment
     {
         $serverKey = config('services.midtrans.server_key');
-        if (! $serverKey) {
+        if (! is_string($serverKey) || $serverKey === '') {
             throw new \RuntimeException('MIDTRANS_SERVER_KEY belum dikonfigurasi.');
         }
         MidtransEnvironment::assertServerKeyMatchesEnvironment($serverKey);
