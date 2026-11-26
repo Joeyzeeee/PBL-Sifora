@@ -144,10 +144,29 @@ class GuestInvoiceController extends Controller
         }
     }
 
-    public function resend(RentalInvoice $invoice): RedirectResponse
+    public function resend(Request $request, RentalInvoice $invoice): RedirectResponse
     {
         $this->guestInvoice($invoice);
-        abort_unless($invoice->status === 'issued' && $invoice->email_status === 'failed', 409);
+        abort_unless($invoice->status === 'issued'
+            && in_array($invoice->email_status, ['failed', 'simulated', 'blocked', 'uncertain'], true), 409);
+
+        if ($invoice->email_status === 'uncertain') {
+            $request->validate([
+                'confirm_uncertain_resend' => ['accepted'],
+            ], [
+                'confirm_uncertain_resend.accepted' => 'Konfirmasi verifikasi operator wajib dicentang sebelum mengirim ulang invoice dengan status tidak pasti.',
+            ]);
+
+            ActivityLog::create([
+                'user_id' => $request->user()?->id,
+                'action' => 'invoice_email.uncertain_rescheduled',
+                'subject_type' => RentalInvoice::class,
+                'subject_id' => $invoice->id,
+                'description' => 'Operator menjadwalkan ulang pengiriman email invoice berstatus uncertain setelah verifikasi.',
+                'ip_address' => $request->ip(),
+            ]);
+        }
+
         $invoice->update(['email_status' => 'pending', 'email_error' => null]);
         try {
             SendGuestInvoiceEmail::dispatch($invoice->id);

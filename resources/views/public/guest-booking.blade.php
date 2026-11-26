@@ -30,9 +30,6 @@
 <div class="sf-public-shell">
     @include('public.partials.header', ['active' => 'fasilitas'])
     <main id="main-content" class="sf-guest-main">
-        @if(\App\Support\ProductionDemo::enabled())
-            <div class="sf-guest-alert" role="alert"><strong>{{ \App\Support\ProductionDemo::TRANSACTION_LABEL }}</strong><br>Pengajuan pada mode ini hanya untuk demonstrasi Midtrans Sandbox dan tidak menghasilkan transaksi uang sungguhan atau Surat Izin resmi.</div>
-        @endif
         @if($stagingDemo ?? false)
             <div class="sf-guest-alert" role="alert"><strong>{{ \App\Support\StagingDemoMode::LABEL }}</strong><br>Form ini hanya untuk pengujian terbatas Midtrans Sandbox.</div>
         @endif

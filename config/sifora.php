@@ -16,6 +16,15 @@ return [
     // Kebijakan proposal organisasi dapat disesuaikan melalui SOP dan konfigurasi deployment BAU.
     'organization_proposal_required' => filter_var(env('SIFORA_ORGANIZATION_PROPOSAL_REQUIRED', true), FILTER_VALIDATE_BOOL),
 
+    // Fail-closed di Production Demo: daftar email uji yang diizinkan menerima email (comma-separated).
+    'email_allowlist' => array_values(array_filter(array_map(
+        static fn (string $email): string => mb_strtolower(trim($email)),
+        explode(',', (string) env('SIFORA_EMAIL_ALLOWLIST', ''))
+    ))),
+    'email_allowlist_enforced' => env('SIFORA_EMAIL_ALLOWLIST_ENFORCED') !== null
+        ? filter_var(env('SIFORA_EMAIL_ALLOWLIST_ENFORCED'), FILTER_VALIDATE_BOOL)
+        : null,
+
     'documents' => [
         // Aktifkan di production hanya sesudah SOP, identitas, kop, domain, dan penomoran disahkan kampus.
         'officially_approved' => filter_var(env('SIFORA_DOCUMENTS_OFFICIALLY_APPROVED', false), FILTER_VALIDATE_BOOL),

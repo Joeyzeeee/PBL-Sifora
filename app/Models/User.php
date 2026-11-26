@@ -22,6 +22,28 @@ class User extends Authenticatable implements MustVerifyEmail
     protected $fillable = ['name','email','login_id','password','phone','account_status','must_change_password','email_verified_at'];
     protected $hidden = ['password','remember_token'];
     protected function casts(): array { return ['email_verified_at'=>'datetime','password'=>'hashed','must_change_password'=>'boolean']; }
+
+    public function sendPasswordResetNotification($token): void
+    {
+        if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($this->email)) {
+            \App\Support\EmailDeliveryGuard::logBlocked('PasswordResetNotification', $this->email, 'Penerima tidak masuk daftar allowlist.');
+
+            return;
+        }
+
+        $this->notify(new \Illuminate\Auth\Notifications\ResetPassword($token));
+    }
+
+    public function sendEmailVerificationNotification(): void
+    {
+        if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($this->email)) {
+            \App\Support\EmailDeliveryGuard::logBlocked('VerifyEmailNotification', $this->email, 'Penerima tidak masuk daftar allowlist.');
+
+            return;
+        }
+
+        $this->notify(new \Illuminate\Auth\Notifications\VerifyEmail);
+    }
     public function externalProfile(): HasOne { return $this->hasOne(ExternalProfile::class); }
     public function memberships(): HasMany { return $this->hasMany(OrganizationMember::class); }
     public function bookings(): HasMany { return $this->hasMany(Booking::class); }

@@ -118,7 +118,7 @@ class GrahaInvoiceService
             } catch (\Throwable $exception) {
                 RentalInvoice::whereKey($invoiceId)->update([
                     'email_status' => 'failed',
-                    'email_error' => Str::limit($exception->getMessage(), 1000),
+                    'email_error' => \App\Support\EmailDeliveryGuard::sanitizeErrorMessage($exception->getMessage()),
                 ]);
                 report($exception);
             }

@@ -32,17 +32,23 @@ class PasswordResetController extends Controller
         $email = Str::lower(trim($request->email));
         $user = User::where('email', $email)->first();
 
-        if ($user && ! $user->hasRole('external')) {
-            return back()->withErrors([
-                'email' => 'Akun civitas kampus (internal) tidak dapat mereset kata sandi lewat email publik. Hubungi unit BAU Sarpras Kampus Polinema untuk bantuan kata sandi.',
-            ]);
+        if ($user && $user->hasRole('external')) {
+            try {
+                \App\Support\EmailDeliveryGuard::trackMailDelivery(
+                    fn () => Password::broker()->sendResetLink(['email' => $email]),
+                    'notification'
+                );
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
         }
 
-        $status = Password::broker()->sendResetLink(['email' => $email]);
+        // Response non-enumerating: tidak membocorkan keberadaan akun, peran internal/eksternal, atau isi allowlist.
+        $message = \App\Support\ProductionDemo::enabled()
+            ? 'Permintaan diproses. Jika alamat email terdaftar untuk pemulihan mandiri dan layanan email demonstrasi tersedia, instruksi reset akan diproses. Untuk akun civitas kampus atau kendala akses demonstrasi, hubungi petugas BAU.'
+            : 'Permintaan diproses. Jika alamat email tersebut terdaftar untuk pemulihan mandiri dan layanan email tersedia, tautan reset kata sandi akan dikirimkan.';
 
-        return $status === Password::RESET_LINK_SENT
-            ? back()->with('status', __($status))
-            : back()->withErrors(['email' => __($status)]);
+        return back()->with('status', $message);
     }
 
     public function showResetForm(Request $request, ?string $token = null): View

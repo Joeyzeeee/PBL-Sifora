@@ -1,9 +1,11 @@
-SIFORA — Tagihan Penyewaan Graha
+{{ (\App\Support\ProductionDemo::enabled() || \App\Support\ProductionDemo::marked($invoice->booking)) ? '[DEMONSTRASI] ' : '' }}SIFORA — Tagihan Penyewaan Graha
 @if(app(\App\Support\StagingDemoMode::class)->isDemoBooking($invoice->booking))
 {{ \App\Support\StagingDemoMode::LABEL }}
 @endif
-@if(\App\Support\ProductionDemo::marked($invoice->booking))
+@if(\App\Support\ProductionDemo::enabled() || \App\Support\ProductionDemo::marked($invoice->booking))
+{{ \App\Support\ProductionDemo::INVOICE_LABEL }}
 {{ \App\Support\ProductionDemo::TRANSACTION_LABEL }}
+Demonstrasi sistem PBL SIFORA — bukan tagihan resmi institusi dan tidak menimbulkan kewajiban pembayaran uang sungguhan (Midtrans Sandbox).
 @endif
 
 Yth. {{ $invoice->booking->guestApplicant->name }},

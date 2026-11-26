@@ -32,7 +32,24 @@ class VerificationController extends Controller
             return redirect()->route('dashboard');
         }
 
-        $request->user()->sendEmailVerificationNotification();
+        if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($request->user()->email)) {
+            \App\Support\EmailDeliveryGuard::logBlocked('VerificationController.resend', $request->user()->email, 'Penerima tidak masuk daftar allowlist.');
+
+            return back()->with('status', 'Permintaan diproses. Dalam mode demonstrasi, pengiriman email verifikasi dibatasi pada layanan yang diaktifkan; hubungi petugas BAU jika memerlukan bantuan.');
+        }
+
+        $delivery = \App\Support\EmailDeliveryGuard::trackMailDelivery(
+            fn () => $request->user()->sendEmailVerificationNotification(),
+            'notification'
+        );
+
+        if ($delivery['outcome'] === 'blocked') {
+            return back()->with('status', 'Pengiriman email verifikasi belum dapat dilakukan pada konfigurasi saat ini. Hubungi petugas BAU bila memerlukan bantuan.');
+        }
+
+        if ($delivery['outcome'] === 'simulated') {
+            return back()->with('status', 'Permintaan verifikasi diproses pada transport simulasi (tidak dikirim melalui SMTP jaringan).');
+        }
 
         return back()->with('status', 'Tautan verifikasi baru telah dikirimkan ke alamat email Anda.');
     }

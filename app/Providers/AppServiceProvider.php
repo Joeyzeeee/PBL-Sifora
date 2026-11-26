@@ -2,13 +2,17 @@
 
 namespace App\Providers;
 
-use Illuminate\Database\Events\QueryExecuted;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Facades\Gate;
 use App\Models\Booking;
 use App\Policies\BookingPolicy;
+use App\Support\EmailDeliveryGuard;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -26,6 +30,45 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Booking::class, BookingPolicy::class);
+
+        // Fail-closed defense-in-depth guard: aborts any non-allowlisted outgoing email before SMTP transport.
+        Event::listen(MessageSending::class, function (MessageSending $event): ?bool {
+            if (! EmailDeliveryGuard::requiresAllowlist() || EmailDeliveryGuard::isMailFakeActive()) {
+                return null;
+            }
+
+            $recipients = [];
+            foreach (['getTo', 'getCc', 'getBcc'] as $getter) {
+                foreach ($event->message->{$getter}() ?? [] as $address) {
+                    if (method_exists($address, 'getAddress')) {
+                        $recipients[] = $address->getAddress();
+                    }
+                }
+            }
+
+            if ($recipients === []) {
+                EmailDeliveryGuard::logBlocked('MessageSendingGuard', null, 'Tidak ada alamat penerima yang valid.');
+
+                return false;
+            }
+
+            foreach ($recipients as $recipient) {
+                if (! EmailDeliveryGuard::isRecipientAllowed($recipient)) {
+                    EmailDeliveryGuard::logBlocked('MessageSendingGuard', $recipient, 'Penerima tidak masuk daftar allowlist email demonstrasi.');
+
+                    return false;
+                }
+            }
+
+            return null;
+        });
+
+        Event::listen(MessageSent::class, function (MessageSent $event): void {
+            $mailer = isset($event->data['mailer']) && is_string($event->data['mailer'])
+                ? $event->data['mailer']
+                : null;
+            EmailDeliveryGuard::recordMessageSent($mailer);
+        });
 
         if (app()->environment('local') && !app()->runningInConsole()) {
     $count = 0;

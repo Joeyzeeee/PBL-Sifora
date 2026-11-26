@@ -124,10 +124,29 @@
         @if($invoice = $booking->invoices->first())
             <p><strong>{{ $invoice->invoice_number }}</strong> · {{ $invoice->billable_days }} hari × Rp {{ number_format((float)$invoice->daily_rate, 0, ',', '.') }} = <strong>Rp {{ number_format((float)$invoice->total, 0, ',', '.') }}</strong></p>
             <p>Status invoice: {{ $invoice->status }} · Pembayaran: {{ $invoice->payment?->status ?? 'belum tersedia' }} · Batas: {{ $invoice->due_at?->format('d M Y H:i') }} WIB</p>
-            <p>Status email: {{ $invoice->email_status }} @if($invoice->email_sent_at) · {{ $invoice->email_sent_at->format('d M Y H:i') }} WIB @endif</p>
+            <p>Status email: {{ match($invoice->email_status) {
+                'sent' => 'Diterima transport SMTP (sent — bukan jaminan masuk inbox)',
+                'simulated' => 'Simulasi lokal/non-SMTP (simulated — belum dikirim via SMTP)',
+                'blocked' => 'Diblokir allowlist (blocked)',
+                'sending' => 'Sedang diproses/menunggu konfirmasi worker (sending)',
+                'uncertain' => 'Status tidak pasti — perlu verifikasi operator (uncertain)',
+                'waiting_verification' => 'Menunggu verifikasi email pemohon (waiting_verification)',
+                'failed' => 'Gagal dikirim (failed)',
+                default => $invoice->email_status,
+            } }} @if($invoice->email_sent_at) · {{ $invoice->email_sent_at->format('d M Y H:i') }} WIB @endif</p>
             @if($invoice->email_status === 'waiting_verification')<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pemohon belum membuka tautan verifikasi email. Invoice tetap tersimpan dan email tagihan akan dikirim setelah alamat diverifikasi.</p>@endif
-            @if($invoice->email_status === 'failed')<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Pengiriman email gagal: {{ $invoice->email_error }}</p>@endif
-            @if($invoice->status === 'issued' && $invoice->email_status === 'failed')<form method="POST" action="{{ route('admin.invoices.resend', $invoice) }}">@csrf<button class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary">Kirim Ulang Email Invoice</button></form>@endif
+            @if($invoice->email_status === 'simulated')<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Email diproses saat transport simulasi aktif sehingga belum terkirim melalui SMTP nyata.</p>@endif
+            @if($invoice->email_status === 'uncertain')<p class="rounded-lg bg-red-50 p-3 text-sm text-red-800"><strong>Perlu verifikasi manual:</strong> {{ $invoice->email_error ?: 'Proses terhenti saat/setelah transmisi SMTP.' }} Pastikan pemohon belum menerima email sebelum mengirim ulang.</p>@endif
+            @if(in_array($invoice->email_status, ['failed', 'blocked'], true))<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Status email ({{ $invoice->email_status }}): {{ $invoice->email_error }}</p>@endif
+            @if($invoice->status === 'issued' && in_array($invoice->email_status, ['failed', 'simulated', 'blocked', 'uncertain'], true))
+                <form method="POST" action="{{ route('admin.invoices.resend', $invoice) }}" class="space-y-2">
+                    @csrf
+                    @if($invoice->email_status === 'uncertain')
+                        <label class="flex items-center gap-2 text-xs text-red-700"><input type="checkbox" name="confirm_uncertain_resend" value="1" required> Saya telah memverifikasi pemohon belum menerima email tagihan ini.</label>
+                    @endif
+                    <button class="rounded-xl bg-secondary px-4 py-2 text-sm font-semibold text-on-secondary">Kirim Ulang Email Invoice</button>
+                </form>
+            @endif
             @if($invoice->status === 'issued' && !in_array($invoice->payment?->status, ['paid', 'paid_late'], true))<form method="POST" action="{{ route('admin.invoices.void', $invoice) }}" data-confirm="Batalkan invoice ini? Status tagihan tidak dapat dikembalikan." data-confirm-title="Batalkan Invoice" data-confirm-variant="danger" data-confirm-ok="Ya, Batalkan Invoice" class="flex flex-wrap gap-2"><input name="reason" required minlength="10" maxlength="1000" placeholder="Alasan pembatalan" class="rounded-xl border border-outline-variant px-3 py-2 text-sm"><button class="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white">Batalkan Invoice</button></form>@endif
         @else
             <p>Belum ada invoice. Tagihan hanya diterbitkan setelah verifikasi BAU dan persetujuan Wadir II.</p>

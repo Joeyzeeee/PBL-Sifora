@@ -1,4 +1,7 @@
-SIFORA{{ app()->environment('production') ? '' : ' — LINGKUNGAN PENGUJIAN' }}
+{{ (($isProductionDemo ?? false) || \App\Support\ProductionDemo::enabled()) ? '[DEMONSTRASI] ' : '' }}SIFORA{{ app()->environment('production') ? '' : ' — LINGKUNGAN PENGUJIAN' }}
+@if(($isProductionDemo ?? false) || \App\Support\ProductionDemo::enabled())
+{{ \App\Support\SiforaMail::DEMO_NOTICE }}
+@endif
 
 {{ $title }}
 
