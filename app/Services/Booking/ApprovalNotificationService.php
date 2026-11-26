@@ -82,7 +82,7 @@ class ApprovalNotificationService
         $allowed = $recipients->filter(fn (User $user) => EmailDeliveryGuard::isRecipientAllowed($user->email));
         $blockedCount = $recipients->count() - $allowed->count();
         if ($blockedCount > 0) {
-            Log::info('ApprovalNotificationService: sebagian/seluruh penerima diblokir oleh allowlist.', [
+            Log::info('ApprovalNotificationService: sebagian/seluruh penerima diblokir oleh kebijakan pengiriman email.', [
                 'approval_id' => $approval->id,
                 'role' => $approval->role_name,
                 'blocked_count' => $blockedCount,
@@ -98,15 +98,29 @@ class ApprovalNotificationService
                 continue;
             }
 
+            $quota = EmailDeliveryGuard::authorizeAndReserveQuota(
+                EmailDeliveryGuard::PURPOSE_APPROVAL_ACTION_REQUIRED,
+                $recipient->email,
+                enforceCooldown: false,
+                enforceRecipientRate: false,
+            );
+            if (! $quota['allowed']) {
+                continue;
+            }
+
             try {
-                $delivery = EmailDeliveryGuard::trackMailDelivery(
-                    fn () => $recipient->notify(new ApprovalActionRequired(
-                        $approval->id,
-                        $booking->booking_code,
-                        $approval->step_name,
-                        $isDemo,
-                    )),
-                    'notification'
+                $delivery = EmailDeliveryGuard::withAuthorizedContext(
+                    EmailDeliveryGuard::PURPOSE_APPROVAL_ACTION_REQUIRED,
+                    [$recipient->email],
+                    fn () => EmailDeliveryGuard::trackMailDelivery(
+                        fn () => $recipient->notify(new ApprovalActionRequired(
+                            $approval->id,
+                            $booking->booking_code,
+                            $approval->step_name,
+                            $isDemo,
+                        )),
+                        'notification'
+                    )
                 );
 
                 // Only cache success when transport actually accepted (never on MessageSending block or simulated).

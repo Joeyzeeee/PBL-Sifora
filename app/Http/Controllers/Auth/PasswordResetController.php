@@ -30,22 +30,24 @@ class PasswordResetController extends Controller
         ]);
 
         $email = Str::lower(trim($request->email));
-        $user = User::where('email', $email)->first();
+        if (! $request->filled('website_url')) {
+            $user = User::where('email', $email)->first();
 
-        if ($user && $user->hasRole('external')) {
-            try {
-                \App\Support\EmailDeliveryGuard::trackMailDelivery(
-                    fn () => Password::broker()->sendResetLink(['email' => $email]),
-                    'notification'
-                );
-            } catch (\Throwable $exception) {
-                report($exception);
+            if ($user && $user->hasRole('external')) {
+                try {
+                    \App\Support\EmailDeliveryGuard::trackMailDelivery(
+                        fn () => Password::broker()->sendResetLink(['email' => $email]),
+                        'notification'
+                    );
+                } catch (\Throwable $exception) {
+                    report($exception);
+                }
             }
         }
 
-        // Response non-enumerating: tidak membocorkan keberadaan akun, peran internal/eksternal, atau isi allowlist.
+        // Response non-enumerating: tidak membocorkan keberadaan akun, peran internal/eksternal, atau status kuota/kebijakan email.
         $message = \App\Support\ProductionDemo::enabled()
-            ? 'Permintaan diproses. Jika alamat email terdaftar untuk pemulihan mandiri dan layanan email demonstrasi tersedia, instruksi reset akan diproses. Untuk akun civitas kampus atau kendala akses demonstrasi, hubungi petugas BAU.'
+            ? 'Permintaan diproses. Jika alamat email terdaftar untuk pemulihan mandiri dan kuota layanan email tersedia, instruksi reset akan diproses. Untuk akun civitas kampus atau kendala akses demonstrasi, hubungi petugas BAU.'
             : 'Permintaan diproses. Jika alamat email tersebut terdaftar untuk pemulihan mandiri dan layanan email tersedia, tautan reset kata sandi akan dikirimkan.';
 
         return back()->with('status', $message);

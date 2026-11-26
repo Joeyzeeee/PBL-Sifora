@@ -29,6 +29,10 @@
             </form>
             <form id="tautan-pribadi" method="POST" action="{{ route('guest.track.renew') }}" class="sf-track-form sf-track-renew">
                 @csrf
+                <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">
+                    <label for="renew_website_url">Situs web</label>
+                    <input type="text" id="renew_website_url" name="website_url" value="" tabindex="-1" autocomplete="off">
+                </div>
                 <h2>Minta tautan lacak pribadi</h2>
                 <p>Jika tautan pribadi hilang atau kedaluwarsa, masukkan kode pengajuan dan email PIC yang terdaftar. Tautan sebelumnya akan diganti.</p>
                 <label for="renew-code">Kode pengajuan</label>

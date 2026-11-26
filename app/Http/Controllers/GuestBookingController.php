@@ -175,6 +175,10 @@ class GuestBookingController extends Controller
 
     public function store(Request $request, GuestBookingService $service): RedirectResponse
     {
+        if ($request->filled('website_url')) {
+            abort(422, 'Permintaan tidak dapat diproses.');
+        }
+
         $graha = $this->resolveGrahaFacility();
         if (! $request->filled('facility_id') && ! $graha) {
             throw ValidationException::withMessages([
@@ -217,14 +221,22 @@ class GuestBookingController extends Controller
         $url = route('guest.track', $result['token']);
 
         try {
-            if (EmailDeliveryGuard::isRecipientAllowed($data['email'])) {
-                Notification::route('mail', $data['email'])
-                    ->notify(new GuestTrackingLink($result['booking']->booking_code, $url,
-                        route('guest.email.verify', $result['verificationToken']),
-                        app(StagingDemoMode::class)->isDemoBooking($result['booking']),
-                        \App\Support\ProductionDemo::marked($result['booking'])));
-            } else {
-                EmailDeliveryGuard::logBlocked('GuestTrackingLink', $data['email'], 'Penerima tidak masuk daftar allowlist.');
+            $quota = EmailDeliveryGuard::authorizeAndReserveQuota(
+                EmailDeliveryGuard::PURPOSE_GUEST_TRACKING_SUBMISSION,
+                $data['email'],
+                enforceCooldown: false,
+                enforceRecipientRate: true,
+            );
+            if ($quota['allowed']) {
+                EmailDeliveryGuard::withAuthorizedContext(
+                    EmailDeliveryGuard::PURPOSE_GUEST_TRACKING_SUBMISSION,
+                    [$data['email']],
+                    fn () => Notification::route('mail', $data['email'])
+                        ->notify(new GuestTrackingLink($result['booking']->booking_code, $url,
+                            route('guest.email.verify', $result['verificationToken']),
+                            app(StagingDemoMode::class)->isDemoBooking($result['booking']),
+                            \App\Support\ProductionDemo::marked($result['booking'])))
+                );
             }
         } catch (\Throwable $exception) {
             report($exception);
@@ -256,55 +268,76 @@ class GuestBookingController extends Controller
             'code' => ['required', 'string', 'regex:/^(?:DEMO-)?EXT-\\d{8}-[A-Z0-9]{6}$/D'],
             'email' => ['required', 'email', 'max:255'],
         ]);
-        $guest = GuestApplicant::whereHas('booking', fn ($query) => $query->where('booking_code', $data['code'])
-            ->where('applicant_type', 'external')->whereNull('user_id'))
-            ->whereRaw('LOWER(email) = ?', [mb_strtolower($data['email'])])->first();
-        if ($guest) {
-            if (! EmailDeliveryGuard::isRecipientAllowed($guest->email)) {
-                EmailDeliveryGuard::logBlocked('GuestTrackingLinkRenewed', $guest->email, 'Penerima tidak masuk daftar allowlist; token lama dipertahankan.');
-            } else {
-                $lock = Cache::lock("sifora:renew_tracking:{$guest->booking_id}", 15);
-                if ($lock->get()) {
-                    try {
-                        $freshGuest = GuestApplicant::with('booking')->find($guest->id);
-                        if ($freshGuest) {
-                            $token = Str::random(48);
-                            $verificationToken = $freshGuest->email_verified_at ? null : Str::random(48);
-                            $delivery = EmailDeliveryGuard::trackMailDelivery(
-                                fn () => Notification::route('mail', $freshGuest->email)->notify(new GuestTrackingLinkRenewed(
-                                    $freshGuest->booking->booking_code,
-                                    route('guest.track', $token),
-                                    $verificationToken ? route('guest.email.verify', $verificationToken) : null,
-                                    app(StagingDemoMode::class)->isDemoBooking($freshGuest->booking),
-                                    \App\Support\ProductionDemo::marked($freshGuest->booking),
-                                )),
-                                'notification'
-                            );
 
-                            if (in_array($delivery['outcome'], ['sent', 'simulated'], true)) {
-                                GuestApplicant::whereKey($freshGuest->id)
-                                    ->where('tracking_token_hash', $freshGuest->tracking_token_hash)
-                                    ->update([
-                                        'tracking_token_hash' => hash('sha256', $token),
-                                        'tracking_expires_at' => now()->addDays(90),
-                                        'email_verification_token_hash' => $verificationToken ? hash('sha256', $verificationToken) : $freshGuest->email_verification_token_hash,
-                                        'email_verification_expires_at' => $verificationToken ? now()->addDays(2) : $freshGuest->email_verification_expires_at,
-                                    ]);
-                            } else {
-                                EmailDeliveryGuard::logBlocked('GuestTrackingLinkRenewed', $freshGuest->email, 'Pengiriman dibatalkan guard; token lama dipertahankan.');
+        if (! $request->filled('website_url')) {
+            $guest = GuestApplicant::whereHas('booking', fn ($query) => $query->where('booking_code', $data['code'])
+                ->where('applicant_type', 'external')->whereNull('user_id'))
+                ->whereRaw('LOWER(email) = ?', [mb_strtolower($data['email'])])->first();
+            if ($guest) {
+                if (! EmailDeliveryGuard::isRecipientAllowed($guest->email)) {
+                    EmailDeliveryGuard::logBlocked('GuestTrackingLinkRenewed', $guest->email, 'Penerima tidak diizinkan oleh kebijakan pengiriman email; token lama dipertahankan.');
+                } else {
+                    $lock = Cache::lock("sifora:renew_tracking:{$guest->booking_id}", 30);
+                    if ($lock->get()) {
+                        try {
+                            $freshGuest = GuestApplicant::with('booking')->find($guest->id);
+                            if ($freshGuest) {
+                                $quota = EmailDeliveryGuard::authorizeAndReserveQuota(
+                                    EmailDeliveryGuard::PURPOSE_GUEST_TRACKING_RENEWAL,
+                                    $freshGuest->email,
+                                    enforceCooldown: true,
+                                    enforceRecipientRate: true,
+                                );
+                                if ($quota['allowed']) {
+                                    $token = Str::random(48);
+                                    $verificationToken = $freshGuest->email_verified_at ? null : Str::random(48);
+                                    $delivery = EmailDeliveryGuard::withAuthorizedContext(
+                                        EmailDeliveryGuard::PURPOSE_GUEST_TRACKING_RENEWAL,
+                                        [$freshGuest->email],
+                                        fn () => EmailDeliveryGuard::trackMailDelivery(
+                                            fn () => Notification::route('mail', $freshGuest->email)->notify(new GuestTrackingLinkRenewed(
+                                                $freshGuest->booking->booking_code,
+                                                route('guest.track', $token),
+                                                $verificationToken ? route('guest.email.verify', $verificationToken) : null,
+                                                app(StagingDemoMode::class)->isDemoBooking($freshGuest->booking),
+                                                \App\Support\ProductionDemo::marked($freshGuest->booking),
+                                            )),
+                                            'notification'
+                                        )
+                                    );
+
+                                    if ($delivery['outcome'] === 'sent') {
+                                        GuestApplicant::whereKey($freshGuest->id)
+                                            ->where('tracking_token_hash', $freshGuest->tracking_token_hash)
+                                            ->update([
+                                                'tracking_token_hash' => hash('sha256', $token),
+                                                'tracking_expires_at' => now()->addDays(90),
+                                                'email_verification_token_hash' => $verificationToken ? hash('sha256', $verificationToken) : $freshGuest->email_verification_token_hash,
+                                                'email_verification_expires_at' => $verificationToken ? now()->addDays(2) : $freshGuest->email_verification_expires_at,
+                                            ]);
+                                    } else {
+                                        EmailDeliveryGuard::logBlocked(
+                                            'GuestTrackingLinkRenewed',
+                                            $freshGuest->email,
+                                            $delivery['outcome'] === 'simulated'
+                                                ? 'Transport simulasi aktif; token lama dipertahankan agar tautan aktual tidak terbatalkan.'
+                                                : 'Pengiriman dibatalkan guard; token lama dipertahankan.'
+                                        );
+                                    }
+                                }
                             }
+                        } catch (\Throwable $exception) {
+                            report($exception);
+                        } finally {
+                            $lock->release();
                         }
-                    } catch (\Throwable $exception) {
-                        report($exception);
-                    } finally {
-                        $lock->release();
                     }
                 }
             }
         }
 
         $message = \App\Support\ProductionDemo::enabled()
-            ? 'Permintaan diproses. Jika data cocok dan alamat email tersedia pada layanan demonstrasi, tautan baru akan diproses. Jika belum diterima, hubungi petugas BAU.'
+            ? 'Permintaan diproses. Jika kode pengajuan dan email PIC cocok serta kuota layanan email tersedia, tautan lacak baru dikirim ke email tersebut.'
             : 'Permintaan diproses. Jika data cocok dan layanan email tersedia, tautan baru akan dikirim ke email PIC. Jika belum masuk, periksa kembali nanti atau hubungi BAU.';
 
         return back()->with('tracking_renew_status', $message);
@@ -368,6 +401,10 @@ class GuestBookingController extends Controller
 
     public function updateRevision(Request $request, string $token, GuestBookingRevisionService $service): RedirectResponse
     {
+        if ($request->filled('website_url')) {
+            abort(422, 'Permintaan tidak dapat diproses.');
+        }
+
         $guest = $this->findGuest($token);
         $graha = $guest->booking->facility ?: $this->resolveGrahaFacility();
         if (! $request->filled('facility_id') && $graha) {
@@ -403,15 +440,23 @@ class GuestBookingController extends Controller
         $activeToken = $result['trackingToken'] ?? $token;
         if ($result['verificationToken']) {
             try {
-                if (EmailDeliveryGuard::isRecipientAllowed($data['email'])) {
-                    Notification::route('mail', $data['email'])->notify(new GuestTrackingLink(
-                        $guest->booking->booking_code, route('guest.track', $activeToken),
-                        route('guest.email.verify', $result['verificationToken']),
-                        app(StagingDemoMode::class)->isDemoBooking($guest->booking),
-                        \App\Support\ProductionDemo::marked($guest->booking),
-                    ));
-                } else {
-                    EmailDeliveryGuard::logBlocked('GuestTrackingLinkRevision', $data['email'], 'Penerima tidak masuk daftar allowlist.');
+                $quota = EmailDeliveryGuard::authorizeAndReserveQuota(
+                    EmailDeliveryGuard::PURPOSE_GUEST_TRACKING_SUBMISSION,
+                    $data['email'],
+                    enforceCooldown: false,
+                    enforceRecipientRate: true,
+                );
+                if ($quota['allowed']) {
+                    EmailDeliveryGuard::withAuthorizedContext(
+                        EmailDeliveryGuard::PURPOSE_GUEST_TRACKING_SUBMISSION,
+                        [$data['email']],
+                        fn () => Notification::route('mail', $data['email'])->notify(new GuestTrackingLink(
+                            $guest->booking->booking_code, route('guest.track', $activeToken),
+                            route('guest.email.verify', $result['verificationToken']),
+                            app(StagingDemoMode::class)->isDemoBooking($guest->booking),
+                            \App\Support\ProductionDemo::marked($guest->booking),
+                        ))
+                    );
                 }
             } catch (\Throwable $exception) {
                 report($exception);

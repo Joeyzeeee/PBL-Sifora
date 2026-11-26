@@ -24,28 +24,8 @@ Artisan::command('sarana:maintenance', function () {
             if ($a->deadline_at->lt(now()->subHours(24)) && !$a->escalated_at) $a->update(['escalated_at' => now()]);
             app(\App\Services\Booking\BookingWorkflowService::class)->log(null, 'approval.reminded', $a->booking_id, $a->step_name);
             $booking = $a->booking;
-            $users = match ($a->role_name) {
-                'advisor' => User::whereKey($booking->organization?->advisor_user_id)->get(),
-                'organization_lead' => User::whereIn('id', OrganizationMember::where('organization_id', $booking->organization_id)->where('is_active', true)->whereIn('position', ['ketua', 'Ketua', 'penanggung jawab', 'Penanggung Jawab', 'PJ'])->pluck('user_id'))->get(),
-                default => User::role($a->role_name)->get()
-            };
-            foreach ($users as $user) {
-                if (! $user->email || ($user->account_status ?? 'active') !== 'active') {
-                    continue;
-                }
-                if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($user->email)) {
-                    \App\Support\EmailDeliveryGuard::logBlocked('ApprovalReminder', $user->email, 'Penerima tidak masuk daftar allowlist.');
-                    continue;
-                }
-                try {
-                    $user->notify(new ApprovalReminder(
-                        $booking->booking_code,
-                        $a->step_name,
-                        \App\Support\ProductionDemo::marked($booking),
-                    ));
-                } catch (\Throwable $exception) {
-                    report($exception);
-                }
+            if ($booking) {
+                \App\Jobs\SendApprovalReminderJob::dispatch($a->id)->afterCommit();
             }
         });
     });
