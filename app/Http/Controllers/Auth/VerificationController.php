@@ -33,9 +33,9 @@ class VerificationController extends Controller
         }
 
         if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($request->user()->email)) {
-            \App\Support\EmailDeliveryGuard::logBlocked('VerificationController.resend', $request->user()->email, 'Penerima tidak masuk daftar allowlist.');
+            \App\Support\EmailDeliveryGuard::logBlocked('VerificationController.resend', $request->user()->email, 'Penerima tidak diizinkan oleh kebijakan pengiriman email.');
 
-            return back()->with('status', 'Permintaan diproses. Dalam mode demonstrasi, pengiriman email verifikasi dibatasi pada layanan yang diaktifkan; hubungi petugas BAU jika memerlukan bantuan.');
+            return back()->with('status', 'Pengiriman email verifikasi belum dapat dilakukan pada konfigurasi saat ini. Hubungi petugas BAU bila memerlukan bantuan.');
         }
 
         $delivery = \App\Support\EmailDeliveryGuard::trackMailDelivery(
@@ -44,7 +44,7 @@ class VerificationController extends Controller
         );
 
         if ($delivery['outcome'] === 'blocked') {
-            return back()->with('status', 'Pengiriman email verifikasi belum dapat dilakukan pada konfigurasi saat ini. Hubungi petugas BAU bila memerlukan bantuan.');
+            return back()->with('status', 'Pengiriman email verifikasi belum dapat dilakukan saat ini (batas jeda/kuota atau kebijakan aktif). Silakan coba lagi nanti atau hubungi petugas BAU.');
         }
 
         if ($delivery['outcome'] === 'simulated') {

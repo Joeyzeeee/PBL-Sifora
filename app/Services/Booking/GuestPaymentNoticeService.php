@@ -67,8 +67,8 @@ class GuestPaymentNoticeService
         }
 
         if (! EmailDeliveryGuard::isRecipientAllowed($recipientEmail)) {
-            EmailDeliveryGuard::logBlocked('GuestPaymentNoticeService', $recipientEmail, 'Penerima tidak masuk daftar allowlist.');
-            $this->replacePendingWithTerminal($payment, self::BLOCKED_ACTION, 'Pemberitahuan pelunasan diblokir oleh allowlist email.');
+            EmailDeliveryGuard::logBlocked('GuestPaymentNoticeService', $recipientEmail, 'Penerima tidak diizinkan oleh kebijakan pengiriman email.');
+            $this->replacePendingWithTerminal($payment, self::BLOCKED_ACTION, 'Pemberitahuan pelunasan diblokir oleh kebijakan pengiriman email.');
 
             return false;
         }
@@ -129,24 +129,41 @@ class GuestPaymentNoticeService
         $document = $claimData['document'];
         $invoice = $claimData['invoice'];
 
+        $quota = EmailDeliveryGuard::authorizeAndReserveQuota(
+            EmailDeliveryGuard::PURPOSE_GUEST_PAYMENT_CONFIRMED,
+            $recipientEmail,
+            enforceCooldown: false,
+            enforceRecipientRate: false,
+        );
+        if (! $quota['allowed']) {
+            $this->clearMarker($claimedPayment, self::IN_FLIGHT_ACTION);
+            $this->replacePendingWithTerminal($claimedPayment, self::BLOCKED_ACTION, $quota['reason'] ?? 'Notifikasi pelunasan diblokir oleh kebijakan pengiriman email.');
+
+            return false;
+        }
+
         // Phase 2: Execute transport outside lock and track actual MessageSent acceptance.
         try {
             $expiresAt = now()->addDays(7);
-            $delivery = EmailDeliveryGuard::trackMailDelivery(
-                fn () => Notification::route('mail', $recipientEmail)->notify(new GuestPaymentConfirmed(
-                    $claimedBooking->booking_code,
-                    $invoice->invoice_number,
-                    (string) $invoice->total,
-                    $claimedBooking->facility->name,
-                    URL::temporarySignedRoute('guest.public.permit.download', $expiresAt, [
-                        'booking' => $claimedBooking->id,
-                        'document' => $document->id,
-                    ]),
-                    URL::temporarySignedRoute('guest.track.email', $expiresAt, ['booking' => $claimedBooking->id]),
-                    app(StagingDemoMode::class)->isDemoBooking($claimedBooking),
-                    ProductionDemo::marked($claimedBooking),
-                )),
-                'notification'
+            $delivery = EmailDeliveryGuard::withAuthorizedContext(
+                EmailDeliveryGuard::PURPOSE_GUEST_PAYMENT_CONFIRMED,
+                [$recipientEmail],
+                fn () => EmailDeliveryGuard::trackMailDelivery(
+                    fn () => Notification::route('mail', $recipientEmail)->notify(new GuestPaymentConfirmed(
+                        $claimedBooking->booking_code,
+                        $invoice->invoice_number,
+                        (string) $invoice->total,
+                        $claimedBooking->facility->name,
+                        URL::temporarySignedRoute('guest.public.permit.download', $expiresAt, [
+                            'booking' => $claimedBooking->id,
+                            'document' => $document->id,
+                        ]),
+                        URL::temporarySignedRoute('guest.track.email', $expiresAt, ['booking' => $claimedBooking->id]),
+                        app(StagingDemoMode::class)->isDemoBooking($claimedBooking),
+                        ProductionDemo::marked($claimedBooking),
+                    )),
+                    'notification'
+                )
             );
         } catch (\Throwable $exception) {
             // Transport threw prior to acceptance: release in_flight so retryPending may try again.

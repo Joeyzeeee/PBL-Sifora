@@ -25,24 +25,40 @@ class User extends Authenticatable implements MustVerifyEmail
 
     public function sendPasswordResetNotification($token): void
     {
-        if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($this->email)) {
-            \App\Support\EmailDeliveryGuard::logBlocked('PasswordResetNotification', $this->email, 'Penerima tidak masuk daftar allowlist.');
-
+        $quota = \App\Support\EmailDeliveryGuard::authorizeAndReserveQuota(
+            \App\Support\EmailDeliveryGuard::PURPOSE_AUTH_PASSWORD_RESET,
+            $this->email,
+            enforceCooldown: true,
+            enforceRecipientRate: true,
+        );
+        if (! $quota['allowed']) {
             return;
         }
 
-        $this->notify(new \Illuminate\Auth\Notifications\ResetPassword($token));
+        \App\Support\EmailDeliveryGuard::withAuthorizedContext(
+            \App\Support\EmailDeliveryGuard::PURPOSE_AUTH_PASSWORD_RESET,
+            [$this->email],
+            fn () => $this->notify(new \Illuminate\Auth\Notifications\ResetPassword($token))
+        );
     }
 
     public function sendEmailVerificationNotification(): void
     {
-        if (! \App\Support\EmailDeliveryGuard::isRecipientAllowed($this->email)) {
-            \App\Support\EmailDeliveryGuard::logBlocked('VerifyEmailNotification', $this->email, 'Penerima tidak masuk daftar allowlist.');
-
+        $quota = \App\Support\EmailDeliveryGuard::authorizeAndReserveQuota(
+            \App\Support\EmailDeliveryGuard::PURPOSE_AUTH_EMAIL_VERIFICATION,
+            $this->email,
+            enforceCooldown: true,
+            enforceRecipientRate: true,
+        );
+        if (! $quota['allowed']) {
             return;
         }
 
-        $this->notify(new \Illuminate\Auth\Notifications\VerifyEmail);
+        \App\Support\EmailDeliveryGuard::withAuthorizedContext(
+            \App\Support\EmailDeliveryGuard::PURPOSE_AUTH_EMAIL_VERIFICATION,
+            [$this->email],
+            fn () => $this->notify(new \Illuminate\Auth\Notifications\VerifyEmail)
+        );
     }
     public function externalProfile(): HasOne { return $this->hasOne(ExternalProfile::class); }
     public function memberships(): HasMany { return $this->hasMany(OrganizationMember::class); }

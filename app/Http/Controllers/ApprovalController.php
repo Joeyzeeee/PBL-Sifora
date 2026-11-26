@@ -296,18 +296,22 @@ class ApprovalController extends Controller
                     try {
                         $fresh = Booking::with('guestApplicant')->find($bookingId);
                         if ($fresh?->guestApplicant?->email && $fresh->guestApplicant->email_verified_at) {
-                            if (\App\Support\EmailDeliveryGuard::isRecipientAllowed($fresh->guestApplicant->email)) {
-                                Notification::route('mail', $fresh->guestApplicant->email)
-                                    ->notify(new GuestBookingStatusUpdated(
-                                        $fresh->booking_code,
-                                        $fresh->status,
-                                        \App\Support\ProductionDemo::marked($fresh),
-                                    ));
-                            } else {
-                                \App\Support\EmailDeliveryGuard::logBlocked(
-                                    'GuestBookingStatusUpdated',
-                                    $fresh->guestApplicant->email,
-                                    'Penerima tidak masuk daftar allowlist.'
+                            $quota = \App\Support\EmailDeliveryGuard::authorizeAndReserveQuota(
+                                \App\Support\EmailDeliveryGuard::PURPOSE_GUEST_BOOKING_STATUS,
+                                $fresh->guestApplicant->email,
+                                enforceCooldown: false,
+                                enforceRecipientRate: false,
+                            );
+                            if ($quota['allowed']) {
+                                \App\Support\EmailDeliveryGuard::withAuthorizedContext(
+                                    \App\Support\EmailDeliveryGuard::PURPOSE_GUEST_BOOKING_STATUS,
+                                    [$fresh->guestApplicant->email],
+                                    fn () => Notification::route('mail', $fresh->guestApplicant->email)
+                                        ->notify(new GuestBookingStatusUpdated(
+                                            $fresh->booking_code,
+                                            $fresh->status,
+                                            \App\Support\ProductionDemo::marked($fresh),
+                                        ))
                                 );
                             }
                         }

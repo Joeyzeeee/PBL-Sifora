@@ -147,8 +147,6 @@ class GuestInvoiceController extends Controller
     public function resend(Request $request, RentalInvoice $invoice): RedirectResponse
     {
         $this->guestInvoice($invoice);
-        abort_unless($invoice->status === 'issued'
-            && in_array($invoice->email_status, ['failed', 'simulated', 'blocked', 'uncertain'], true), 409);
 
         if ($invoice->email_status === 'uncertain') {
             $request->validate([
@@ -156,18 +154,42 @@ class GuestInvoiceController extends Controller
             ], [
                 'confirm_uncertain_resend.accepted' => 'Konfirmasi verifikasi operator wajib dicentang sebelum mengirim ulang invoice dengan status tidak pasti.',
             ]);
+        }
+
+        DB::transaction(function () use ($request, $invoice): void {
+            $locked = RentalInvoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            $this->guestInvoice($locked);
+
+            abort_unless($locked->status === 'issued'
+                && in_array($locked->email_status, ['failed', 'simulated', 'blocked', 'uncertain'], true), 409);
+
+            $payment = $locked->payment()->lockForUpdate()->first();
+            abort_if(in_array($payment?->status, ['paid', 'paid_late'], true), 409);
+            abort_if($locked->due_at && $locked->due_at->isPast(), 409);
+
+            $booking = $locked->booking()->with('guestApplicant')->firstOrFail();
+            abort_unless(in_array($booking->status, ['awaiting_payment', 'waiting_payment'], true), 409);
+
+            $guest = $booking->guestApplicant;
+            abort_unless($guest && $guest->email_verified_at && \App\Support\EmailDeliveryGuard::isValidEmailAddress($guest->email), 409);
+
+            $previousStatus = $locked->email_status;
+            $locked->update(['email_status' => 'pending', 'email_error' => null]);
 
             ActivityLog::create([
                 'user_id' => $request->user()?->id,
-                'action' => 'invoice_email.uncertain_rescheduled',
+                'action' => $previousStatus === 'uncertain'
+                    ? 'invoice_email.uncertain_rescheduled'
+                    : 'invoice_email.resend_scheduled',
                 'subject_type' => RentalInvoice::class,
-                'subject_id' => $invoice->id,
-                'description' => 'Operator menjadwalkan ulang pengiriman email invoice berstatus uncertain setelah verifikasi.',
+                'subject_id' => $locked->id,
+                'description' => $previousStatus === 'uncertain'
+                    ? 'Operator menjadwalkan ulang pengiriman email invoice berstatus uncertain setelah verifikasi.'
+                    : "Operator BAU menjadwalkan ulang pengiriman email invoice dari status {$previousStatus}.",
                 'ip_address' => $request->ip(),
             ]);
-        }
+        }, 3);
 
-        $invoice->update(['email_status' => 'pending', 'email_error' => null]);
         try {
             SendGuestInvoiceEmail::dispatch($invoice->id);
         } catch (\Throwable $exception) {

@@ -54,6 +54,10 @@
         <form id="guest-booking-form" method="POST" enctype="multipart/form-data" action="{{ $revisionBooking ? route('guest.revision.update', $revisionToken) : route('guest.booking.store') }}" class="sf-guest-card" data-availability-url="{{ route('guest.booking.availability') }}">
             @csrf
             <input type="hidden" name="submission_key" value="{{ $submissionKey }}">
+            <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">
+                <label for="booking_website_url">Situs web</label>
+                <input type="text" id="booking_website_url" name="website_url" value="" tabindex="-1" autocomplete="off">
+            </div>
             @if($errors->any())
                 <div class="sf-guest-alert" role="alert">
                     <strong class="block font-bold">Periksa kembali data formulir:</strong>

@@ -77,7 +77,7 @@ Route::middleware(['auth', 'account.ready'])->group(function () {
                 ? redirect()->route('admin.fasilitas', ['edit' => $graha->code])
                 : redirect()->route('admin.fasilitas')->with('warning', 'Fasilitas Graha belum terdaftar. Tambahkan fasilitas sebelum mengatur tarif.');
         })->name('admin.graha.rates.index');
-        Route::post('/tagihan/{invoice}/kirim-ulang', [\App\Http\Controllers\GuestInvoiceController::class, 'resend'])->name('admin.invoices.resend');
+        Route::post('/tagihan/{invoice}/kirim-ulang', [\App\Http\Controllers\GuestInvoiceController::class, 'resend'])->middleware('throttle:20,1')->name('admin.invoices.resend');
         Route::post('/pengajuan/{booking}/pulihkan-invoice', [\App\Http\Controllers\GuestInvoiceController::class, 'recover'])->name('admin.invoices.recover');
         Route::post('/tagihan/{invoice}/void', [\App\Http\Controllers\GuestInvoiceController::class, 'void'])->name('admin.invoices.void');
         Route::post('/fasilitas/{facility}/gambar', [FacilityCatalogController::class, 'uploadImage'])->name('admin.fasilitas.images.store');

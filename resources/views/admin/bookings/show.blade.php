@@ -127,7 +127,7 @@
             <p>Status email: {{ match($invoice->email_status) {
                 'sent' => 'Diterima transport SMTP (sent — bukan jaminan masuk inbox)',
                 'simulated' => 'Simulasi lokal/non-SMTP (simulated — belum dikirim via SMTP)',
-                'blocked' => 'Diblokir allowlist (blocked)',
+                'blocked' => 'Diblokir kebijakan/kuota email (blocked)',
                 'sending' => 'Sedang diproses/menunggu konfirmasi worker (sending)',
                 'uncertain' => 'Status tidak pasti — perlu verifikasi operator (uncertain)',
                 'waiting_verification' => 'Menunggu verifikasi email pemohon (waiting_verification)',

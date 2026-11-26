@@ -99,11 +99,11 @@ class SendGuestInvoiceEmail implements ShouldQueue, ShouldBeUnique
             }
 
             if (! EmailDeliveryGuard::isRecipientAllowed($guest->email)) {
-                EmailDeliveryGuard::logBlocked('SendGuestInvoiceEmail', $guest->email, 'Penerima tidak masuk daftar allowlist.');
+                EmailDeliveryGuard::logBlocked('SendGuestInvoiceEmail', $guest->email, 'Penerima tidak diizinkan oleh kebijakan pengiriman email.');
                 $locked->update([
                     'email_status' => 'blocked',
                     'email_sent_at' => null,
-                    'email_error' => 'Pengiriman diblokir oleh allowlist email.',
+                    'email_error' => 'Pengiriman diblokir oleh kebijakan pengiriman email.',
                 ]);
 
                 return null;
@@ -124,15 +124,35 @@ class SendGuestInvoiceEmail implements ShouldQueue, ShouldBeUnique
             return;
         }
 
+        $quota = EmailDeliveryGuard::authorizeAndReserveQuota(
+            EmailDeliveryGuard::PURPOSE_GUEST_INVOICE,
+            $recipientEmail,
+            enforceCooldown: false,
+            enforceRecipientRate: false,
+        );
+        if (! $quota['allowed']) {
+            $claimed->update([
+                'email_status' => 'blocked',
+                'email_sent_at' => null,
+                'email_error' => $quota['reason'] ?? 'Pengiriman email invoice diblokir oleh batas kebijakan pengiriman.',
+            ]);
+
+            return;
+        }
+
         try {
             $url = URL::temporarySignedRoute(
                 'guest.invoice.show',
                 now()->addDays((int) config('sifora.invoice_link_days', 7)),
                 ['invoice' => $claimed->id]
             );
-            $delivery = EmailDeliveryGuard::trackMailDelivery(
-                fn () => Mail::to($recipientEmail)->send(new GuestInvoiceMail($claimed, $url)),
-                'mail'
+            $delivery = EmailDeliveryGuard::withAuthorizedContext(
+                EmailDeliveryGuard::PURPOSE_GUEST_INVOICE,
+                [$recipientEmail],
+                fn () => EmailDeliveryGuard::trackMailDelivery(
+                    fn () => Mail::to($recipientEmail)->send(new GuestInvoiceMail($claimed, $url)),
+                    'mail'
+                )
             );
         } catch (\Throwable $exception) {
             $this->syncTransportThrew = true;

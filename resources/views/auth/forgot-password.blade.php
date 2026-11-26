@@ -67,6 +67,10 @@
 
                 <form action="{{ route('password.email') }}" method="POST" class="flex flex-col gap-3">
                     @csrf
+                    <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;">
+                        <label for="reset_website_url">Situs web</label>
+                        <input type="text" id="reset_website_url" name="website_url" value="" tabindex="-1" autocomplete="off">
+                    </div>
                     <div class="flex flex-col gap-1.5">
                         <label for="email" class="text-xs font-semibold text-on-surface">Email Mitra Eksternal *</label>
                         <div class="relative">

@@ -26,11 +26,11 @@ Route::get('/panduan/pdf', [SiforaController::class, 'panduanPdf'])->name('pandu
 Route::get('/peminjaman/eksternal/demo-access', StagingDemoAccessController::class)
     ->middleware(['signed', 'throttle:10,1'])->name('staging.demo.access');
 Route::get('/peminjaman/eksternal', [GuestBookingController::class, 'create'])->middleware('staging.demo')->name('guest.booking.create');
-Route::post('/peminjaman/eksternal', [GuestBookingController::class, 'store'])->middleware(['staging.demo', 'throttle:5,1'])->name('guest.booking.store');
+Route::post('/peminjaman/eksternal', [GuestBookingController::class, 'store'])->middleware(['staging.demo', 'throttle:guest-booking'])->name('guest.booking.store');
 Route::get('/peminjaman/eksternal/email/{token}', [GuestBookingController::class, 'verifyEmail'])->middleware('throttle:10,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.email.verify');
 Route::get('/peminjaman/eksternal/ketersediaan', [GuestBookingController::class, 'availability'])->middleware(['staging.demo', 'throttle:30,1'])->name('guest.booking.availability');
 Route::get('/lacak', [GuestBookingController::class, 'trackIndex'])->middleware('throttle:20,1')->name('guest.track.index');
-Route::post('/lacak/tautan-baru', [GuestBookingController::class, 'renewTracking'])->middleware('throttle:3,1')->name('guest.track.renew');
+Route::post('/lacak/tautan-baru', [GuestBookingController::class, 'renewTracking'])->middleware('throttle:guest-track-renew')->name('guest.track.renew');
 Route::get('/lacak/pembayaran/{invoice}/kembali', [GuestInvoiceController::class, 'paymentReturn'])
     ->middleware([GuestPaymentReturnSignature::class, 'throttle:30,1'])->name('guest.payment.return');
 Route::get('/lacak/{token}', [GuestBookingController::class, 'track'])->middleware('throttle:60,1')->where('token', '[A-Za-z0-9]{48}')->name('guest.track');
