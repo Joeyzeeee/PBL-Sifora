@@ -83,6 +83,10 @@
                         <span class="material-symbols-outlined text-[20px]">apartment</span>
                         <span>Katalog Fasilitas</span>
                     </a>
+                    <a href="{{ route('kalender') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('kalender') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
+                        <span class="material-symbols-outlined text-[20px]">calendar_month</span>
+                        <span>Kalender Fasilitas</span>
+                    </a>
                     <a href="{{ route('mitra.track') }}" class="flex items-center gap-3 px-3 py-2.5 rounded-xl font-label-md text-label-md transition-all {{ request()->routeIs('mitra.track') ? 'bg-secondary text-on-secondary shadow-sm font-semibold' : 'text-on-surface-variant hover:bg-surface-container hover:text-on-surface' }}">
                         <span class="material-symbols-outlined text-[20px]">timeline</span>
                         <span>Lacak Permohonan</span>
@@ -129,10 +133,10 @@
     </aside>
 
     <!-- Main Content Area with Topbar -->
-    <div class="md:pl-64 flex flex-col flex-1 min-h-screen min-w-0 overflow-x-hidden">
+    <div class="md:pl-64 pt-16 flex flex-col flex-1 min-h-screen min-w-0 overflow-x-hidden">
         
         <!-- Topbar (White, institutional, clean) -->
-        <header class="sticky top-0 h-16 bg-surface-container-lowest border-b border-outline-variant/40 z-30 flex items-center justify-between px-4 sm:px-6 lg:px-8">
+        <header class="fixed top-0 left-0 right-0 md:left-64 h-16 bg-surface-container-lowest border-b border-outline-variant/40 z-30 flex items-center justify-between px-4 sm:px-6 lg:px-8">
             <div class="flex items-center gap-3">
                 <button onclick="toggleSidebar()" class="md:hidden p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface" aria-label="Buka Menu">
                     <span class="material-symbols-outlined text-[22px]">menu</span>
@@ -149,12 +153,6 @@
             <!-- Topbar Right Items -->
             <div class="flex items-center gap-3 sm:gap-4">
                 <x-demo-indicator variant="pill" />
-
-                <!-- System Status Indicator -->
-                <div class="hidden lg:flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container text-xs text-on-surface-variant">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>Polinema Cloud Service</span>
-                </div>
 
                 <!-- Notifications Pill -->
                 <div class="relative">
@@ -187,7 +185,10 @@
         </main>
     </div>
 
-    <x-global-feedback />
+    @if($authUser?->hasRole('external'))
+    @include('public.partials.floating-borrow-button')
+@endif
+<x-global-feedback />
     <script>
         function toggleSidebar() {
             const sidebar = document.getElementById('app-sidebar');

@@ -42,3 +42,4 @@
         <a href="#top" class="sf-footer-top-link">Kembali ke atas</a>
     </div>
 </footer>
+@include('public.partials.floating-borrow-button')

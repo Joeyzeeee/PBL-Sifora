@@ -82,9 +82,6 @@
                                 <p class="text-sm font-bold text-on-surface">{{ $approval->step_name }}</p>
                                 <p class="mt-0.5 text-xs text-on-surface-variant">{{ str($approval->role_name)->headline() }}</p>
                                 <x-admin.status-badge :status="$approval->status" class="mt-2" />
-                                @if($approval->role_name === 'bau' && $approval->status === 'pending' && $approval->assigned_at)
-                                    <a href="{{ route('approval.review', $approval) }}" class="mt-2 block text-xs font-bold text-secondary">{{ $booking->guestApplicant ? 'Review dan putuskan pembayaran' : 'Tinjau berkas dan putuskan' }}</a>
-                                @endif
                             </div>
                         </li>
                     @empty
@@ -92,6 +89,13 @@
                     @endforelse
                 </ol>
             </x-admin.panel>
+
+            @php($activeBauApproval = $booking->approvals->first(fn ($approval) => $approval->role_name === 'bau' && $approval->status === 'pending' && $approval->assigned_at))
+            @if($activeBauApproval)
+                <a href="{{ route('approval.review', $activeBauApproval) }}" class="flex w-full items-center justify-center rounded-full bg-secondary px-5 py-3 text-sm font-bold text-on-secondary shadow-sm transition-colors hover:bg-secondary/90">
+                    {{ $booking->guestApplicant ? 'Review dan putuskan pembayaran' : 'Tinjau berkas dan putuskan' }}
+                </a>
+            @endif
 
             <x-admin.panel title="Kelengkapan">
                 <div class="grid grid-cols-2 gap-3 p-5">

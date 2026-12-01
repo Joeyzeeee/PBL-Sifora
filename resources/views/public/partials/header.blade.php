@@ -22,6 +22,7 @@
                 @endif
             </div>
         </details>
+        <a @class(['is-active' => $active === 'kalender']) href="{{ route('kalender') }}" @if($active === 'kalender') aria-current="page" @endif>Kalender</a>
         <a @class(['is-active' => $active === 'panduan']) href="{{ route('panduan') }}" @if($active === 'panduan') aria-current="page" @endif>Panduan</a>
         <a @class(['is-active' => $active === 'lacak']) href="{{ $trackUrl }}" @if($active === 'lacak') aria-current="page" @endif>Lacak</a>
     </nav>
@@ -56,7 +57,8 @@
                     @endif
                 </div>
             </details>
-            <a @class(['is-active' => $active === 'panduan']) href="{{ route('panduan') }}" @if($active === 'panduan') aria-current="page" @endif>Panduan</a>
+            <a @class(['is-active' => $active === 'kalender']) href="{{ route('kalender') }}" @if($active === 'kalender') aria-current="page" @endif>Kalender</a>
+        <a @class(['is-active' => $active === 'panduan']) href="{{ route('panduan') }}" @if($active === 'panduan') aria-current="page" @endif>Panduan</a>
             <a @class(['is-active' => $active === 'lacak']) href="{{ $trackUrl }}" @if($active === 'lacak') aria-current="page" @endif>Lacak</a>
         </nav>
     </div>
