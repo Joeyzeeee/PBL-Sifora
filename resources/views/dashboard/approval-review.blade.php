@@ -60,16 +60,33 @@
             <x-admin.panel title="Keputusan Anda">
                 <form method="POST" action="{{ url('/approvals/'.$approval->id.'/process') }}" class="space-y-4 p-5" data-confirm="Simpan keputusan persetujuan ini? Keputusan akan dicatat dalam riwayat audit." data-confirm-title="Konfirmasi Keputusan" data-confirm-variant="confirm" data-confirm-ok="Ya, Simpan Keputusan">
                     @csrf
-                    <label class="block text-sm font-semibold">Keputusan
-                        <select name="status" required class="mt-2 w-full rounded-xl border border-outline-variant bg-surface-container p-3 text-sm">
-                            <option value="approved">{{ $booking->guestApplicant ? ($approval->role_name === 'bau' ? 'Verifikasi dan teruskan ke Wadir II' : 'Setujui dan terbitkan tagihan') : 'Setujui' }}</option>@if(!$booking->guestApplicant || $approval->role_name === 'bau')<option value="revision">Minta revisi</option>@endif<option value="rejected">Tolak pengajuan</option>
-                        </select>
-                    </label>
-                    <label class="block text-sm font-semibold">Catatan (wajib untuk revisi/penolakan)
-                        <textarea name="notes" rows="4" class="mt-2 w-full rounded-xl border border-outline-variant bg-surface-container p-3 text-sm">{{ old('notes') }}</textarea>
-                    </label>
-                    @error('notes')<p class="text-xs text-red-700">{{ $message }}</p>@enderror
-                    <button type="submit" class="w-full rounded-xl bg-secondary px-4 py-3 text-sm font-bold text-on-secondary">Simpan keputusan</button>
+                    @if($approval->role_name === 'bau')
+                        <label class="block text-sm font-semibold">Catatan (wajib untuk revisi/penolakan)
+                            <textarea name="notes" rows="4" class="mt-2 w-full rounded-xl border border-outline-variant bg-surface-container p-3 text-sm">{{ old('notes') }}</textarea>
+                        </label>
+                        @error('notes')<p class="text-xs text-red-700">{{ $message }}</p>@enderror
+                        <div class="space-y-2.5 pt-1">
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <button type="submit" name="status" value="rejected" class="w-full rounded-full border border-rose-300 bg-rose-100 px-4 py-2.5 text-sm font-bold text-rose-800 transition-colors hover:bg-rose-200">Tolak</button>
+                                <button type="submit" name="status" value="revision" class="w-full rounded-full border border-amber-300 bg-amber-100 px-4 py-2.5 text-sm font-bold text-amber-900 transition-colors hover:bg-amber-200">Revisi</button>
+                            </div>
+                            <button type="submit" name="status" value="approved" class="flex w-full items-center justify-center gap-1.5 rounded-full bg-secondary px-4 py-3 text-sm font-bold text-on-secondary shadow-sm transition-colors hover:bg-secondary/90">
+                                <span>{{ $booking->guestApplicant ? 'Lanjutkan ke Wadir' : 'Setujui' }}</span>
+                                <span aria-hidden="true">→</span>
+                            </button>
+                        </div>
+                    @else
+                        <label class="block text-sm font-semibold">Keputusan
+                            <select name="status" required class="mt-2 w-full rounded-xl border border-outline-variant bg-surface-container p-3 text-sm">
+                                <option value="approved">{{ $booking->guestApplicant ? 'Setujui dan terbitkan tagihan' : 'Setujui' }}</option>@if(!$booking->guestApplicant)<option value="revision">Minta revisi</option>@endif<option value="rejected">Tolak pengajuan</option>
+                            </select>
+                        </label>
+                        <label class="block text-sm font-semibold">Catatan (wajib untuk revisi/penolakan)
+                            <textarea name="notes" rows="4" class="mt-2 w-full rounded-xl border border-outline-variant bg-surface-container p-3 text-sm">{{ old('notes') }}</textarea>
+                        </label>
+                        @error('notes')<p class="text-xs text-red-700">{{ $message }}</p>@enderror
+                        <button type="submit" class="w-full rounded-xl bg-secondary px-4 py-3 text-sm font-bold text-on-secondary">Simpan keputusan</button>
+                    @endif
                     @if($booking->applicant_type === 'organization')<p class="text-xs text-on-surface-variant">Keputusan dicatat sebagai otorisasi internal SIFORA; bukan tanda tangan elektronik tersertifikasi.</p>@endif
                 </form>
             </x-admin.panel>

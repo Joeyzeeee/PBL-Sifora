@@ -13,7 +13,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('assets/sifora/auth.css') }}?v=1.2">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/auth.css') }}?v=1.4">
 </head>
 <body class="sf-auth-page">
     <a href="#auth-content" class="sf-auth-skip">Lewati ke formulir masuk</a>
@@ -66,17 +66,17 @@
                                 <input type="text" name="identifier" id="identifier" value="{{ old('identifier') }}" required autofocus autocomplete="username" placeholder="Masukkan NIM, NIP, atau email" @class(['has-error' => $errors->has('identifier')])>
                             </label>
 
-                            <label class="sf-auth-field" for="password">
-                                <span class="sf-field-label"><span>Kata Sandi</span><a href="{{ route('password.request') }}">Bantuan Sandi?</a></span>
-                                <span class="sf-password-control">
+                            <div class="sf-auth-field">
+                                <div class="sf-field-label"><label for="password">Kata Sandi</label><a href="{{ route('password.request') }}">Bantuan Sandi?</a></div>
+                                <span class="sf-password-control" data-password-visible="false">
                                     <input type="password" name="password" id="password" required autocomplete="current-password" placeholder="Masukkan kata sandi" @class(['has-error' => $errors->has('password')])>
-                                    <button type="button" data-password-toggle aria-label="Tampilkan kata sandi" aria-pressed="false">
+                                    <button type="button" data-password-toggle onclick="window.sfTogglePassword && window.sfTogglePassword(this)" aria-label="Tampilkan kata sandi" aria-pressed="false">
                                         <svg data-eye-open viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.1 12s3.6-6 9.9-6 9.9 6 9.9 6-3.6 6-9.9 6-9.9-6-9.9-6Z"/><circle cx="12" cy="12" r="3"/></svg>
-                                        <svg data-eye-closed hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" d="m3 3 18 18"/><path stroke-linecap="round" stroke-linejoin="round" d="M10.6 6.1A10 10 0 0 1 12 6c6.3 0 9.9 6 9.9 6a15 15 0 0 1-2.4 3.1M6.2 6.2C3.5 8 2.1 12 2.1 12s3.6 6 9.9 6c1.5 0 2.8-.3 4-.8"/></svg>
+                                        <svg data-eye-closed viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" d="m3 3 18 18"/><path stroke-linecap="round" stroke-linejoin="round" d="M10.6 6.1A10 10 0 0 1 12 6c6.3 0 9.9 6 9.9 6a15 15 0 0 1-2.4 3.1M6.2 6.2C3.5 8 2.1 12 2.1 12s3.6 6 9.9 6c1.5 0 2.8-.3 4-.8"/></svg>
                                     </button>
                                 </span>
                                 @error('password')<small class="sf-field-error">{{ $message }}</small>@enderror
-                            </label>
+                            </div>
 
                             <label class="sf-remember"><input type="checkbox" name="remember" value="1" {{ old('remember') ? 'checked' : '' }}><span>Ingat saya di perangkat ini</span></label>
 
@@ -89,18 +89,20 @@
     </main>
 
     <script>
-    (() => {
-        const toggle = document.querySelector('[data-password-toggle]');
-        const password = document.getElementById('password');
-        toggle?.addEventListener('click', () => {
-            const visible = password.type === 'text';
-            password.type = visible ? 'password' : 'text';
-            toggle.setAttribute('aria-pressed', String(!visible));
-            toggle.setAttribute('aria-label', visible ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi');
-            toggle.querySelector('[data-eye-open]').hidden = !visible;
-            toggle.querySelector('[data-eye-closed]').hidden = visible;
-        });
+    window.sfTogglePassword = function (button) {
+        const control = button.closest('.sf-password-control');
+        const password = control ? control.querySelector('input') : document.getElementById('password');
+        if (!password) return;
+        const nextVisible = password.type === 'password';
+        password.type = nextVisible ? 'text' : 'password';
+        if (control) {
+            control.setAttribute('data-password-visible', String(nextVisible));
+        }
+        button.setAttribute('aria-pressed', String(nextVisible));
+        button.setAttribute('aria-label', nextVisible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+    };
 
+    (() => {
         document.querySelector('[data-login-form]')?.addEventListener('submit', event => {
             const button = event.currentTarget.querySelector('.sf-auth-submit');
             const label = button.querySelector('[data-submit-text]');

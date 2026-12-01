@@ -3,6 +3,7 @@
 use App\Http\Controllers\DocumentVerificationController;
 use App\Http\Controllers\GuestBookingController;
 use App\Http\Controllers\GuestInvoiceController;
+use App\Http\Controllers\PublicCalendarController;
 use App\Http\Controllers\PublicMaintenanceController;
 use App\Http\Controllers\SiforaController;
 use App\Http\Controllers\StagingDemoAccessController;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::get('/', [SiforaController::class, 'home'])->name('home');
+Route::get('/kalender', PublicCalendarController::class)->name('kalender');
 Route::get('/panduan', [SiforaController::class, 'panduan'])->name('panduan');
 Route::get('/panduan/pdf', [SiforaController::class, 'panduanPdf'])->name('panduan.pdf');
 Route::get('/peminjaman/eksternal/demo-access', StagingDemoAccessController::class)

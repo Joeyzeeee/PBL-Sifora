@@ -5,7 +5,7 @@
     <meta name="robots" content="noindex,nofollow">
     <link rel="stylesheet" href="{{ asset('assets/sifora/landing.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/sifora/public.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/sifora/guest.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/sifora/guest.css') }}?v={{ filemtime(public_path('assets/sifora/guest.css')) }}">
 @endpush
 @section('content')
 @php($guestBorrowRestricted = app(\App\Support\StagingDemoMode::class)->shouldHideGrahaFromVisitor(request()))
