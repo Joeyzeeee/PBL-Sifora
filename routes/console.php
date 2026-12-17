@@ -15,14 +15,16 @@ use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('sarana:maintenance', function () {
     $expired = app(BookingPaymentExpiryService::class)->expireDue();
-    BookingApproval::with('booking.organization')->where('status', 'pending')->where('deadline_at', '<', now())->where('reminder_count', '<', 3)->where(fn($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<', now()->subHours(24)))->chunkById(100, function ($approvals) {
+    BookingApproval::with('booking.organization')->where('status', 'pending')->whereNotNull('assigned_at')->whereNotNull('deadline_at')->where('deadline_at', '<', now())->where('reminder_count', '<', 3)->where(fn($q) => $q->whereNull('last_reminded_at')->orWhere('last_reminded_at', '<', now()->subHours(24)))->whereHas('booking', fn ($q) => $q->whereIn('status', ['submitted', 'under_review']))->chunkById(100, function ($approvals) {
         foreach ($approvals as $approval) DB::transaction(function () use ($approval) {
             $a = BookingApproval::whereKey($approval->id)->lockForUpdate()->first();
-            if (!$a || $a->status !== 'pending') return;
+            if (!$a || $a->status !== 'pending' || !$a->assigned_at || !$a->deadline_at || !$a->deadline_at->isPast()
+                || $a->reminder_count >= 3 || ($a->last_reminded_at && $a->last_reminded_at->greaterThan(now()->subHours(24)))
+                || !app(\App\Services\Booking\ApprovalRecipientResolver::class)->recipients($a->load('booking.organization', 'booking.partnerOrganization'))->count()) return;
             $a->increment('reminder_count');
             $a->update(['last_reminded_at' => now()]);
             if ($a->deadline_at->lt(now()->subHours(24)) && !$a->escalated_at) $a->update(['escalated_at' => now()]);
-            app(\App\Services\Booking\BookingWorkflowService::class)->log(null, 'approval.reminded', $a->booking_id, $a->step_name);
+            app(\App\Services\Booking\BookingWorkflowService::class)->log(null, 'approval.reminder_scheduled', $a->booking_id, $a->step_name);
             $booking = $a->booking;
             if ($booking) {
                 \App\Jobs\SendApprovalReminderJob::dispatch($a->id)->afterCommit();
@@ -36,7 +38,7 @@ Artisan::command('sarana:expire-payments', function () {
     $this->info("{$expired} pengajuan dibatalkan karena pembayaran melewati tenggat.");
 })->purpose('Batalkan pengajuan dengan pembayaran melewati tenggat dan lepas slot');
 Schedule::command('sarana:expire-payments')->everyMinute();
-Schedule::command('sarana:maintenance')->hourly();
+Schedule::command('sarana:maintenance')->hourly()->withoutOverlapping();
 
 Artisan::command('midtrans:reconcile {order_id?} {--limit=50}', function () {
     $orderId = $this->argument('order_id');

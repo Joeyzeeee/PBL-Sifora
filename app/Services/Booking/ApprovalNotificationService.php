@@ -58,17 +58,8 @@ class ApprovalNotificationService
             return;
         }
 
-        $recipients = match ($approval->role_name) {
-            'bau' => User::role('bau')->where('account_status', 'active')->whereNotNull('email')->get(),
-            'leadership' => User::role('leadership')->where('account_status', 'active')->whereNotNull('email')->get()
-                ->filter(fn (User $user) => $booking->applicant_type !== 'student'
-                    || app(OrganizationApprovalService::class)->hasActiveAppointment($user, ['wadir_ii'])),
-            'advisor' => $this->advisorRecipient($approval),
-            OrganizationApprovalService::CHAIR, OrganizationApprovalService::BEM => $this->organizationRecipients($approval, 'student'),
-            OrganizationApprovalService::ADVISOR => $this->organizationRecipients($approval, 'advisor'),
-            OrganizationApprovalService::WADIR_III, OrganizationApprovalService::WADIR_II => $this->organizationRecipients($approval, 'leadership'),
-            default => collect(),
-        };
+        $resolver = app(ApprovalRecipientResolver::class);
+        $recipients = $resolver->recipients($approval);
 
         if ($recipients->isEmpty()) {
             Log::warning('Tidak ada penerima email untuk tahap persetujuan SIFORA.', [
@@ -93,6 +84,10 @@ class ApprovalNotificationService
         $lastException = null;
 
         foreach ($allowed as $recipient) {
+            $currentApproval = BookingApproval::with(['booking.organization', 'booking.partnerOrganization'])->find($approval->id);
+            if (! $currentApproval || ! $resolver->recipients($currentApproval)->contains('id', $recipient->id)) {
+                continue;
+            }
             $dedupKey = "sifora:approval_notified:{$approval->id}:{$recipient->id}";
             if (Cache::has($dedupKey)) {
                 continue;
@@ -143,24 +138,4 @@ class ApprovalNotificationService
         }
     }
 
-    private function advisorRecipient(BookingApproval $approval): \Illuminate\Support\Collection
-    {
-        $advisorId = $approval->booking->partnerOrganization?->advisor_user_id
-            ?? $approval->booking->organization?->advisor_user_id;
-
-        if (! $advisorId) {
-            return collect();
-        }
-
-        return User::role('advisor')->whereKey($advisorId)
-            ->where('account_status', 'active')->whereNotNull('email')->get();
-    }
-
-    private function organizationRecipients(BookingApproval $approval, string $role): \Illuminate\Support\Collection
-    {
-        $authority = app(OrganizationApprovalService::class);
-
-        return User::role($role)->where('account_status', 'active')->whereNotNull('email')->get()
-            ->filter(fn (User $user) => $authority->actingPosition($approval, $user) !== null)->values();
-    }
 }

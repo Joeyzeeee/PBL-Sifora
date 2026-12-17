@@ -1,0 +1,140 @@
+name: sifora-stage6b2p
+
+x-laravel-environment: &laravel-environment
+  APP_ENV: staging
+  APP_DEBUG: "false"
+  APP_KEY: ${STAGE6B2P_APP_KEY:?isi pada file privat khusus staging}
+  APP_URL: ${STAGE6B2P_APP_URL:-http://127.0.0.1:18080}
+  DB_CONNECTION: pgsql
+  DB_URL: ""
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_DATABASE: sifora_stage6b2p
+  DB_USERNAME: sifora_stage6b2p_app
+  DB_PASSWORD: ${STAGE6B2P_APP_DB_PASSWORD:?isi pada file privat khusus staging}
+  CACHE_STORE: database
+  SESSION_DRIVER: database
+  QUEUE_CONNECTION: database
+  FILESYSTEM_DISK: local
+  MAIL_MAILER: smtp
+  MAIL_HOST: mailpit
+  MAIL_PORT: "1025"
+  MAIL_FROM_ADDRESS: staging-sifora@example.test
+  MAIL_FROM_NAME: SIFORA Staging Lokal
+  LOG_CHANNEL: stderr
+  MIDTRANS_PRODUCTION: "false"
+  MIDTRANS_SERVER_KEY: ${STAGE6B2P_MIDTRANS_SERVER_KEY:-}
+  MIDTRANS_SIGNATURE_SECRET_KEY: ${STAGE6B2P_MIDTRANS_SIGNATURE_SECRET_KEY:-}
+  MIDTRANS_LEGACY_SERVER_KEY_SIGNATURE: "false"
+  MIDTRANS_FINISH_URL: ${STAGE6B2P_MIDTRANS_FINISH_URL:-}
+  MIDTRANS_STAGING_FINISH_HOST: ${STAGE6B2P_MIDTRANS_FINISH_HOST:-}
+  MIDTRANS_STAGING_FINISH_PATH: ${STAGE6B2P_MIDTRANS_FINISH_PATH:-}
+  MIDTRANS_STAGING_OVERRIDE_ENABLED: ${STAGE6B2P_MIDTRANS_OVERRIDE_ENABLED:-false}
+  MIDTRANS_STAGING_OVERRIDE_URL: ${STAGE6B2P_MIDTRANS_OVERRIDE_URL:-}
+  MIDTRANS_STAGING_OVERRIDE_HOST: ${STAGE6B2P_MIDTRANS_OVERRIDE_HOST:-}
+  MIDTRANS_STAGING_OVERRIDE_PATH: ${STAGE6B2P_MIDTRANS_OVERRIDE_PATH:-}
+  SIFORA_STAGING_DEMO_ENABLED: ${STAGE6B2P_DEMO_ENABLED:-false}
+  SIFORA_GRAHA_FACILITY_CODE: STAGE6B2P-GRAHA
+  SIFORA_DOCUMENTS_OFFICIALLY_APPROVED: "false"
+  SIFORA_INSTITUTION_NAME: SIFORA LAB TESTING
+  SIFORA_DOCUMENT_UNIT_NAME: UNIT UJI NONRESMI
+  SIFORA_PERMIT_SIGNATORY_TITLE: PENANDATANGAN UJI NONRESMI
+  SIFORA_PERMIT_SIGNATORY_NAME: PENGUJI SINTETIS
+
+x-laravel-service: &laravel-service
+  image: sifora-stage6b2p-app:local
+  build:
+    context: ../..
+    dockerfile: infra/staging-local/Dockerfile
+  environment: *laravel-environment
+  volumes:
+    - private_storage:/srv/sifora/storage
+  networks:
+    - stage_internal
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:18.4-bookworm
+    environment:
+      POSTGRES_DB: sifora_stage6b2p
+      POSTGRES_USER: sifora_stage6b2p
+      POSTGRES_PASSWORD: ${STAGE6B2P_DB_PASSWORD:?isi pada file privat khusus staging}
+    ports:
+      - "127.0.0.1:15433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - stage_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sifora_stage6b2p -d sifora_stage6b2p"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: ghcr.io/axllent/mailpit:v1.33.1
+    ports:
+      - "127.0.0.1:18025:1025"
+      - "127.0.0.1:18026:8025"
+    networks:
+      - stage_internal
+
+  app:
+    <<: *laravel-service
+    ports:
+      - "127.0.0.1:18080:8080"
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["php infra/staging-local/guard.php && exec php artisan serve --host=0.0.0.0 --port=8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  queue:
+    <<: *laravel-service
+    profiles: [workers]
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["php infra/staging-local/guard.php && exec php artisan queue:work database --sleep=3 --tries=3 --timeout=60"]
+
+  scheduler:
+    <<: *laravel-service
+    profiles: [workers]
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["php infra/staging-local/guard.php && exec php artisan schedule:work"]
+
+  gateway:
+    image: nginx:stable-alpine
+    profiles: [gateway]
+    ports:
+      - "127.0.0.1:18480:8080"
+    volumes:
+      - ./gateway/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./gateway/finish.html:/usr/share/nginx/html/finish.html:ro
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+    networks:
+      - stage_internal
+    depends_on:
+      app:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/finish"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+networks:
+  stage_internal:
+    name: sifora-stage6b2p-internal
+
+volumes:
+  postgres_data:
+    name: sifora-stage6b2p-postgres
+  private_storage:
+    name: sifora-stage6b2p-storage

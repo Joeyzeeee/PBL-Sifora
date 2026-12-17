@@ -9,7 +9,8 @@
 @error('schedule')<div class="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $message }}</div>@enderror
 @error('invoice')<div class="mb-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">{{ $message }}</div>@enderror
 @if($legacyWorkflow)<div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert">Workflow organisasi lama belum lengkap. Keputusan dan penerbitan izin ditahan sampai BAU merekonsiliasi seluruh tahap wajib.</div>@endif
-@if($officerMissing)<div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">Menunggu penetapan pejabat oleh admin untuk tahap {{ $approval->step_name }}.</div>@endif
+@if($unresolvedAuthority)<div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert"><strong>Memerlukan verifikasi kewenangan.</strong> Informasi historis yang tersedia belum cukup untuk menentukan peninjau yang berwenang. BAU dapat memeriksa bukti yang ada, tetapi tidak dapat mengambil keputusan untuk pejabat organisasi atau BEM.</div>
+@elseif($officerMissing)<div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">Menunggu penetapan pejabat oleh admin untuk tahap {{ $approval->step_name }}.</div>@endif
 @if($conflicts && array_sum($conflicts) > 0)<div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert"><strong>Konflik jadwal:</strong> {{ $conflicts['pending'] }} pengajuan lain, {{ $conflicts['held'] }} hold pembayaran, {{ $conflicts['booked'] }} booking disetujui, {{ $conflicts['blocked'] }} blok fasilitas. Pemeriksaan ulang dilakukan saat keputusan disimpan.</div>@endif
 
 <div class="grid gap-5 lg:grid-cols-3">

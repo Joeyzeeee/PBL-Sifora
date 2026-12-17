@@ -229,13 +229,15 @@ final class OfficialPdf
         $y -= 14;
 
         if (! empty($data['organization_name'])) {
-            $pdf->text(48, $y, 'Ketua Umum Organisasi', 7.5, false, [80, 95, 116]);
-            $pdf->text(48, $y - 32, (string) ($data['chair_name'] ?? '-'), 8, true, [20, 37, 63]);
+            $pdf->text(48, $y, (string) ($data['chair_title'] ?? 'Ketua Umum Organisasi'), 7.5, false, [80, 95, 116]);
+            $pdf->text(48, $y - 32, (string) ($data['chair_name'] ?? 'Peninjau belum ditetapkan'), 8, true, [20, 37, 63]);
             $pdf->text(48, $y - 42, 'NIM. '.(string) ($data['chair_nim'] ?? '-'), 7.5, false, [80, 95, 116]);
+            $pdf->text(48, $y - 51, ($data['chair_status'] ?? '') === 'approved' ? 'DISETUJUI DIGITAL' : 'MENUNGGU PERSETUJUAN', 6.5, true, [100, 116, 139]);
 
             $pdf->text(190, $y, 'Dosen Pembina', 7.5, false, [80, 95, 116]);
-            $pdf->text(190, $y - 32, (string) ($data['advisor_name'] ?? '-'), 8, true, [20, 37, 63]);
+            $pdf->text(190, $y - 32, (string) ($data['advisor_name'] ?? 'Peninjau belum ditetapkan'), 8, true, [20, 37, 63]);
             $pdf->text(190, $y - 42, 'ID Akun. '.(string) ($data['advisor_nip'] ?? '-'), 7.5, false, [80, 95, 116]);
+            $pdf->text(190, $y - 51, ($data['advisor_status'] ?? '') === 'approved' ? 'DISETUJUI DIGITAL' : 'MENUNGGU PERSETUJUAN', 6.5, true, [100, 116, 139]);
         } else {
             $pdf->text(48, $y, 'Pengelola Sarpras / BAU', 7.5, false, [80, 95, 116]);
             $pdf->text(48, $y - 32, 'Verifikasi Admin SIFORA', 8, true, [20, 37, 63]);
@@ -543,7 +545,7 @@ final class OfficialPdf
         ]);
 
         self::signatoryBox($pdf, $rightX, $y, $boxW, ($data['chair_title'] ?? 'Ketua Umum Organisasi').',', [
-            'name' => $data['chair_name'] ?? 'Ketua Umum',
+            'name' => $data['chair_name'] ?? 'Peninjau belum ditetapkan',
             'id_label' => 'NIM. '.($data['chair_nim'] ?? '-'),
             'status' => $data['chair_status'] ?? 'waiting',
             'status_label' => ($data['chair_status'] ?? '') === 'approved' ? 'DISETUJUI DIGITAL' : 'MENUNGGU PERSETUJUAN',
@@ -554,7 +556,7 @@ final class OfficialPdf
 
         // Tier 2: Dosen Pembina & Presiden BEM
         self::signatoryBox($pdf, $leftX, $y, $boxW, 'Dosen Pembina Organisasi,', [
-            'name' => $data['advisor_name'] ?? 'Dosen Pembina',
+            'name' => $data['advisor_name'] ?? 'Peninjau belum ditetapkan',
             'id_label' => 'ID Akun. '.($data['advisor_nip'] ?? '-'),
             'status' => $data['advisor_status'] ?? 'waiting',
             'status_label' => ($data['advisor_status'] ?? '') === 'approved' ? 'DISETUJUI DIGITAL' : 'MENUNGGU PERSETUJUAN',
@@ -562,7 +564,7 @@ final class OfficialPdf
         ]);
 
         self::signatoryBox($pdf, $rightX, $y, $boxW, ($data['bem_title'] ?? 'Presiden BEM Polinema').',', [
-            'name' => $data['bem_name'] ?? 'Presiden BEM',
+            'name' => $data['bem_name'] ?? 'Peninjau belum ditetapkan',
             'id_label' => 'NIM. '.($data['bem_nim'] ?? '-'),
             'status' => $data['bem_status'] ?? 'waiting',
             'status_label' => ($data['bem_status'] ?? '') === 'approved' ? 'DISETUJUI DIGITAL' : 'MENUNGGU PERSETUJUAN',
@@ -573,7 +575,7 @@ final class OfficialPdf
 
         // Tier 3: Wakil Direktur III (Mengetahui Pimpinan)
         self::signatoryBox($pdf, $centerX, $y, $boxW, 'Mengetahui: Wakil Direktur III,', [
-            'name' => $data['wadir_iii_name'] ?? 'Wakil Direktur III',
+            'name' => $data['wadir_iii_name'] ?? 'Peninjau belum ditetapkan',
             'id_label' => 'ID Akun. '.($data['wadir_iii_nip'] ?? '-'),
             'status' => $data['wadir_iii_status'] ?? 'waiting',
             'status_label' => ($data['wadir_iii_status'] ?? '') === 'approved' ? 'DISETUJUI DIGITAL' : 'MENUNGGU PERSETUJUAN',

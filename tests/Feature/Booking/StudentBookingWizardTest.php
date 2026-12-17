@@ -9,6 +9,7 @@ use App\Models\FacilityCategory;
 use App\Models\Organization;
 use App\Models\OrganizationMandate;
 use App\Models\OrganizationMember;
+use App\Models\OrganizationPosition;
 use App\Models\User;
 use App\Services\Booking\BookingValidationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -111,6 +112,34 @@ class StudentBookingWizardTest extends TestCase
         $this->assertCount(5, $booking->approvals);
         $this->assertDatabaseCount('payments', 0);
         $this->assertDatabaseCount('rental_invoices', 0);
+    }
+
+    public function test_chair_appointment_alone_cannot_submit_but_verified_mandate_allows_submission(): void
+    {
+        $admin = User::create(['name' => 'Admin Uji', 'login_id' => 'TEST-BAU-CHAIR',
+            'password' => 'test-password', 'account_status' => 'active']);
+        OrganizationMember::where('organization_id', $this->organization->id)
+            ->where('user_id', $this->student->id)->update(['position' => 'ketua']);
+        OrganizationPosition::create(['organization_id' => $this->organization->id,
+            'user_id' => $this->student->id, 'position' => 'chair',
+            'starts_on' => now()->subDay(), 'ends_on' => now()->addMonth(),
+            'recorded_by' => $admin->id]);
+
+        $this->filled('organization')->set('proposal_file', UploadedFile::fake()->create('proposal.pdf', 100, 'application/pdf'))
+            ->call('submit')->assertHasErrors('organization_id');
+        $this->assertDatabaseCount('bookings', 0);
+
+        OrganizationMandate::create(['organization_id' => $this->organization->id,
+            'recipient_id' => $this->student->id, 'kind' => 'period', 'status' => 'verified',
+            'starts_on' => now()->subDay(), 'ends_on' => now()->addMonth(),
+            'verified_by' => $admin->id, 'verified_at' => now()]);
+        $this->filled('organization')->set('proposal_file', UploadedFile::fake()->create('proposal.pdf', 100, 'application/pdf'))
+            ->call('submit')->assertHasNoErrors();
+        $booking = Booking::sole();
+        $this->assertSame('submitted', $booking->status);
+        $this->assertSame($this->student->id, $booking->user_id);
+        $this->assertTrue($booking->organization_snapshot['applicant_chair_at_submission']);
+        $this->assertSame('organization_chair', $booking->approvals()->firstOrFail()->role_name);
     }
 
     public function test_organization_draft_needs_verified_mandate_then_submits_once(): void

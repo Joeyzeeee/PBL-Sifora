@@ -132,7 +132,8 @@ class OrganizationApprovalQueueController extends Controller
                           ->orWhereIn('partner_organization_id', $advisedOrgIds);
                     }))
                 ->latest()
-                ->get();
+                ->get()
+                ->filter(fn ($approval) => $workflow->canDecide($approval, $user));
 
             $pending = $advisorDirect->concat($orgPending)->unique('id')->sortByDesc('created_at')->values();
         } else {

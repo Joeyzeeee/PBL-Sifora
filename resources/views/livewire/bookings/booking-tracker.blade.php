@@ -96,7 +96,7 @@
                             @php
                                 $statusBadge = match($selectedBooking->status) {
                                     'submitted' => ['bg' => 'bg-amber-100 text-amber-800', 'label' => 'Menunggu Verifikasi'],
-                                    'in_review' => ['bg' => 'bg-blue-100 text-blue-800', 'label' => 'Sedang Ditinjau'],
+                                    'in_review', 'under_review' => ['bg' => 'bg-blue-100 text-blue-800', 'label' => 'Sedang Ditinjau'],
                                     'revision_required' => ['bg' => 'bg-purple-100 text-purple-800', 'label' => 'Perlu Revisi'],
                                     'awaiting_payment' => ['bg' => 'bg-orange-100 text-orange-800', 'label' => 'Menunggu Pembayaran'],
                                     'approved' => ['bg' => 'bg-emerald-100 text-emerald-800', 'label' => 'Disetujui'],
@@ -198,8 +198,26 @@
 
                         <!-- Stepper Cards -->
                         <div class="space-y-3">
-                            @forelse($selectedBooking->approvals as $approval)
+                            @forelse($activeApprovals as $approval)
                                 @php
+                                    $isCurrent = $approval->status === 'pending' && $approval->assigned_at !== null;
+                                    $reviewer = null;
+                                    $missingReviewer = false;
+                                    $unresolvedReviewer = false;
+                                    $reviewerRole = $approval->step_name;
+                                    if ($selectedBooking->applicant_type === 'organization' && $isCurrent) {
+                                        $reviewer = app(\App\Services\Booking\ApprovalRecipientResolver::class)->recipients($approval)->first();
+                                        $missingReviewer = $reviewer === null;
+                                        $unresolvedReviewer = $orgWorkflow->hasUnresolvedReviewer($selectedBooking);
+                                        if ($reviewer) {
+                                            $acting = $orgWorkflow->actingPosition($approval, $reviewer);
+                                            $reviewerRole = match ($acting) {
+                                                'vice_chair' => 'Wakil Ketua Organisasi',
+                                                'bem_vice_president' => 'Wakil Presiden BEM',
+                                                default => $orgWorkflow->label($approval->role_name),
+                                            };
+                                        }
+                                    }
                                     $stepState = match($approval->status) {
                                         'approved' => [
                                             'icon' => 'check_circle',
@@ -215,11 +233,25 @@
                                             'badge' => 'Ditolak',
                                             'badge_color' => 'bg-rose-100 text-rose-800',
                                         ],
+                                        'revision' => [
+                                            'icon' => 'edit_note',
+                                            'color' => 'text-purple-700',
+                                            'bg' => 'bg-purple-50 border-purple-200',
+                                            'badge' => 'Perlu revisi',
+                                            'badge_color' => 'bg-purple-100 text-purple-800',
+                                        ],
+                                        'pending' => [
+                                            'icon' => $missingReviewer ? 'person_off' : 'hourglass_top',
+                                            'color' => $missingReviewer ? 'text-rose-700' : 'text-amber-700',
+                                            'bg' => $missingReviewer ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200',
+                                            'badge' => $unresolvedReviewer ? 'Memerlukan verifikasi kewenangan' : ($missingReviewer ? 'Peninjau belum tersedia' : ($isCurrent ? 'Sedang menunggu keputusan' : 'Menunggu giliran')),
+                                            'badge_color' => $missingReviewer ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800',
+                                        ],
                                         default => [
                                             'icon' => 'hourglass_top',
                                             'color' => 'text-amber-600',
                                             'bg' => 'bg-surface-container-low border-surface-container-high',
-                                            'badge' => 'Menunggu',
+                                            'badge' => 'Menunggu giliran',
                                             'badge_color' => 'bg-amber-100 text-amber-800',
                                         ],
                                     };
@@ -241,15 +273,22 @@
                                         </div>
 
                                         <div class="text-[11px] text-on-surface-variant flex items-center gap-3">
-                                            <span>Pihak Peninjau: <strong class="text-on-surface uppercase">{{ $approval->role_name }}</strong></span>
+                                            <span>Pihak Peninjau: <strong class="text-on-surface">{{ $reviewerRole }}</strong></span>
                                             @if($approval->deadline_at && $approval->status === 'pending')
                                                 <span>&bull; Target Verifikasi: {{ $approval->deadline_at->translatedFormat('d M H:i') }}</span>
                                             @endif
                                             @if($approval->decided_at)
                                                 <span>&bull; Diputuskan: {{ $approval->decided_at->translatedFormat('d M Y, H:i') }}</span>
-                                                <span>&bull; {{ $approval->approver?->name }} ({{ $approval->position_snapshot ?? $approval->role_name }})</span>
+                                                <span>&bull; {{ $approval->approver?->name }} ({{ $approval->position_snapshot ?? $reviewerRole }})</span>
                                             @endif
                                         </div>
+
+                                        @if($missingReviewer)
+                                            <p class="text-xs text-rose-800" role="status">{{ $unresolvedReviewer ? 'Informasi historis pengajuan belum cukup untuk menentukan peninjau yang berwenang. Hubungi Admin BAU untuk verifikasi; tahap ini tidak dapat dilewati.' : 'Belum ada peninjau dengan penugasan aktif yang sesuai. Hubungi Admin BAU untuk memeriksa cakupan dan masa berlaku penugasan; tahap ini tidak dapat dilewati.' }}</p>
+                                            @if(auth()->user()?->hasRole('bau'))
+                                                <a class="inline-block text-xs font-semibold text-secondary underline" href="{{ route('admin.organizations.authorities.index', ['tab' => 'positions', 'organization_id' => $selectedBooking->organization_id]) }}">Periksa penugasan jabatan</a>
+                                            @endif
+                                        @endif
 
                                         @if($approval->note)
                                             <div class="mt-2 p-2.5 rounded-lg bg-surface-container-lowest text-xs text-on-surface border border-outline-variant/30">

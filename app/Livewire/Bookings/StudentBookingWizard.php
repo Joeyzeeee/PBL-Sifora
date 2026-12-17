@@ -438,6 +438,10 @@ class StudentBookingWizard extends Component
                 'organization_id' => $organization?->id, 'name' => $organization?->name,
                 'member_position' => $member?->position, 'committee_role' => $this->committee_role,
                 'mandate_id' => $mandate?->id, 'mandate_kind' => $mandate?->kind,
+                'applicant_chair_at_submission' => $organization
+                    ? app(OrganizationAuthorityService::class)->hasPosition(auth()->user(), 'chair', $organization->id, now()) : false,
+                'applicant_bem_president_at_submission' => $organization
+                    ? app(OrganizationAuthorityService::class)->hasPosition(auth()->user(), 'bem_president', null, now()) : false,
             ],
         ];
     }

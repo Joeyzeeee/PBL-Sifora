@@ -258,6 +258,9 @@ class BookingApplicationTest extends BookingTestCase
         Livewire::test(BookingTracker::class, ['kode' => 'BK-RAHASIA-001'])
             ->assertSet('selectedCode', '')
             ->assertSee('Anda tidak memiliki hak akses');
+        Livewire::test(BookingTracker::class)
+            ->set('selectedCode', 'BK-RAHASIA-001')
+            ->assertDontSee('Kegiatan Pribadi Adit');
     }
 
     /**

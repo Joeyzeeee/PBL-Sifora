@@ -101,7 +101,11 @@ final class OfficialDocumentDataFactory
             'chair_nim' => $chair['id_number'],
             'chair_status' => $chair['status'],
             'chair_decided_at' => $chair['decided_at'],
-            'chair_title' => $chair['position_snapshot'] === 'vice_chair' ? 'Wakil Ketua Organisasi' : 'Ketua Umum Organisasi',
+            'chair_title' => $chair['status'] === 'pending' && app(OrganizationApprovalService::class)->chairReviewerRequirement($booking) === 'unresolved'
+                ? 'Memerlukan verifikasi kewenangan'
+                : ($chair['position_snapshot'] === 'vice_chair'
+                || ($chair['status'] === 'pending' && app(OrganizationApprovalService::class)->applicantNeedsViceChair($booking))
+                    ? 'Wakil Ketua Organisasi' : 'Ketua Umum Organisasi'),
 
             'advisor_name' => $advisor['name'],
             'advisor_nip' => $advisor['id_number'],
@@ -112,7 +116,11 @@ final class OfficialDocumentDataFactory
             'bem_nim' => $bem['id_number'],
             'bem_status' => $bem['status'],
             'bem_decided_at' => $bem['decided_at'],
-            'bem_title' => $bem['position_snapshot'] === 'bem_vice_president' ? 'Wakil Presiden BEM' : 'Presiden BEM Polinema',
+            'bem_title' => $bem['status'] === 'pending' && app(OrganizationApprovalService::class)->bemReviewerRequirement($booking) === 'unresolved'
+                ? 'Memerlukan verifikasi kewenangan'
+                : ($bem['position_snapshot'] === 'bem_vice_president'
+                || ($bem['status'] === 'pending' && app(OrganizationApprovalService::class)->applicantNeedsBemVicePresident($booking))
+                    ? 'Wakil Presiden BEM' : 'Presiden BEM Polinema'),
 
             'wadir_iii_name' => $wadirIii['name'],
             'wadir_iii_nip' => $wadirIii['id_number'],
@@ -157,8 +165,15 @@ final class OfficialDocumentDataFactory
 
             'chair_name' => $chair['name'],
             'chair_nim' => $chair['id_number'],
+            'chair_status' => $chair['status'],
+            'chair_title' => $chair['status'] === 'pending' && app(OrganizationApprovalService::class)->chairReviewerRequirement($booking) === 'unresolved'
+                ? 'Memerlukan verifikasi kewenangan'
+                : ($chair['position_snapshot'] === 'vice_chair'
+                || ($chair['status'] === 'pending' && app(OrganizationApprovalService::class)->applicantNeedsViceChair($booking))
+                    ? 'Wakil Ketua Organisasi' : 'Ketua Umum Organisasi'),
             'advisor_name' => $advisor['name'],
             'advisor_nip' => $advisor['id_number'],
+            'advisor_status' => $advisor['status'],
         ]);
     }
 
@@ -254,7 +269,8 @@ final class OfficialDocumentDataFactory
             ->firstWhere('role_name', $roleName);
 
         $isApproved = $approval && $approval->status === 'approved'
-            && $approval->approver && $approval->position_snapshot && $approval->decided_at;
+            && $approval->approver && $approval->approver_id !== $booking->user_id
+            && $approval->position_snapshot && $approval->decided_at;
         $identity = $isApproved
             ? ($booking->organization_snapshot['approval_identities'][(string) $version][$approval->id] ?? null)
             : null;
@@ -266,7 +282,7 @@ final class OfficialDocumentDataFactory
             'name' => $name,
             'id_number' => $idNumber,
             'is_approved' => $isApproved,
-            'status' => $approval?->status ?? 'waiting',
+            'status' => $isApproved ? 'approved' : ($approval?->status === 'approved' ? 'waiting' : ($approval?->status ?? 'waiting')),
             'status_label' => $isApproved ? 'DISETUJUI DIGITAL' : 'MENUNGGU PERSETUJUAN',
             'position_snapshot' => $approval?->position_snapshot ?? $positionName,
             'decided_at' => $decidedAt,

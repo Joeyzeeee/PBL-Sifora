@@ -200,7 +200,7 @@ class ApprovalTest extends TestCase
         $bau->assignRole('bau');
         $leader = User::factory()->create(['account_status' => 'active']);
         $leader->assignRole('leadership');
-        $data = $this->createDummyData('bau');
+        $data = $this->createDummyData('bau', 'pending', 'external');
         $approval = BookingApproval::findOrFail($data['approvalId']);
 
         app(ApprovalNotificationService::class)->notifyActive($approval->id);
@@ -215,7 +215,7 @@ class ApprovalTest extends TestCase
     public function test_advisor_email_is_scoped_to_the_partner_advisor(): void
     {
         Notification::fake();
-        $data = $this->createDummyData('advisor');
+        $data = $this->createDummyData('advisor', 'pending', 'external');
         $advisor = $data['dosenPembina'];
         $advisor->update(['account_status' => 'active']);
         $other = User::factory()->create(['account_status' => 'active']);
@@ -236,7 +236,7 @@ class ApprovalTest extends TestCase
         foreach ([$first, $second, $inactive] as $user) {
             $user->assignRole('leadership');
         }
-        $data = $this->createDummyData('leadership');
+        $data = $this->createDummyData('leadership', 'pending', 'external');
 
         app(ApprovalNotificationService::class)->notifyActive($data['approvalId']);
 

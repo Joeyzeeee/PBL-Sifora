@@ -688,6 +688,8 @@ class P14DynamicEmailDeliveryTest extends TestCase
         $spy = $this->installSpySmtpTransport();
         $bauApprover = User::factory()->create(['email' => 'bau.reminder@gmail.com', 'account_status' => 'active']);
         $bauApprover->assignRole('bau');
+        // A reminder is actionable only while the booking is under review.
+        $inv['booking']->update(['status' => 'under_review']);
         $pendingApproval = BookingApproval::create([
             'booking_id' => $inv['booking']->id,
             'role_name' => 'bau',

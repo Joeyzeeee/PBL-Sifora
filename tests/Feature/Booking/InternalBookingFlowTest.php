@@ -202,6 +202,10 @@ class InternalBookingFlowTest extends TestCase
             'organization_id' => $organization->id, 'user_id' => $student->id,
             'position' => 'Anggota', 'is_active' => true,
         ]);
+        OrganizationMember::create([
+            'organization_id' => $organization->id, 'user_id' => $chair->id,
+            'position' => 'ketua', 'is_active' => true,
+        ]);
         foreach ([
             [$chair, 'chair', $organization->id],
             [$advisor, 'advisor', $organization->id],
