@@ -8,6 +8,7 @@ use App\Models\BookingApproval;
 use App\Models\BookingStatusHistory;
 use App\Models\OrganizationPosition;
 use App\Models\User;
+use App\Support\SystemRoles;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -104,6 +105,11 @@ final class OrganizationApprovalService
         if (! $this->isCanonical($booking)) {
             return false;
         }
+        // Preserve already completed historical records, but never complete a new
+        // decision chain whose required independent reviewer cannot be established.
+        if ($booking->status !== 'approved' && $this->hasUnresolvedReviewer($booking)) {
+            return false;
+        }
         return $booking->approvals()->where('document_version', $booking->document_version ?: 1)
             ->where(function ($query) {
                 $query->where('status', '!=', 'approved')->orWhereNull('approver_id')
@@ -117,7 +123,8 @@ final class OrganizationApprovalService
         $booking = $approval->booking;
         if ($booking->applicant_type !== 'organization' || $user->account_status !== 'active'
             || $booking->user_id === $user->id || ! $this->isCanonical($booking)
-            || (int) $approval->document_version !== (int) $booking->document_version) {
+            || (int) $approval->document_version !== (int) $booking->document_version
+            || ($booking->status !== 'approved' && $this->hasUnresolvedReviewer($booking))) {
             return null;
         }
         $authority = app(OrganizationAuthorityService::class);
@@ -138,9 +145,9 @@ final class OrganizationApprovalService
         if (! $user->hasRole('student')) {
             return null;
         }
-        $applicant = $booking->user;
-        $applicantIsPrimary = $applicant && $authority->hasPosition($applicant, $primary, $booking->organization_id, $at);
-        $required = $applicantIsPrimary ? $vice : $primary;
+        $requirement = $this->chairReviewerRequirement($booking);
+        if ($requirement === 'unresolved') return null;
+        $required = $requirement === 'vice' ? $vice : $primary;
         return $authority->hasPosition($user, $required, $booking->organization_id, $at) ? $required : null;
     }
 
@@ -149,14 +156,87 @@ final class OrganizationApprovalService
         if (! $user->hasRole('student')) {
             return null;
         }
-        $applicant = $booking->user;
-        $applicantIsPrimary = $applicant && $authority->hasPosition($applicant, $primary, null, $at);
-        $required = $applicantIsPrimary ? $vice : $primary;
+        $requirement = $this->bemReviewerRequirement($booking);
+        if ($requirement === 'unresolved') return null;
+        $required = $requirement === 'vice' ? $vice : $primary;
         return $authority->hasPosition($user, $required, null, $at) ? $required : null;
+    }
+
+    public function applicantNeedsViceChair(Booking $booking): bool
+    {
+        return $this->chairReviewerRequirement($booking) === 'vice';
+    }
+
+    public function applicantNeedsBemVicePresident(Booking $booking): bool
+    {
+        return $this->bemReviewerRequirement($booking) === 'vice';
+    }
+
+    public function chairReviewerRequirement(Booking $booking): string
+    {
+        return $this->reviewerRequirement($booking, 'chair', $booking->organization_id,
+            'applicant_chair_at_submission');
+    }
+
+    public function bemReviewerRequirement(Booking $booking): string
+    {
+        return $this->reviewerRequirement($booking, 'bem_president', null,
+            'applicant_bem_president_at_submission');
+    }
+
+    public function hasUnresolvedReviewer(Booking $booking): bool
+    {
+        return $this->chairReviewerRequirement($booking) === 'unresolved'
+            || $this->bemReviewerRequirement($booking) === 'unresolved';
+    }
+
+    public function reviewerRequirementForStage(BookingApproval $approval): ?string
+    {
+        return match ($approval->role_name) {
+            self::CHAIR => $this->chairReviewerRequirement($approval->booking),
+            self::BEM => $this->bemReviewerRequirement($approval->booking),
+            default => null,
+        };
+    }
+
+    /** A missing historical appointment proves neither ordinary nor vice review. */
+    private function reviewerRequirement(Booking $booking, string $position, ?string $organizationId, string $snapshotKey): string
+    {
+        $applicant = $booking->user;
+        if (! $applicant) {
+            return 'unresolved';
+        }
+        $snapshot = $booking->organization_snapshot[$snapshotKey] ?? null;
+        if ($snapshot === true) {
+            return 'vice';
+        }
+        if ($snapshot === false && app(OrganizationAuthorityService::class)
+            ->hasPosition($applicant, $position, $organizationId, now())) {
+            return 'vice';
+        }
+        $submittedAt = $booking->submitted_at;
+        if ($submittedAt) {
+            $historical = OrganizationPosition::query()
+                ->where('user_id', $applicant->id)->where('position', $position)
+                ->where('organization_id', $organizationId)
+                ->whereDate('starts_on', '<=', $submittedAt->toDateString())
+                ->whereDate('ends_on', '>=', $submittedAt->toDateString())
+                ->where(fn ($query) => $query->whereNull('revoked_at')->orWhere('revoked_at', '>', $submittedAt));
+            // A server snapshot can conservatively preserve independent review
+            // after later appointments. Legacy bookings need a record made by submission.
+            if (($snapshot === false && (clone $historical)->exists())
+                || (clone $historical)->where('created_at', '<=', $submittedAt)->exists()) {
+                return 'vice';
+            }
+        }
+        return $snapshot === false ? 'ordinary' : 'unresolved';
     }
 
     public function canReview(BookingApproval $approval, User $user): bool
     {
+        if ($user->account_status !== 'active') {
+            return false;
+        }
         if ($user->hasRole('bau')) {
             return true;
         }
@@ -188,7 +268,7 @@ final class OrganizationApprovalService
         if (! $role) {
             return false;
         }
-        return User::role($role)->where('account_status', 'active')->get()
+        return SystemRoles::activeUsersWithRole($role)
             ->contains(fn (User $user) => $this->actingPosition($approval, $user) !== null);
     }
 
@@ -216,6 +296,9 @@ final class OrganizationApprovalService
             }
             $approval = BookingApproval::whereKey($item->id)->lockForUpdate()->firstOrFail();
             $approval->setRelation('booking', $booking);
+            // A decision must observe account, membership, appointment and term
+            // changes after the same parent locks used by their mutation paths.
+            $user = app(OrganizationAuthorityLock::class)->forDecision($booking, $user);
             if (! $this->isCanonical($booking) || ! in_array($booking->status, ['submitted', 'under_review'], true)
                 || $approval->status !== 'pending' || ! $approval->assigned_at
                 || $booking->approvals()->where('document_version', $booking->document_version)
@@ -223,6 +306,8 @@ final class OrganizationApprovalService
                 abort(409, 'Tahap tidak aktif, sudah diproses, atau workflow organisasi lama belum direkonsiliasi BAU.');
             }
             app(BookingDocumentService::class)->assertVersionContentUnchanged($booking);
+            abort_if($this->hasUnresolvedReviewer($booking), 409,
+                'Memerlukan verifikasi kewenangan: informasi historis pemohon belum cukup untuk menentukan peninjau.');
             $position = $this->actingPosition($approval, $user);
             abort_unless($position, 403, 'Penugasan pejabat aktif yang sesuai belum tersedia untuk akun ini.');
 

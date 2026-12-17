@@ -404,26 +404,35 @@ class MaintenanceModuleTest extends TestCase
 
     public function test_03_recurring_multi_session_booking_schedules_maintenance_per_session(): void
     {
-        $s1Start = CarbonImmutable::parse('2026-12-02 09:00', 'Asia/Jakarta');
-        $s1End = CarbonImmutable::parse('2026-12-02 12:00', 'Asia/Jakarta');
-        $s2Start = CarbonImmutable::parse('2026-12-04 09:00', 'Asia/Jakarta');
-        $s2End = CarbonImmutable::parse('2026-12-04 12:00', 'Asia/Jakarta');
+        $testNow = CarbonImmutable::parse('2026-12-01 08:00', 'Asia/Jakarta');
+        \Carbon\Carbon::setTestNow($testNow);
+        CarbonImmutable::setTestNow($testNow);
 
-        $booking = $this->makeBooking($this->wallClimbing, $s1Start, $s2End, 'approved');
-        BookingSession::create(['booking_id' => $booking->id, 'session_number' => 1, 'start_at' => $s1Start, 'end_at' => $s1End]);
-        BookingSession::create(['booking_id' => $booking->id, 'session_number' => 2, 'start_at' => $s2Start, 'end_at' => $s2End]);
+        try {
+            $s1Start = CarbonImmutable::parse('2026-12-02 09:00', 'Asia/Jakarta');
+            $s1End = CarbonImmutable::parse('2026-12-02 12:00', 'Asia/Jakarta');
+            $s2Start = CarbonImmutable::parse('2026-12-04 09:00', 'Asia/Jakarta');
+            $s2End = CarbonImmutable::parse('2026-12-04 12:00', 'Asia/Jakarta');
 
-        app(MaintenanceSchedulingService::class)->scheduleForBooking($booking);
+            $booking = $this->makeBooking($this->wallClimbing, $s1Start, $s2End, 'approved');
+            BookingSession::create(['booking_id' => $booking->id, 'session_number' => 1, 'start_at' => $s1Start, 'end_at' => $s1End]);
+            BookingSession::create(['booking_id' => $booking->id, 'session_number' => 2, 'start_at' => $s2Start, 'end_at' => $s2End]);
 
-        $tasks = MaintenanceTask::where('booking_id', $booking->id)->orderBy('scheduled_start_at')->get();
-        $this->assertCount(2, $tasks);
-        $this->assertEquals('2026-12-02 12:30:00', $tasks[0]->scheduled_start_at->format('Y-m-d H:i:s'));
-        $this->assertEquals('2026-12-04 12:30:00', $tasks[1]->scheduled_start_at->format('Y-m-d H:i:s'));
+            app(MaintenanceSchedulingService::class)->scheduleForBooking($booking);
 
-        // Tanggal sela (3 Des) tidak terblokir secara keliru oleh rentang amplop booking multi-sesi.
-        $midStart = CarbonImmutable::parse('2026-12-03 09:00', 'Asia/Jakarta');
-        $midEnd = CarbonImmutable::parse('2026-12-03 11:00', 'Asia/Jakarta');
-        $this->assertNull(FacilityAvailability::reason($this->wallClimbing, $midStart, $midEnd));
+            $tasks = MaintenanceTask::where('booking_id', $booking->id)->orderBy('scheduled_start_at')->get();
+            $this->assertCount(2, $tasks);
+            $this->assertEquals('2026-12-02 12:30:00', $tasks[0]->scheduled_start_at->format('Y-m-d H:i:s'));
+            $this->assertEquals('2026-12-04 12:30:00', $tasks[1]->scheduled_start_at->format('Y-m-d H:i:s'));
+
+            // Tanggal sela (3 Des) tidak terblokir secara keliru oleh rentang amplop booking multi-sesi.
+            $midStart = CarbonImmutable::parse('2026-12-03 09:00', 'Asia/Jakarta');
+            $midEnd = CarbonImmutable::parse('2026-12-03 11:00', 'Asia/Jakarta');
+            $this->assertNull(FacilityAvailability::reason($this->wallClimbing, $midStart, $midEnd));
+        } finally {
+            \Carbon\Carbon::setTestNow();
+            CarbonImmutable::setTestNow();
+        }
     }
 
     public function test_04_unverified_maintenance_keeps_blocking_facility_until_bau_verifies(): void

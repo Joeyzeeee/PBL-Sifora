@@ -38,7 +38,7 @@
                         Tahap {{ $approval->step_order }}: {{ $approval->step_name ?? ($approval->role_name === 'leadership' ? 'Persetujuan Wakil Direktur II' : $approval->role_name) }}
                     </p>
                     @if($user->hasRole('bau') && $approval->booking->applicant_type === 'organization' && ! $workflow->hasEligibleOfficer($approval))
-                        <p class="mt-1 text-xs font-bold text-red-700">Menunggu penetapan pejabat oleh admin</p>
+                        <p class="mt-1 text-xs font-bold text-red-700">{{ $workflow->hasUnresolvedReviewer($approval->booking) ? 'Memerlukan verifikasi kewenangan: riwayat pemohon belum cukup untuk menentukan peninjau.' : 'Menunggu penetapan pejabat oleh admin' }}</p>
                     @endif
                 </div>
                 <a href="{{ route('approval.review', $approval) }}" class="rounded-xl bg-secondary px-4 py-2.5 font-semibold text-on-secondary">Tinjau berkas</a>

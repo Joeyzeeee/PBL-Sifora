@@ -72,7 +72,19 @@
         <div class="space-y-5">
             <x-admin.panel title="Progres Persetujuan" description="{{ $booking->approvals->where('status', 'approved')->count() }} dari {{ $booking->approvals->count() }} tahap selesai">
                 <ol class="space-y-0 p-5">
-                    @forelse($booking->approvals as $approval)
+                    @forelse($booking->applicant_type === 'organization' ? $booking->approvals->where('document_version', $booking->document_version) : $booking->approvals as $approval)
+                        @php
+                            $current = $approval->status === 'pending' && $approval->assigned_at;
+                            $reviewer = $booking->applicant_type === 'organization' && $current
+                                ? app(\App\Services\Booking\ApprovalRecipientResolver::class)->recipients($approval)->first() : null;
+                            $missing = $booking->applicant_type === 'organization' && $current && ! $reviewer;
+                            $acting = $reviewer ? app(\App\Services\Booking\OrganizationApprovalService::class)->actingPosition($approval, $reviewer) : null;
+                            $effectiveRole = match ($acting) {
+                                'vice_chair' => 'Wakil Ketua Organisasi',
+                                'bem_vice_president' => 'Wakil Presiden BEM',
+                                default => $booking->applicant_type === 'organization' ? $approval->step_name : str($approval->role_name)->headline(),
+                            };
+                        @endphp
                         <li class="relative flex gap-3 pb-5 last:pb-0">
                             @unless($loop->last)<span class="absolute left-3 top-6 h-full w-px bg-outline-variant"></span>@endunless
                             <span class="relative z-10 grid size-6 shrink-0 place-items-center rounded-full {{ $approval->status === 'approved' ? 'bg-emerald-500 text-white' : ($approval->status === 'pending' ? 'bg-secondary text-on-secondary' : 'bg-surface-container-high text-outline') }}">
@@ -80,8 +92,9 @@
                             </span>
                             <div class="min-w-0">
                                 <p class="text-sm font-bold text-on-surface">{{ $approval->step_name }}</p>
-                                <p class="mt-0.5 text-xs text-on-surface-variant">{{ str($approval->role_name)->headline() }}</p>
-                                <x-admin.status-badge :status="$approval->status" class="mt-2" />
+                                <p class="mt-0.5 text-xs text-on-surface-variant">{{ $effectiveRole }}</p>
+                                <p class="mt-1 text-xs font-semibold {{ $missing ? 'text-rose-700' : 'text-on-surface-variant' }}">{{ $missing ? 'Peninjau berwenang belum tersedia' : ($current ? 'Menunggu keputusan saat ini' : match ($approval->status) { 'waiting' => 'Menunggu giliran', 'revision' => 'Perlu revisi', 'approved' => 'Disetujui', 'rejected' => 'Ditolak', default => ucfirst($approval->status) }) }}</p>
+                                @if($missing)<a href="{{ route('admin.organizations.authorities.index', ['tab' => 'positions', 'organization_id' => $booking->organization_id]) }}" class="mt-1 block text-xs font-semibold text-secondary underline">Periksa penugasan jabatan</a>@endif
                             </div>
                         </li>
                     @empty

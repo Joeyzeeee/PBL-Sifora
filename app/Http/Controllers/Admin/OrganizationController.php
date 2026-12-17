@@ -7,6 +7,7 @@ use App\Models\Organization;
 use App\Models\OrganizationMember;
 use App\Models\ActivityLog;
 use App\Models\User;
+use App\Services\Booking\OrganizationAuthorityLock;
 use App\Support\SystemRoles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +41,8 @@ class OrganizationController extends Controller
     {
         $data = $this->validatedOrganization($request);
         DB::transaction(function () use ($request, $organization, $data): void {
+            app(OrganizationAuthorityLock::class)->acquire([], [$organization->id]);
+            $organization = Organization::findOrFail($organization->id);
             $organization->update($data);
             $this->recordChange($request, $organization, 'organization.updated');
         });
@@ -59,6 +62,9 @@ class OrganizationController extends Controller
         }
 
         DB::transaction(function () use ($organization, $student, $data, $request): void {
+            app(OrganizationAuthorityLock::class)->acquire([$student->id], [$organization->id]);
+            abort_unless(User::whereKey($student->id)->where('account_status', 'active')->exists()
+                && User::findOrFail($student->id)->hasRole('student'), 409);
             $member = OrganizationMember::where('organization_id', $organization->id)
                 ->where('user_id', $student->id)->where('is_active', true)->lockForUpdate()->first();
             if ($member && $member->position === $data['position']) {
@@ -87,6 +93,7 @@ class OrganizationController extends Controller
     {
         abort_unless($member->organization_id === $organization->id, 404);
         DB::transaction(function () use ($member, $request): void {
+            app(OrganizationAuthorityLock::class)->acquire([$member->user_id], [$member->organization_id]);
             $member = OrganizationMember::whereKey($member->id)->lockForUpdate()->firstOrFail();
             if ($member->is_active) {
                 $member->update(['is_active' => false, ...(Schema::hasColumn('organization_members', 'ended_at') ? ['ended_at' => now()] : [])]);

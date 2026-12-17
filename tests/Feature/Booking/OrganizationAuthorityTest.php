@@ -52,6 +52,10 @@ class OrganizationAuthorityTest extends TestCase
         $admin = User::create(['name' => 'Admin Uji', 'login_id' => 'TEST-BAU-2', 'password' => 'test-password', 'account_status' => 'active']);
         $first = Organization::create(['name' => 'Organisasi A', 'is_active' => true]);
         $second = Organization::create(['name' => 'Organisasi B', 'is_active' => true]);
+        Role::findOrCreate('student', 'web');
+        $student->assignRole('student');
+        OrganizationMember::create(['organization_id' => $first->id, 'user_id' => $student->id,
+            'position' => 'ketua', 'is_active' => true]);
         OrganizationPosition::create([
             'organization_id' => $first->id, 'user_id' => $student->id,
             'position' => 'chair', 'starts_on' => now()->subDay(), 'ends_on' => now()->addDay(),

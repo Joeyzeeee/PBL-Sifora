@@ -178,6 +178,8 @@ class Phase4OrganizationApprovalTest extends TestCase
 
         // Set up all canonical approvers
         $chair = $this->user('student');
+        OrganizationMember::create(['organization_id' => $organization->id, 'user_id' => $chair->id,
+            'position' => 'ketua', 'is_active' => true]);
         OrganizationPosition::create(['user_id' => $chair->id, 'organization_id' => $organization->id,
             'position' => 'chair', 'starts_on' => now()->subDay(), 'ends_on' => now()->addMonth(),
             'recorded_by' => $admin->id]);
@@ -207,6 +209,8 @@ class Phase4OrganizationApprovalTest extends TestCase
             'status' => 'submitted',
             'submitted_at' => now(),
             'document_version' => 1,
+            'organization_snapshot' => ['applicant_chair_at_submission' => false,
+                'applicant_bem_president_at_submission' => false],
         ]);
         app(OrganizationApprovalService::class)->initialize($booking);
 

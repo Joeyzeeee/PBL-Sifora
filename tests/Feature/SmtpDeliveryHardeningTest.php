@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\SendApprovalNotificationJob;
+use App\Jobs\SendApprovalReminderJob;
 use App\Jobs\SendGuestInvoiceEmail;
 use App\Mail\GuestInvoiceMail;
 use App\Models\ActivityLog;
@@ -22,6 +23,7 @@ use App\Notifications\GuestPaymentConfirmed;
 use App\Notifications\GuestTrackingLink;
 use App\Notifications\GuestTrackingLinkRenewed;
 use App\Services\Booking\ApprovalNotificationService;
+use App\Services\Booking\ApprovalRecipientResolver;
 use App\Services\Booking\GuestPaymentNoticeService;
 use App\Services\Booking\PermitService;
 use App\Support\EmailDeliveryGuard;
@@ -419,12 +421,95 @@ class SmtpDeliveryHardeningTest extends TestCase
         }
 
         // bau1 succeeded (cached); blocked outsider was never attempted
-        $this->assertSame(['bau1@polinema.ac.id', 'bau2@polinema.ac.id'], $attempts);
+        $this->assertEqualsCanonicalizing(['bau1@polinema.ac.id', 'bau2@polinema.ac.id'], $attempts);
 
         // Retry should only target bau2, NOT duplicate bau1
         (new SendApprovalNotificationJob($approval->id))->handle(app(ApprovalNotificationService::class));
-        $this->assertSame(['bau1@polinema.ac.id', 'bau2@polinema.ac.id', 'bau2@polinema.ac.id'], $attempts);
+        $this->assertCount(3, $attempts);
+        $this->assertSame(1, count(array_filter($attempts, fn (string $email) => $email === 'bau1@polinema.ac.id')));
+        $this->assertSame(2, count(array_filter($attempts, fn (string $email) => $email === 'bau2@polinema.ac.id')));
         $this->assertSame('pending', $approval->fresh()->status);
+    }
+
+    public function test_reminder_partial_smtp_failure_retries_only_unsent_recipient(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        config([
+            'sifora.demo_mode' => true,
+            'sifora.email_recipient_mode' => 'dynamic',
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.transport' => 'smtp',
+        ]);
+
+        $facility = Facility::factory()->create();
+        $booking = Booking::create([
+            'facility_id' => $facility->id, 'applicant_type' => 'external', 'user_id' => null,
+            'booking_code' => 'DEMO-EXT-'.now()->format('Ymd').'-'.Str::upper(Str::random(6)),
+            'event_name' => 'Audit Pengingat', 'purpose' => 'SMTP sintetis',
+            'participant_count' => 10, 'start_at' => now()->addDays(5),
+            'end_at' => now()->addDays(5)->addHours(2), 'status' => 'under_review',
+        ]);
+        $approval = BookingApproval::create([
+            'booking_id' => $booking->id, 'role_name' => 'bau', 'step_order' => 1,
+            'step_name' => 'Verifikasi BAU', 'status' => 'pending',
+            'assigned_at' => now()->subDays(2), 'deadline_at' => now()->subHour(),
+            'reminder_count' => 1,
+        ]);
+        foreach ([['A Auditor', 'p141-a@example.test'], ['B Auditor', 'p141-b@example.test']] as [$name, $email]) {
+            $user = User::factory()->create(['name' => $name, 'email' => $email, 'account_status' => 'active']);
+            $user->assignRole('bau');
+        }
+
+        // A simulated transport must not consume the successful-send dedup key.
+        config(['mail.default' => 'array', 'mail.mailers.array.transport' => 'array']);
+        Mail::purge('array');
+        $job = new SendApprovalReminderJob($approval->id);
+        $job->handle(app(ApprovalRecipientResolver::class));
+        foreach (User::whereIn('email', ['p141-a@example.test', 'p141-b@example.test'])->get() as $user) {
+            $this->assertFalse(Cache::has("sifora:approval_reminder_sent:{$approval->id}:1:{$user->id}"));
+        }
+        config(['mail.default' => 'smtp']);
+
+        $attempts = [];
+        $transport = new class($attempts) implements TransportInterface
+        {
+            private bool $failedOnce = false;
+
+            public function __construct(public array &$attempts) {}
+
+            public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
+            {
+                $env = $envelope ?? Envelope::create($message);
+                foreach ($env->getRecipients() as $recipient) {
+                    $address = $recipient->getAddress();
+                    $this->attempts[] = $address;
+                    if ($address === 'p141-b@example.test' && ! $this->failedOnce) {
+                        $this->failedOnce = true;
+                        throw new TransportException('Synthetic temporary SMTP failure');
+                    }
+                }
+
+                return new SentMessage($message, $env);
+            }
+
+            public function __toString(): string
+            {
+                return 'smtp://synthetic.local';
+            }
+        };
+        app()->forgetInstance(\Illuminate\Notifications\Channels\MailChannel::class);
+        Mail::mailer('smtp')->setSymfonyTransport($transport);
+
+        try {
+            $job->handle(app(ApprovalRecipientResolver::class));
+            $this->fail('A temporary SMTP failure must trigger queue retry.');
+        } catch (TransportException) {
+            // The first accepted recipient remains deduplicated on retry.
+        }
+        $this->assertSame(['p141-a@example.test', 'p141-b@example.test'], $attempts);
+        $job->handle(app(ApprovalRecipientResolver::class));
+        $job->handle(app(ApprovalRecipientResolver::class));
+        $this->assertSame(['p141-a@example.test', 'p141-b@example.test', 'p141-b@example.test'], $attempts);
     }
 
     // -------------------------------------------------------------------------

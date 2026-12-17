@@ -679,3 +679,57 @@ Perubahan tersebut tidak boleh dianggap selesai atau siap dibagikan sampai diper
 - Risiko atau batasan:
 - Tindak lanjut:
 ```
+
+### 2026-11-18 - Rekonsiliasi payment Sandbox saat tunnel mati
+
+- Order existing `PAY-EXT-20261118-9TBMUE-9KNSLH` diperiksa read-only pada PostgreSQL lokal `sifora_dev`: booking `awaiting_payment`, payment `pending`, invoice `issued`, nominal Rp1.000.000 cocok, approval BAU dan Wadir II lengkap, belum ada event/Surat Izin, tenggat 19 November 2026 14.17 WIB. Get Status resmi Sandbox memberi HTTP 200, `settlement`, `status_code=200`, fraud `accept`, signature/order/nominal valid, dan waktu settlement 18 November 2026 14.18 WIB. Tidak ada key atau data pemohon yang dicetak.
+- Penyebab webhook: aplikasi 8000, proxy 8765, dan `cloudflared` tidak aktif. Log tunnel lama berhenti 14 November 2026 pukul 19.46 WIB dan `requests.log` tidak mempunyai request transaksi 18 November. Riwayat 403 berasal dari signature salah, 404 dari order tes sintetis, dan 200 dari payload sah; route tetap mengecualikan CSRF hanya untuk webhook serta menolak input tidak sah.
+- Ditambahkan `MidtransPaymentProcessor` bersama untuk webhook/Get Status, `MidtransReconciliationService`, command `midtrans:reconcile`, scheduler lima menit, recovery aman untuk settlement sebelum tenggat setelah expiry otomatis tanpa konflik, dan larangan revive otomatis untuk booking cancelled/invoice void. Snap baru mengirim Finish URL ke halaman Lacak generik dan menolak `example.com`; status browser tidak dipercaya.
+- Command pada order existing sukses secara atomik: payment/invoice `paid`, booking `approved`, satu event settlement, satu Surat Izin, dan maintenance terjadwal. Replay Get Status idempoten. Tes pembayaran/invoice: 27 tes, 399 assertion lulus pada SQLite `:memory:`. Suite penuh: 174 lulus, 32 dilewati, 3 kegagalan assertion teks UI maintenance yang tidak terkait perubahan pembayaran.
+
+### 2026-11-18 - Desain email eksternal SIFORA dan unduhan langsung Surat Izin
+
+- Template email verifikasi, tautan pribadi, pembaruan, invoice, dan pembayaran memakai layout SIFORA dan fallback teks berbahasa Indonesia. Email pembayaran dipisah menjadi tombol PDF langsung dan lacak pribadi.
+- PDF email memakai signed URL 7 hari dan hanya dapat diunduh jika invoice/payment sah, approval lengkap, dokumen aktif tersimpan, dan booking sesuai. Replay webhook/Get Status tidak mengirim email sukses dua kali. Halaman lacak publik tidak membocorkan URL unduhan.
+- Preview desktop/mobile serta daftar file dan uji manual: `docs/SIFORA_EMAIL_PERMIT_2026-11-18.md` dan `output/email/`. Tes terarah 26 lulus, 410 assertion; suite penuh 180 lulus, 32 skipped, 3 gagal pada assertion teks UI maintenance yang sudah ada. Tidak ada perubahan database atau migration.
+
+### 2026-11-18 - Verifikasi SMTP, retry email pembayaran, dan regresi maintenance
+
+- Empat email sintetis diterima Mailpit lokal melalui SMTP, dengan HTML dan plain text; tidak ada pengajuan atau transaksi operasional dibuat. Tombol PDF teruji HTTP 200, `application/pdf`, attachment; lacak pribadi, expiry, dan signature teruji di SQLite `:memory:`.
+- Pembayaran baru menandai email pending pada audit log saat settlement sah; `payments.last_notified_at` dicatat setelah pengiriman. Retry terjadwal 10 menit memulihkan PDF tertunda atau SMTP gagal dan memakai lock agar callback/retry tidak mengirim bersamaan. Pembayaran historis tanpa penanda tidak dikirim ulang otomatis. Tidak ada migration.
+- Dua tes maintenance mengungkap kontrol pemulihan blokir historis hilang dari kalender; UI dipulihkan. Tes dashboard ketiga memakai assertion ringkasan lama; diselaraskan dengan KPI sekarang. Tes maintenance 15/15 lulus. Tes terarah keseluruhan 42 lulus / 640 assertion. Suite penuh 216 total / 184 lulus / 32 skipped / 1711 assertion / 0 gagal.
+- Rincian file dan risiko: `docs/SIFORA_EMAIL_PERMIT_2026-11-18.md`. Tidak ada screenshot baru, perubahan database operasional, migrasi, seeder, commit, atau push.
+
+### 2026-11-19 - Perbaikan scroll halaman publik
+
+- Masalah: `overflow-x: hidden` pada `html` dan `body` membuat roda mouse tidak menggerakkan halaman publik di Chrome, walaupun `window.scrollTo()` masih bisa. Scrollbar juga disembunyikan secara global.
+- Perbaikan: layout `resources/views/layouts/sifora.blade.php` memakai `overflow-x: clip` agar konten horizontal tetap terpotong tanpa mengunci scroll vertikal; aturan penyembunyi scrollbar dihapus. Tidak ada perubahan database atau workflow.
+- Verifikasi browser lokal: Beranda, Panduan, Fasilitas, dan Lacak merespons roda mouse pada viewport 1440×800 dan 390×844; masing-masing bergulir 500 px atau sampai batas bawah. Tes halaman publik dijalankan pada SQLite testing terisolasi.
+
+### 2026-11-19 - Footer publik dan hasil verifikasi Surat Izin
+
+- Tujuan halaman `/verifikasi`: pengunjung memasukkan kode dari Surat Izin untuk memeriksa apakah dokumen tercatat dan masih berlaku, tanpa membuka data pribadi pemohon. Endpoint `/dokumen/verifikasi/{token}` tetap menyediakan JSON bagi integrasi.
+- Masalah footer: `.sf-footer-brand` berbentuk baris sehingga label di sebelah paragraf menyusut menjadi sekitar 87–106 px dan teks menumpuk. Identitas footer sekarang disusun vertikal; label “Lingkungan Evaluasi” yang membingungkan diganti menjadi “Layanan Peminjaman Fasilitas Kampus”.
+- Form verifikasi dan URL pada PDF sekarang meminta tampilan HTML. Tampilan hasil memperlihatkan status dicabut secara jelas, bukan menyebutnya dokumen sah. Respons JSON yang sudah dipakai integrasi tetap tersedia tanpa `?view=html`.
+- Verifikasi browser Beranda/Panduan pada 1440×800 dan 390×844: label footer selebar 228 px, satu baris, berada di dalam kolom merek; tidak ada overflow horizontal. Tes terarah `GeneratedDocumentTest`, `OfficialPdfTest`, dan `PublicPagesRedesignTest`: 18 lulus, 175 assertion.
+- Tidak ada migration, seeder, perubahan data operasional, atau perubahan alur approval/pembayaran. Belum ada commit/push.
+
+### 2026-11-20 - Perbaikan empat test deployment dan hak akses Dashboard Wadir
+
+- Akar masalah: subtitle Wadir II dan URL maskot berversi membuat dua assertion lama gagal. Panel Pengesahan Tarif Graha hilang dari view meski otorisasi keputusan masih ada. Daftar Pengajuan Terkini memakai delapan booking terbaru tanpa cakupan kewenangan sehingga pengajuan sebelum tahap pimpinan terlihat.
+- Dashboard pimpinan kini membatasi daftar, tautan review, grafik, jumlah, dan kegiatan relevan ke booking yang sedang berada pada tahap yang boleh ditinjau atau memiliki keputusan historis pejabat itu. Panel tarif dan tombol Sahkan/Tolak tampil hanya bagi Wadir II aktif, termasuk akun dengan penugasan Wadir II dan III.
+- Backend: `BookingPolicy` menuntut penugasan Wadir II aktif dan persetujuan BAU untuk akses tahap eksternal yang sedang berjalan; keputusan historis tetap bisa dibaca oleh pemutusnya. `ApprovalController` menolak keputusan leadership tanpa penugasan Wadir II. Antrean gabungan tidak lagi menawarkan pengajuan eksternal kepada leadership tanpa penugasan. Route detail admin tetap dibatasi BAU; route review memakai policy/mandat dan route keputusan memeriksa ulang tahap aktif di backend.
+- Fixture test leadership yang benar-benar berperan Wadir II diberi penugasan aktif; test akun tanpa penugasan tetap membuktikan dashboard, antrean, review, dan keputusan tertolak. Test jalur akun eksternal lama tetap membuktikan larangan penerbitan izin tanpa workflow pembayaran yang tersedia. Assertion maskot menerima query versi aman dan tetap memeriksa file aset.
+- File kode: `app/Http/Controllers/{ApprovalController,DashboardController,OrganizationApprovalQueueController}.php`, `app/Policies/BookingPolicy.php`, `app/Services/Dashboard/BauDashboardMetricsService.php`, `resources/views/dashboard/leadership.blade.php`. File test: `tests/Feature/{ApprovalTest,GuestBookingFlowTest,PublicPagesRedesignTest}.php`, `tests/Feature/Booking/BookingApplicationTest.php`, `tests/Feature/Dashboard/DashboardRoleSeparationTest.php`.
+- Tiga file test yang diminta: **33 lulus / 461 assertion**. Suite penuh: **225 total / 193 lulus / 32 skipped / 1849 assertion / 0 gagal** pada SQLite `:memory:`. Skipped lama tidak diubah. Tidak ada screenshot/render, perubahan database operasional, migration/seeder manual, perubahan Midtrans/invoice/webhook, commit, atau push.
+- Tindak lanjut: tinjau 32 test skipped secara terpisah sebelum klaim siap deployment; uji penerapan role/penugasan dengan akun nyata di staging.
+
+### 2026-11-20 - Tailwind lokal melalui Vite untuk deployment VPS
+
+- Akar masalah: enam Blade mandiri/layout memuat Tailwind Play CDN dan token desain SIFORA hanya didefinisikan oleh `public/js/sifora/theme-config.js` saat runtime. Ketika CDN gagal, utility dashboard/auth tidak tersedia dan script tema juga gagal karena objek `tailwind` tidak ada.
+- Perbaikan: seluruh warna semantik Indigo Aurora, radius, shadow, spacing, keluarga font, dan skala tipografi dipindahkan ke konfigurasi CSS-first Tailwind v4 dalam `resources/css/app.css`. Pemindaian eksplisit mencakup Blade, JavaScript, serta class literal dari `app/**/*.php`; dark mode tetap class-based. Layout dashboard, layout publik, dan lima halaman auth mandiri sekarang memuat `resources/css/app.css` serta `resources/js/app.js` melalui `@vite`. Tidak ada Blade yang memuat Play CDN atau `theme-config.js` lagi.
+- Build produksi: `npm.cmd run build` lulus dengan Vite 8.3.4; manifest menghasilkan CSS `app-pmRN0ybA.css` sebesar 146.870 byte (gzip 23,19 kB) dan JS lokal. Artefak `public/build` tetap diabaikan Git sehingga deployment wajib menjalankan `npm ci && npm run build` (atau membawa artefak build dari CI).
+- Verifikasi CSS/HTML tanpa CDN: CSS build memuat token warna/radius/font dan selector penting seperti `bg-background`, `bg-surface-container`, `font-body-md`, `text-on-surface`, `sm:grid-cols-2`, `md:grid-cols-2`, dan `focus:ring-secondary`. Regresi baru `tests/Feature/Frontend/LocalTailwindAssetsTest.php` melarang Play CDN/config runtime kembali, mewajibkan Vite pada tujuh entry Blade, dan memeriksa token/sumber Tailwind v4.
+- Pengujian: tes frontend baru + publik + dashboard + auth **37 lulus / 448 assertion**. Suite penuh **228 total / 196 lulus / 32 skipped / 2.045 assertion / 0 gagal** pada SQLite `:memory:`. `git diff --check` dan PHP lint test baru lulus. Skipped lama tidak diubah.
+- Batas: Google Fonts dan Material Symbols masih dimuat dari Google; styling utama/layout/warna tetap lokal, tetapi font/icon dapat memakai fallback atau tidak tampil bila jaringan eksternal sepenuhnya diblokir. File legacy `public/js/sifora/theme-config.js` tidak lagi direferensikan dan dibiarkan sementara agar tidak menghapus aset tanpa keputusan cleanup terpisah.
+- Tidak ada perubahan workflow, database, migration/seeder, autentikasi, PDF, Midtrans, invoice, webhook, notifikasi, commit, merge, atau push.

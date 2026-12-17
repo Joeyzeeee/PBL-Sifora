@@ -30,11 +30,7 @@ class ApprovalController extends Controller
     {
         $booking = $approval->booking;
         if ($booking->applicant_type === 'organization') {
-            abort_unless(app(OrganizationApprovalService::class)->canReview($approval, auth()->user())
-                || (auth()->user()->hasRole('advisor') && in_array(auth()->id(), [
-                    $booking->organization?->advisor_user_id,
-                    $booking->partnerOrganization?->advisor_user_id,
-                ], true)), 403);
+            abort_unless(app(OrganizationApprovalService::class)->canReview($approval, auth()->user()), 403);
         } else {
             Gate::authorize('view', $booking);
             abort_unless(auth()->user()->hasRole($approval->role_name), 403);
@@ -48,9 +44,11 @@ class ApprovalController extends Controller
             : $approval->status === 'pending' && $approval->assigned_at;
         $officerMissing = $organizationWorkflow && $approval->status === 'pending'
             && ! $organizationWorkflow->hasEligibleOfficer($approval);
+        $unresolvedAuthority = $organizationWorkflow && $approval->status === 'pending'
+            && $organizationWorkflow->hasUnresolvedReviewer($booking);
         $legacyWorkflow = $organizationWorkflow && ! $organizationWorkflow->isCanonical($booking);
 
-        return view('dashboard.approval-review', compact('approval', 'booking', 'conflicts', 'canDecide', 'officerMissing', 'legacyWorkflow'));
+        return view('dashboard.approval-review', compact('approval', 'booking', 'conflicts', 'canDecide', 'officerMissing', 'unresolvedAuthority', 'legacyWorkflow'));
     }
 
     /**

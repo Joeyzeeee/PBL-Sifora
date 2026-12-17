@@ -190,6 +190,8 @@ class Phase5DocumentGeneratorTest extends TestCase
     public function test_surat_permohonan_updates_reflecting_approval_decisions(): void
     {
         $chair = $this->createUser('student');
+        OrganizationMember::create(['organization_id' => $this->organization->id, 'user_id' => $chair->id,
+            'position' => 'ketua', 'is_active' => true]);
         OrganizationPosition::create([
             'user_id' => $chair->id,
             'organization_id' => $this->organization->id,
@@ -213,6 +215,8 @@ class Phase5DocumentGeneratorTest extends TestCase
             'submitted_at' => now(),
             'document_version' => 1,
             'participant_count' => 50,
+            'organization_snapshot' => ['applicant_chair_at_submission' => false,
+                'applicant_bem_president_at_submission' => false],
         ]);
 
         BookingSession::create([
@@ -252,6 +256,8 @@ class Phase5DocumentGeneratorTest extends TestCase
     public function test_revision_creates_new_version_documents_and_preserves_old_version(): void
     {
         $chair = $this->createUser('student');
+        OrganizationMember::create(['organization_id' => $this->organization->id, 'user_id' => $chair->id,
+            'position' => 'ketua', 'is_active' => true]);
         OrganizationPosition::create([
             'user_id' => $chair->id,
             'organization_id' => $this->organization->id,
@@ -285,6 +291,8 @@ class Phase5DocumentGeneratorTest extends TestCase
             'submitted_at' => now(),
             'document_version' => 1,
             'participant_count' => 40,
+            'organization_snapshot' => ['applicant_chair_at_submission' => false,
+                'applicant_bem_president_at_submission' => false],
         ]);
 
         BookingSession::create([

@@ -267,7 +267,7 @@ class BookingTracker extends Component
             return null;
         }
 
-        return Booking::where('booking_code', $this->selectedCode)
+        $booking = Booking::where('booking_code', $this->selectedCode)
             ->when(! Auth::user()?->hasRole('bau'), fn ($query) => $query->where(fn ($visible) => $visible
                 ->where('status', '!=', 'draft')->orWhere('user_id', Auth::id())))
             ->with([
@@ -280,6 +280,8 @@ class BookingTracker extends Component
                 'statusHistories.changer',
             ])
             ->first();
+
+        return $booking && Gate::allows('view', $booking) ? $booking : null;
     }
 
     public function render(): View

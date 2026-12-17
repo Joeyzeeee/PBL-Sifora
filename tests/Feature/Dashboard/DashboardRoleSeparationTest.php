@@ -459,6 +459,8 @@ class DashboardRoleSeparationTest extends TestCase
             'end_at' => now()->addWeeks(2)->addHours(4),
             'status' => 'under_review',
             'document_version' => 1,
+            'organization_snapshot' => ['applicant_chair_at_submission' => false,
+                'applicant_bem_president_at_submission' => false],
         ]);
 
         $workflow = app(OrganizationApprovalService::class);

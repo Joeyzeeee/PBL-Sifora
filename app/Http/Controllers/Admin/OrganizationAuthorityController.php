@@ -11,6 +11,7 @@ use App\Models\OrganizationMember;
 use App\Models\OrganizationPosition;
 use App\Models\OrganizationTerm;
 use App\Models\User;
+use App\Services\Booking\OrganizationAuthorityLock;
 use App\Support\SystemRoles;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,19 +24,57 @@ class OrganizationAuthorityController extends Controller
     private const ORGANIZATION_POSITIONS = ['chair', 'vice_chair', 'advisor'];
     private const CAMPUS_POSITIONS = ['bem_president', 'bem_vice_president', 'wadir_iii', 'wadir_ii'];
 
-    public function index()
+    public function index(Request $request)
     {
         $ready = Schema::hasTable('organization_mandates');
+        $organizations = Organization::where('is_active', true)->orderBy('name')->get();
+        $selectedOrganization = $organizations->firstWhere('id', $request->query('organization_id'));
+        $tabs = ['summary', 'terms', 'positions', 'mandates'];
+        $requestedTab = old('authority_tab', $request->query('tab', 'summary'));
+        $activeTab = in_array($requestedTab, $tabs, true) ? $requestedTab : 'summary';
+        $terms = $ready ? OrganizationTerm::with('organization')->orderByDesc('starts_on')->get() : collect();
+        $positions = $ready ? OrganizationPosition::with(['user', 'organization', 'term'])->orderByDesc('created_at')->limit(100)->get() : collect();
+        $mandates = $ready ? OrganizationMandate::with(['recipient', 'organization', 'term'])->orderByDesc('created_at')->limit(100)->get() : collect();
+        $authority = app(\App\Services\Booking\OrganizationAuthorityService::class);
+        $now = now();
+        $currentPositions = $ready ? OrganizationPosition::with(['user', 'organization', 'term'])
+            ->whereNull('revoked_at')->whereDate('starts_on', '<=', $now->toDateString())
+            ->whereDate('ends_on', '>=', $now->toDateString())->get() : collect();
+        $currentMandates = $ready && $selectedOrganization ? OrganizationMandate::with(['recipient', 'booking'])
+            ->where('organization_id', $selectedOrganization->id)->where('status', 'verified')
+            ->whereNull('revoked_at')->whereDate('starts_on', '<=', $now->toDateString())
+            ->whereDate('ends_on', '>=', $now->toDateString())->get() : collect();
+        $positionStatuses = $positions->mapWithKeys(fn ($position) => [
+            $position->id => $authority->positionStatus($position, $now),
+        ]);
+        $activePositions = $currentPositions->filter(fn ($position) =>
+            $authority->positionStatus($position, $now) === 'active');
+        $readiness = $selectedOrganization ? [
+            'Ketua Umum organisasi' => $activePositions->contains(fn ($position) => $position->organization_id === $selectedOrganization->id && $position->position === 'chair'),
+            'Wakil Ketua Umum (pengganti saat Ketua mengajukan)' => $activePositions->contains(fn ($position) => $position->organization_id === $selectedOrganization->id && $position->position === 'vice_chair'),
+            'Dosen Pembina organisasi' => $activePositions->contains(fn ($position) => $position->organization_id === $selectedOrganization->id && $position->position === 'advisor'),
+            'Presiden BEM (kampus)' => $activePositions->contains(fn ($position) => $position->organization_id === null && $position->position === 'bem_president'),
+            'Wakil Presiden BEM (pengganti saat Presiden mengajukan)' => $activePositions->contains(fn ($position) => $position->organization_id === null && $position->position === 'bem_vice_president'),
+            'Wakil Direktur III (kampus)' => $activePositions->contains(fn ($position) => $position->organization_id === null && $position->position === 'wadir_iii'),
+            'Admin BAU aktif' => SystemRoles::activeUsersWithRole('bau')->isNotEmpty(),
+            'Mandat mahasiswa terverifikasi' => $currentMandates->contains(fn ($mandate) => $mandate->recipient
+                && $authority->validMandate($mandate->recipient, $selectedOrganization->id, $mandate->booking, $now)?->id === $mandate->id),
+        ] : [];
 
         return view('admin.organizations.authorities', [
             'ready' => $ready,
-            'organizations' => Organization::where('is_active', true)->orderBy('name')->get(),
+            'organizations' => $organizations,
+            'selectedOrganization' => $selectedOrganization,
+            'activeTab' => $activeTab,
+            'readiness' => $readiness,
+            'activePositions' => $activePositions,
+            'positionStatuses' => $positionStatuses,
             'students' => SystemRoles::activeUsersWithRole('student'),
             'advisors' => SystemRoles::activeUsersWithRole('advisor'),
             'leaders' => SystemRoles::activeUsersWithRole('leadership'),
-            'terms' => $ready ? OrganizationTerm::with('organization')->orderByDesc('starts_on')->get() : collect(),
-            'positions' => $ready ? OrganizationPosition::with(['user', 'organization'])->orderByDesc('created_at')->limit(100)->get() : collect(),
-            'mandates' => $ready ? OrganizationMandate::with(['recipient', 'organization'])->orderByDesc('created_at')->limit(100)->get() : collect(),
+            'terms' => $terms,
+            'positions' => $positions,
+            'mandates' => $mandates,
             'drafts' => $ready ? Booking::with(['user', 'organization'])->where('applicant_type', 'organization')
                 ->where('status', 'draft')->whereDoesntHave('organizationMandate')
                 ->orderByDesc('created_at')->limit(100)->get() : collect(),
@@ -101,7 +140,23 @@ class OrganizationAuthorityController extends Controller
                 throw ValidationException::withMessages(['organization_term_id' => 'Periode jabatan harus berada dalam periode organisasi yang aktif.']);
             }
         }
-        DB::transaction(function () use ($data, $request): void {
+        DB::transaction(function () use ($data, $request, $role, $scoped): void {
+            app(OrganizationAuthorityLock::class)->acquire([$data['user_id']], [$data['organization_id'] ?? null]);
+            $currentUser = User::findOrFail($data['user_id']);
+            if ($currentUser->account_status !== 'active' || ! $currentUser->hasRole($role)
+                || ($scoped && ! Organization::whereKey($data['organization_id'])->where('is_active', true)->exists())
+                || ($scoped && $role === 'student' && ! OrganizationMember::where('organization_id', $data['organization_id'])
+                    ->where('user_id', $currentUser->id)->where('is_active', true)->exists())) {
+                throw ValidationException::withMessages(['user_id' => 'Kewenangan atau keanggotaan berubah. Periksa ulang penugasan.']);
+            }
+            if (! empty($data['organization_term_id'])) {
+                $term = OrganizationTerm::findOrFail($data['organization_term_id']);
+                if (! $term->is_active || $term->organization_id !== $data['organization_id']
+                    || $data['starts_on'] < $term->starts_on->toDateString()
+                    || $data['ends_on'] > $term->ends_on->toDateString()) {
+                    throw ValidationException::withMessages(['organization_term_id' => 'Periode penugasan berubah. Periksa ulang.']);
+                }
+            }
             $position = OrganizationPosition::create($data + ['recorded_by' => $request->user()->id]);
             $this->audit($request, 'organization.position.created', $position->id, $position->position.' / '.$position->user_id);
         });
@@ -112,6 +167,7 @@ class OrganizationAuthorityController extends Controller
     public function closeTerm(Request $request, OrganizationTerm $term)
     {
         DB::transaction(function () use ($request, $term): void {
+            app(OrganizationAuthorityLock::class)->acquire([], [$term->organization_id]);
             $term = OrganizationTerm::whereKey($term->id)->lockForUpdate()->firstOrFail();
             if ($term->is_active) {
                 $term->update(['is_active' => false]);
@@ -125,6 +181,7 @@ class OrganizationAuthorityController extends Controller
     public function revokePosition(Request $request, OrganizationPosition $position)
     {
         DB::transaction(function () use ($request, $position): void {
+            app(OrganizationAuthorityLock::class)->acquire([$position->user_id], [$position->organization_id]);
             $position = OrganizationPosition::whereKey($position->id)->lockForUpdate()->firstOrFail();
             if (! $position->revoked_at) {
                 $position->update(['revoked_at' => now(), 'revoked_by' => $request->user()->id]);
